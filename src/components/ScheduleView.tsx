@@ -1,8 +1,9 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Calendar, ChevronDown, ChevronUp, Edit3, Plus, Printer, Trash2, X } from 'lucide-react';
+import { Calendar, ChevronDown, ChevronUp, Copy, Edit3, MessageCircle, Plus, Printer, Trash2, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { formatSpanishDate, formatSpanishMonthYear, getUpcomingSundays } from '../lib/dates';
 import { getSemitoneDiff, parseAndTransposeLyrics } from '../lib/chords';
+import { buildWhatsAppSetlistMessage, copyTextToClipboard, openWhatsAppWithMessage } from '../lib/whatsapp';
 import { CREW_ROLES, MUSICAL_KEYS, type ServicePlan, type ServiceSongItem, type Song } from '../types';
 
 interface ScheduleViewProps {
@@ -10,7 +11,7 @@ interface ScheduleViewProps {
 }
 
 export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
-  const { currentUser, activeGroupId, services, songs, saveServicePlan } = useApp();
+  const { currentUser, activeGroup, activeGroupId, services, songs, saveServicePlan, showToast } = useApp();
   const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'superadmin';
   const [expandedDates, setExpandedDates] = useState<Record<string, boolean>>({});
 
@@ -98,16 +99,40 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
                   </div>
                   <div className="row-wrap no-print">
                     {plan.items.length > 0 && (
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        onClick={() =>
-                          setExpandedDates((prev) => ({ ...prev, [plan.date]: !prev[plan.date] }))
-                        }
-                      >
-                        {expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-                        {expanded ? 'Ocultar letras' : 'Ver todas las letras'}
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() =>
+                            setExpandedDates((prev) => ({ ...prev, [plan.date]: !prev[plan.date] }))
+                          }
+                        >
+                          {expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                          {expanded ? 'Ocultar letras' : 'Ver todas las letras'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ok"
+                          onClick={() => {
+                            const msg = buildWhatsAppSetlistMessage(plan, songs, activeGroup?.name);
+                            openWhatsAppWithMessage(msg);
+                          }}
+                        >
+                          <MessageCircle size={15} /> WhatsApp
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-icon"
+                          title="Copiar mensaje para WhatsApp"
+                          onClick={async () => {
+                            const msg = buildWhatsAppSetlistMessage(plan, songs, activeGroup?.name);
+                            const ok = await copyTextToClipboard(msg);
+                            showToast(ok ? 'Mensaje copiado para WhatsApp' : 'No se pudo copiar', ok ? 'ok' : 'err');
+                          }}
+                        >
+                          <Copy size={14} />
+                        </button>
+                      </>
                     )}
                     <button type="button" className="btn btn-sm btn-soft" onClick={() => window.print()}>
                       <Printer size={15} /> PDF
@@ -345,8 +370,21 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
               <button type="button" className="btn" onClick={() => dialogRef.current?.close()}>
                 Cancelar
               </button>
+              <button
+                type="button"
+                className="btn btn-ok"
+                onClick={async () => {
+                  if (!editingPlan) return;
+                  await saveServicePlan(editingPlan);
+                  const msg = buildWhatsAppSetlistMessage(editingPlan, songs, activeGroup?.name);
+                  openWhatsAppWithMessage(msg);
+                  dialogRef.current?.close();
+                }}
+              >
+                <MessageCircle size={16} /> Guardar y enviar a WhatsApp
+              </button>
               <button type="submit" className="btn btn-primary">
-                Guardar setlist del domingo
+                Guardar setlist
               </button>
             </div>
           </form>

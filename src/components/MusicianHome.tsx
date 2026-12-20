@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { Calendar, ChevronDown, ChevronUp, ExternalLink, Lightbulb, Music, Printer } from 'lucide-react';
+import { Calendar, ChevronDown, ChevronUp, Copy, ExternalLink, Lightbulb, MessageCircle, Music, Printer } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { daysUntilDate, formatSpanishDate } from '../lib/dates';
 import { getSemitoneDiff, parseAndTransposeLyrics } from '../lib/chords';
+import { buildWhatsAppSetlistMessage, copyTextToClipboard, openWhatsAppWithMessage } from '../lib/whatsapp';
 import { CREW_ROLES, type Song } from '../types';
 
 interface MusicianHomeProps {
@@ -12,7 +13,7 @@ interface MusicianHomeProps {
 }
 
 export function MusicianHome({ onOpenSong, onGoProposals, onGoSchedule }: MusicianHomeProps) {
-  const { activeGroup, activeGroupId, nextSundayISO, services, songs, proposals } = useApp();
+  const { activeGroup, activeGroupId, nextSundayISO, services, songs, proposals, showToast } = useApp();
   const [showAllChords, setShowAllChords] = useState(false);
 
   const nextService = services.find(
@@ -48,8 +49,34 @@ export function MusicianHome({ onOpenSong, onGoProposals, onGoSchedule }: Musici
               <Lightbulb size={16} /> Proponer canción
               {pendingProposals.length > 0 && <span className="pill pill-accent">{pendingProposals.length}</span>}
             </button>
+            {nextService && (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-ok"
+                  onClick={() => {
+                    const msg = buildWhatsAppSetlistMessage(nextService, songs, activeGroup?.name);
+                    openWhatsAppWithMessage(msg);
+                  }}
+                >
+                  <MessageCircle size={16} /> Enviar a WhatsApp
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  title="Copiar mensaje formateado para WhatsApp"
+                  onClick={async () => {
+                    const msg = buildWhatsAppSetlistMessage(nextService, songs, activeGroup?.name);
+                    const ok = await copyTextToClipboard(msg);
+                    showToast(ok ? 'Mensaje copiado listo para pegar en WhatsApp' : 'No se pudo copiar', ok ? 'ok' : 'err');
+                  }}
+                >
+                  <Copy size={15} /> Copiar
+                </button>
+              </>
+            )}
             <button type="button" className="btn btn-primary" onClick={() => window.print()}>
-              <Printer size={16} /> Exportar PDF / Imprimir
+              <Printer size={16} /> PDF
             </button>
           </div>
         </div>
