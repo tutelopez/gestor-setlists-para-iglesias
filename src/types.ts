@@ -170,6 +170,15 @@ export const WEEKDAY_NAMES = [
   'Sábado',
 ] as const;
 
+export type RehearsalAttendanceStatus = 'going' | 'late' | 'cant';
+
+export interface RehearsalAttendee {
+  name: string;
+  instrument?: string;
+  status: RehearsalAttendanceStatus;
+  updatedAt: string;
+}
+
 export interface RehearsalConfig {
   groupId: string;
   weekday: number; // 0 = Domingo .. 6 = Sábado (default 6 = Sábado)
@@ -181,6 +190,8 @@ export interface RehearsalConfig {
   overrideReason?: string;
   autoNotifyEnabled: boolean; // 2 hours before rehearsal
   lastReminderForDate?: string;
+  attendanceDate?: string; // YYYY-MM-DD of the rehearsal these RSVPs belong to
+  attendance?: Record<string, RehearsalAttendee>;
   updatedAt: string;
 }
 
@@ -205,10 +216,33 @@ export interface RehearsalSong {
   postponedCount: number;
   status: RehearsalSongStatus;
   votes?: string[];
+  studiedByUids?: string[];
   proposedByUid: string;
   proposedByName: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export type SongEditStatus = 'pending' | 'accepted' | 'rejected';
+
+export interface SongEditProposal {
+  id: string;
+  groupId: string;
+  songId: string;
+  songTitle: string;
+  proposedByUid: string;
+  proposedByName: string;
+  originalKey: string;
+  proposedKey: string;
+  originalRehearsalNotes?: string;
+  proposedRehearsalNotes?: string;
+  originalLyricsChords: string;
+  proposedLyricsChords: string;
+  summaryNote: string;
+  status: SongEditStatus;
+  reviewedByUid?: string;
+  reviewedAt?: string;
+  createdAt: string;
 }
 
 

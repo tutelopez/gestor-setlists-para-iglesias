@@ -28,12 +28,15 @@ import {
   type LeaderNotification,
   type LiveSession,
   type PushTokenRecord,
+  type RehearsalAttendanceStatus,
+  type RehearsalAttendee,
   type RehearsalConfig,
   type RehearsalSong,
   type RehearsalSongKind,
   type ServicePlan,
   type ServiceType,
   type Song,
+  type SongEditProposal,
   type SongProposal,
   type SongTempo,
   type UserProfile,
@@ -67,6 +70,7 @@ interface LocalStore {
   proposals: SongProposal[];
   rehearsalConfigs?: RehearsalConfig[];
   rehearsalSongs?: RehearsalSong[];
+  songEdits?: SongEditProposal[];
 }
 
 function loadLocalStore(): LocalStore {
@@ -248,10 +252,25 @@ export interface AppContextValue {
     }
   ) => Promise<void>;
   toggleRehearsalSongVote: (id: string) => Promise<void>;
-  promoteRehearsalSongToRepertoire: (id: string) => Promise<void>;
+  toggleRehearsalSongStudied: (id: string) => Promise<void>;
+  setRehearsalAttendance: (status: RehearsalAttendanceStatus) => Promise<void>;
+  promoteRehearsalSongToRepertoire: (id: string, alsoAddToNextSunday?: boolean) => Promise<void>;
   markRehearsalPracticeDone: (id: string) => Promise<void>;
   postponeRehearsalSong: (id: string) => Promise<void>;
   deleteRehearsalSong: (id: string) => Promise<void>;
+
+  // Song Arrangement / Chord / Lyric Edits Proposed by Musicians
+  songEdits: SongEditProposal[];
+  proposeSongEdit: (payload: {
+    songId: string;
+    proposedKey: string;
+    proposedRehearsalNotes?: string;
+    proposedLyricsChords: string;
+    summaryNote: string;
+  }) => Promise<void>;
+  acceptSongEdit: (editId: string) => Promise<void>;
+  rejectSongEdit: (editId: string) => Promise<void>;
+  deleteSongEdit: (editId: string) => Promise<void>;
 
   // Backup & Seed
   exportBackupJSON: () => string;
@@ -562,6 +581,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       },
       (err) => console.warn('RehearsalSongs listener:', err.message)
     );
+    const unsubSongEdits = onSnapshot(
+      collection(db, 'songEdits'),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => d.data() as SongEditProposal)
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        setStore((prev) => ({ ...prev, songEdits: list }));
+      },
+      (err) => console.warn('SongEdits listener:', err.message)
+    );
 
     let unsubFcm: (() => void) | undefined;
     void subscribeForegroundFcm((title, body) => {
@@ -580,6 +609,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       unsubTokens();
       unsubRehearsalConfigs();
       unsubRehearsalSongs();
+      unsubSongEdits();
       unsubFcm?.();
     };
   }, [mode, currentUserUid, currentUser?.status]);
@@ -647,6 +677,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const rehearsalSongs = useMemo<RehearsalSong[]>(
     () => store.rehearsalSongs || [],
     [store.rehearsalSongs]
+  );
+
+  const songEdits = useMemo<SongEditProposal[]>(
+    () => store.songEdits || [],
+    [store.songEdits]
   );
 
   // 5) Automatic client-side 1-hour-before reminder watcher (supplements server FCM cron)
@@ -1767,6 +1802,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       overrideReason: patch.overrideReason?.trim() || undefined,
       autoNotifyEnabled: patch.autoNotifyEnabled,
       lastReminderForDate: rehearsalConfig.lastReminderForDate || undefined,
+      attendanceDate: rehearsalConfig.attendanceDate || undefined,
+      attendance: rehearsalConfig.attendance || undefined,
       updatedAt: new Date().toISOString(),
     });
 
@@ -1887,12 +1924,109 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const promoteRehearsalSongToRepertoire = async (id: string) => {
+  const toggleRehearsalSongStudied = async (id: string) => {
+    if (!currentUser) return;
+    const target = (store.rehearsalSongs || []).find((s) => s.id === id);
+    if (!target || target.status !== 'studying') return;
+    const cur = target.studiedByUids || [];
+    const hasStudied = cur.includes(currentUser.uid);
+    const nextStudied = hasStudied
+      ? cur.filter((u) => u !== currentUser.uid)
+      : [...cur, currentUser.uid];
+    const now = new Date().toISOString();
+
+    if (mode === 'firebase' && db) {
+      await updateDoc(doc(db, 'rehearsalSongs', id), {
+        studiedByUids: nextStudied,
+        updatedAt: now,
+      });
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        rehearsalSongs: (prev.rehearsalSongs || []).map((s) =>
+          s.id === id ? { ...s, studiedByUids: nextStudied, updatedAt: now } : s
+        ),
+      }));
+    }
+    showToast(hasStudied ? 'Marcada como pendiente de repaso' : 'Marcada como estudiada en casa');
+  };
+
+  const setRehearsalAttendance = async (status: RehearsalAttendanceStatus) => {
+    if (!currentUser) return;
+    const gid = activeGroupId || store.groups[0]?.id || 'grp-domingo';
+    const now = new Date().toISOString();
+    const existingCfg = (store.rehearsalConfigs || []).find((c) => c.groupId === gid);
+
+    const baseAttendance =
+      rehearsalConfig.attendanceDate === nextRehearsal.date && rehearsalConfig.attendance
+        ? rehearsalConfig.attendance
+        : {};
+
+    const entry = stripUndefined<RehearsalAttendee>({
+      name: currentUser.displayName,
+      instrument: currentUser.instrument || undefined,
+      status,
+      updatedAt: now,
+    });
+
+    const nextAttendance: Record<string, RehearsalAttendee> = {
+      ...baseAttendance,
+      [currentUser.uid]: entry,
+    };
+
+    if (mode === 'firebase' && db) {
+      if (existingCfg) {
+        await updateDoc(doc(db, 'rehearsalConfigs', gid), {
+          attendanceDate: nextRehearsal.date,
+          attendance: nextAttendance,
+          updatedAt: now,
+        });
+      } else {
+        const initCfg = stripUndefined<RehearsalConfig>({
+          groupId: gid,
+          weekday: rehearsalConfig.weekday,
+          time: rehearsalConfig.time || '18:30',
+          autoNotifyEnabled: true,
+          attendanceDate: nextRehearsal.date,
+          attendance: nextAttendance,
+          updatedAt: now,
+        });
+        await setDoc(doc(db, 'rehearsalConfigs', gid), initCfg);
+      }
+    } else {
+      const updatedCfg: RehearsalConfig = {
+        ...rehearsalConfig,
+        attendanceDate: nextRehearsal.date,
+        attendance: nextAttendance,
+        updatedAt: now,
+      };
+      setStore((prev) => {
+        const list = prev.rehearsalConfigs || [];
+        return {
+          ...prev,
+          rehearsalConfigs: existingCfg
+            ? list.map((c) => (c.groupId === gid ? updatedCfg : c))
+            : [...list, updatedCfg],
+        };
+      });
+    }
+
+    showToast(
+      status === 'going'
+        ? 'Asistencia al ensayo confirmada'
+        : status === 'late'
+          ? 'Avisaste que llegas un poco tarde'
+          : 'Avisaste que no puedes asistir al ensayo',
+      'info'
+    );
+  };
+
+  const promoteRehearsalSongToRepertoire = async (id: string, alsoAddToNextSunday = false) => {
     if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'superadmin')) return;
     const target = (store.rehearsalSongs || []).find((s) => s.id === id);
     if (!target) return;
 
-    await saveSong({
+    const createdSong = await saveSong({
       groupId: target.groupId,
       title: target.title,
       artist: target.artist,
@@ -1915,7 +2049,38 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ),
       }));
     }
-    showToast(`"${target.title}" aprobada e incorporada al repertorio oficial`);
+
+    if (alsoAddToNextSunday) {
+      const serviceId = `${target.groupId}_${nextSundayISO}`;
+      const existingSvc = store.services.find(
+        (s) => s.id === serviceId || (s.groupId === target.groupId && s.date === nextSundayISO)
+      );
+      const nextSvc: ServicePlan = existingSvc
+        ? {
+            ...existingSvc,
+            items: [
+              ...existingSvc.items,
+              { songId: createdSong.id, key: target.suggestedKey, notes: 'Estreno' },
+            ],
+            updatedAt: now,
+          }
+        : {
+            id: serviceId,
+            groupId: target.groupId,
+            type: 'sunday',
+            date: nextSundayISO,
+            time: '10:00',
+            title: 'Culto Dominical',
+            items: [{ songId: createdSong.id, key: target.suggestedKey, notes: 'Estreno' }],
+            crew: emptyCrew(),
+            autoNotifyEnabled: true,
+            updatedAt: now,
+          };
+      await saveServicePlan(nextSvc);
+      showToast(`"${target.title}" agregada al repertorio y a la setlist de este domingo`);
+    } else {
+      showToast(`"${target.title}" aprobada e incorporada al repertorio oficial`);
+    }
   };
 
   const markRehearsalPracticeDone = async (id: string) => {
@@ -1979,6 +2144,124 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     showToast('Canción retirada de ensayo', 'info');
   };
 
+  // --- MUSICIAN SONG ARRANGEMENT / CHORD / LYRIC EDIT PROPOSALS ---
+  const proposeSongEdit: AppContextValue['proposeSongEdit'] = async (payload) => {
+    if (!currentUser) return;
+    const song = store.songs.find((s) => s.id === payload.songId);
+    if (!song) {
+      showToast('Solo puedes proponer cambios sobre canciones ya existentes en el repertorio.', 'err');
+      return;
+    }
+    const gid = activeGroupId || song.groupId || store.groups[0]?.id || 'grp-domingo';
+    const edit = stripUndefined<SongEditProposal>({
+      id: makeId('edt'),
+      groupId: gid,
+      songId: song.id,
+      songTitle: song.title,
+      proposedByUid: currentUser.uid,
+      proposedByName: currentUser.displayName,
+      originalKey: song.originalKey,
+      proposedKey: payload.proposedKey || song.originalKey,
+      originalRehearsalNotes: song.rehearsalNotes || undefined,
+      proposedRehearsalNotes: payload.proposedRehearsalNotes?.trim() || undefined,
+      originalLyricsChords: song.lyricsChords,
+      proposedLyricsChords: payload.proposedLyricsChords,
+      summaryNote: payload.summaryNote.trim(),
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+    });
+
+    if (mode === 'firebase' && db) {
+      await setDoc(doc(db, 'songEdits', edit.id), edit);
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        songEdits: [edit, ...(prev.songEdits || [])],
+      }));
+    }
+    showToast('Propuesta de arreglo enviada al líder para revisión');
+  };
+
+  const acceptSongEdit = async (editId: string) => {
+    if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'superadmin')) {
+      showToast('Solo el líder puede aprobar arreglos.', 'err');
+      return;
+    }
+    const edit = (store.songEdits || []).find((e) => e.id === editId);
+    if (!edit) return;
+    const song = store.songs.find((s) => s.id === edit.songId);
+    if (!song) {
+      showToast('La canción original ya no existe en el repertorio.', 'err');
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const updatedSong: Song = stripUndefined<Song>({
+      ...song,
+      originalKey: edit.proposedKey,
+      rehearsalNotes: edit.proposedRehearsalNotes || undefined,
+      lyricsChords: edit.proposedLyricsChords,
+      updatedAt: now,
+    });
+
+    if (mode === 'firebase' && db) {
+      await setDoc(
+        doc(db, 'songs', song.id),
+        stripUndefined(updatedSong as unknown as Record<string, unknown>)
+      );
+      await updateDoc(doc(db, 'songEdits', editId), {
+        status: 'accepted',
+        reviewedByUid: currentUser.uid,
+        reviewedAt: now,
+      });
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        songs: prev.songs.map((s) => (s.id === song.id ? updatedSong : s)),
+        songEdits: (prev.songEdits || []).map((e) =>
+          e.id === editId
+            ? { ...e, status: 'accepted', reviewedByUid: currentUser.uid, reviewedAt: now }
+            : e
+        ),
+      }));
+    }
+    showToast(`Arreglo aceptado · "${song.title}" actualizada en todos los dispositivos`);
+  };
+
+  const rejectSongEdit = async (editId: string) => {
+    if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'superadmin')) return;
+    const now = new Date().toISOString();
+    if (mode === 'firebase' && db) {
+      await updateDoc(doc(db, 'songEdits', editId), {
+        status: 'rejected',
+        reviewedByUid: currentUser.uid,
+        reviewedAt: now,
+      });
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        songEdits: (prev.songEdits || []).map((e) =>
+          e.id === editId
+            ? { ...e, status: 'rejected', reviewedByUid: currentUser.uid, reviewedAt: now }
+            : e
+        ),
+      }));
+    }
+    showToast('Propuesta de arreglo descartada', 'info');
+  };
+
+  const deleteSongEdit = async (editId: string) => {
+    if (mode === 'firebase' && db) {
+      await deleteDoc(doc(db, 'songEdits', editId));
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        songEdits: (prev.songEdits || []).filter((e) => e.id !== editId),
+      }));
+    }
+    showToast('Propuesta eliminada', 'info');
+  };
+
   // --- BACKUP ---
   const exportBackupJSON = () => {
     return JSON.stringify(
@@ -2001,6 +2284,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         proposals: store.proposals,
         rehearsalConfigs: store.rehearsalConfigs || [],
         rehearsalSongs: store.rehearsalSongs || [],
+        songEdits: store.songEdits || [],
       },
       null,
       2
@@ -2115,10 +2399,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         proposeRehearsalSong,
         updateRehearsalSongDraft,
         toggleRehearsalSongVote,
+        toggleRehearsalSongStudied,
+        setRehearsalAttendance,
         promoteRehearsalSongToRepertoire,
         markRehearsalPracticeDone,
         postponeRehearsalSong,
         deleteRehearsalSong,
+        songEdits,
+        proposeSongEdit,
+        acceptSongEdit,
+        rejectSongEdit,
+        deleteSongEdit,
         exportBackupJSON,
         importBackupJSON,
         seedInitialChurchData,

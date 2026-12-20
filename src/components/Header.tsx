@@ -30,6 +30,7 @@ export function Header({ activeTab, onSelectTab }: HeaderProps) {
     setActiveGroupId,
     proposals,
     rehearsalSongs,
+    songEdits,
     users,
     churchSettings,
     notifications,
@@ -50,6 +51,9 @@ export function Header({ activeTab, onSelectTab }: HeaderProps) {
     ).length +
     rehearsalSongs.filter(
       (s) => s.status === 'studying' && (!activeGroupId || s.groupId === activeGroupId)
+    ).length +
+    songEdits.filter(
+      (e) => e.status === 'pending' && (!activeGroupId || e.groupId === activeGroupId)
     ).length;
   const pendingUsersCount = isAdmin ? users.filter((u) => u.status === 'pending').length : 0;
 

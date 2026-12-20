@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  Clock,
   Copy,
   Edit3,
   ExternalLink,
@@ -60,14 +61,18 @@ export function MusicianHome({
     rehearsalConfig,
     nextRehearsal,
     rehearsalSongs,
+    songEdits,
     churchSettings,
     toggleCrewConfirmation,
+    toggleRehearsalSongStudied,
+    setRehearsalAttendance,
     seedInitialChurchData,
     showToast,
   } = useApp();
 
   const [showPrintChords, setShowPrintChords] = useState(false);
   const [showAllCrew, setShowAllCrew] = useState(false);
+  const [showRehearsalCrew, setShowRehearsalCrew] = useState(false);
   const [seeding, setSeeding] = useState(false);
 
   const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'superadmin';
@@ -90,7 +95,24 @@ export function MusicianHome({
   const pendingProposalsCount = proposals.filter(
     (p) => p.groupId === activeGroupId && p.status === 'pending'
   ).length;
+  const pendingEditsCount = songEdits.filter(
+    (e) => (!activeGroupId || e.groupId === activeGroupId) && e.status === 'pending'
+  ).length;
+  const pendingTeamItemsCount = pendingProposalsCount + pendingEditsCount;
   const pendingUsersCount = isAdmin ? users.filter((u) => u.status === 'pending').length : 0;
+
+  // Active rehearsal attendance for nextRehearsal.date
+  const activeRehearsalAttendance =
+    rehearsalConfig.attendanceDate === nextRehearsal.date
+      ? rehearsalConfig.attendance || {}
+      : {};
+  const myRehearsalStatus = currentUser
+    ? activeRehearsalAttendance[currentUser.uid]?.status
+    : undefined;
+  const rehearsalAttendees = Object.entries(activeRehearsalAttendance);
+  const rehGoingCount = rehearsalAttendees.filter(([, a]) => a.status === 'going').length;
+  const rehLateCount = rehearsalAttendees.filter(([, a]) => a.status === 'late').length;
+  const rehCantCount = rehearsalAttendees.filter(([, a]) => a.status === 'cant').length;
 
   const activeStudyNewSongs = rehearsalSongs.filter(
     (rs) =>
@@ -230,7 +252,7 @@ export function MusicianHome({
             </div>
           </button>
 
-          {(pendingUsersCount > 0 || pendingProposalsCount > 0) && (
+          {(pendingUsersCount > 0 || pendingTeamItemsCount > 0) && (
             <button
               type="button"
               className="list-row"
@@ -240,8 +262,10 @@ export function MusicianHome({
                 <div className="list-row-title">Pendientes del líder</div>
                 <div className="list-row-sub">
                   {pendingUsersCount > 0 ? `${pendingUsersCount} solicitud(es) de acceso` : ''}
-                  {pendingUsersCount > 0 && pendingProposalsCount > 0 ? ' · ' : ''}
-                  {pendingProposalsCount > 0 ? `${pendingProposalsCount} propuesta(s) del equipo` : ''}
+                  {pendingUsersCount > 0 && pendingTeamItemsCount > 0 ? ' · ' : ''}
+                  {pendingProposalsCount > 0 ? `${pendingProposalsCount} propuesta(s) domingo` : ''}
+                  {pendingProposalsCount > 0 && pendingEditsCount > 0 ? ' · ' : ''}
+                  {pendingEditsCount > 0 ? `${pendingEditsCount} arreglo(s) de canción` : ''}
                 </div>
               </div>
               <ChevronRight size={16} className="muted" />
@@ -537,62 +561,160 @@ export function MusicianHome({
           </div>
         </div>
 
+        {/* Rehearsal Attendance RSVP Row */}
+        <div
+          className="stack-sm"
+          style={{ paddingTop: 10, borderTop: '1px solid var(--border)' }}
+        >
+          <div className="row-between" style={{ gap: 8 }}>
+            <span style={{ fontSize: '0.84rem', fontWeight: 600 }}>Tu asistencia al ensayo</span>
+            <div className="row-wrap" style={{ gap: 6 }}>
+              <button
+                type="button"
+                className={`btn btn-sm ${myRehearsalStatus === 'going' ? 'btn-ok' : 'btn-tinted'}`}
+                onClick={() => setRehearsalAttendance('going')}
+              >
+                <Check size={14} /> Voy
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${myRehearsalStatus === 'late' ? 'btn-soft' : 'btn-tinted'}`}
+                onClick={() => setRehearsalAttendance('late')}
+              >
+                <Clock size={14} /> Llego tarde
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${myRehearsalStatus === 'cant' ? 'btn-danger' : 'btn-tinted'}`}
+                onClick={() => setRehearsalAttendance('cant')}
+              >
+                <X size={14} /> No puedo
+              </button>
+            </div>
+          </div>
+
+          {rehearsalAttendees.length > 0 && (
+            <div>
+              <button
+                type="button"
+                className="btn btn-sm btn-tinted"
+                style={{ width: '100%', justifyContent: 'space-between' }}
+                onClick={() => setShowRehearsalCrew((v) => !v)}
+              >
+                <span style={{ fontSize: '0.8rem' }}>
+                  Confirmados ensayo: {rehGoingCount} van
+                  {rehLateCount > 0 ? ` · ${rehLateCount} tarde` : ''}
+                  {rehCantCount > 0 ? ` · ${rehCantCount} no pueden` : ''}
+                </span>
+                {showRehearsalCrew ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+              </button>
+
+              {showRehearsalCrew && (
+                <div className="row-wrap" style={{ gap: 6, marginTop: 8 }}>
+                  {rehearsalAttendees.map(([uid, att]) => (
+                    <span
+                      key={uid}
+                      className={`pill ${
+                        att.status === 'going'
+                          ? 'pill-ok'
+                          : att.status === 'late'
+                            ? 'pill-warn'
+                            : 'pill-danger'
+                      }`}
+                    >
+                      {att.name}
+                      {att.instrument ? ` (${att.instrument})` : ''} ·{' '}
+                      {att.status === 'going'
+                        ? 'Va'
+                        : att.status === 'late'
+                          ? 'Tarde'
+                          : 'No puede'}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
         {activeStudyNewSongs.length > 0 ? (
-          <div className="stack-sm" style={{ paddingTop: 4 }}>
+          <div
+            className="stack-sm"
+            style={{ paddingTop: 10, borderTop: '1px solid var(--border)' }}
+          >
             <div className="row-between">
               <strong style={{ fontSize: '0.88rem', color: 'var(--accent)' }}>
                 Canciones nuevas para estudiar en casa ({activeStudyNewSongs.length})
               </strong>
               <span className="muted" style={{ fontSize: '0.76rem' }}>
-                Llevar aprendidas al ensayo
+                Marca cuando la estudies
               </span>
             </div>
 
             <div className="list-group">
-              {activeStudyNewSongs.map((rs) => (
-                <div
-                  key={rs.id}
-                  className="list-row clickable"
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => openRehearsalDraftInAtril(rs)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      openRehearsalDraftInAtril(rs);
-                    }
-                  }}
-                >
-                  <div className="list-row-main">
-                    <div className="list-row-title">
-                      {rs.title}{' '}
-                      {rs.postponedCount > 0 && (
-                        <span className="pill pill-warn">Repaso #{rs.postponedCount + 1}</span>
-                      )}
+              {activeStudyNewSongs.map((rs) => {
+                const studiedByMe = Boolean(
+                  currentUser && rs.studiedByUids?.includes(currentUser.uid)
+                );
+                const studiedCount = rs.studiedByUids?.length || 0;
+                return (
+                  <div
+                    key={rs.id}
+                    className="list-row clickable"
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => openRehearsalDraftInAtril(rs)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        openRehearsalDraftInAtril(rs);
+                      }
+                    }}
+                  >
+                    <div className="list-row-main">
+                      <div className="list-row-title">
+                        {rs.title}{' '}
+                        {rs.postponedCount > 0 && (
+                          <span className="pill pill-warn">Repaso #{rs.postponedCount + 1}</span>
+                        )}
+                      </div>
+                      <div className="list-row-sub">
+                        {rs.artist} · {rs.tempo === 'rapida' ? 'Rápida' : 'Lenta'}
+                        {studiedCount > 0 ? ` · ${studiedCount} lista(s)` : ''}
+                        {rs.note ? ` · ${rs.note}` : ''}
+                      </div>
                     </div>
-                    <div className="list-row-sub">
-                      {rs.artist} · {rs.tempo === 'rapida' ? 'Rápida' : 'Lenta'}
-                      {rs.note ? ` · ${rs.note}` : ''}
-                    </div>
-                  </div>
-                  <div className="list-row-end">
-                    {rs.youtubeUrl && (
-                      <a
-                        href={rs.youtubeUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="icon-circle-btn"
-                        style={{ width: 34, height: 34 }}
-                        aria-label={`Escuchar ${rs.title}`}
-                        onClick={(e) => e.stopPropagation()}
+                    <div className="list-row-end">
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${studiedByMe ? 'btn-ok' : 'btn-tinted'}`}
+                        title="Marcar que ya la estudiaste en casa"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void toggleRehearsalSongStudied(rs.id);
+                        }}
                       >
-                        <ExternalLink size={14} />
-                      </a>
-                    )}
-                    <span className="key-badge">{rs.suggestedKey}</span>
+                        <Check size={13} />
+                        <span>{studiedByMe ? 'Estudiada' : 'Ya la estudié'}</span>
+                      </button>
+                      {rs.youtubeUrl && (
+                        <a
+                          href={rs.youtubeUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="icon-circle-btn"
+                          style={{ width: 34, height: 34 }}
+                          aria-label={`Escuchar ${rs.title}`}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <ExternalLink size={14} />
+                        </a>
+                      )}
+                      <span className="key-badge">{rs.suggestedKey}</span>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         ) : (

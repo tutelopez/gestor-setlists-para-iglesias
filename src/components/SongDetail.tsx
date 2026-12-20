@@ -7,6 +7,7 @@ import {
   Columns2,
   Edit3,
   ExternalLink,
+  GitPullRequest,
   Minus,
   Pause,
   Play,
@@ -18,15 +19,18 @@ import {
   Trash2,
   Volume2,
   VolumeX,
+  Wand2,
+  X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import {
   analyzeSong,
+  cleanPastedChordSheet,
   getSemitoneDiff,
   parseAndTransposeLyrics,
   transposeKey,
 } from '../lib/chords';
-import type { ServiceSongItem, Song } from '../types';
+import { MUSICAL_KEYS, type ServiceSongItem, type Song } from '../types';
 import { ChordSheet, renderChordToken } from './ChordSheet';
 
 export interface StageQueueContext {
@@ -65,9 +69,19 @@ export function SongDetail({
     liveSession,
     broadcastLiveStage,
     stopLiveStage,
+    proposeSongEdit,
     showToast,
   } = useApp();
   const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'superadmin';
+  const isRepertoireSong = useMemo(() => songs.some((s) => s.id === song.id), [songs, song.id]);
+
+  // Propose Arrangement / Key / Chord / Lyric Edit Bottom Sheet
+  const proposeEditSheetRef = useRef<HTMLDialogElement>(null);
+  const [editProposedKey, setEditProposedKey] = useState<string>(song.originalKey);
+  const [editRehearsalNotes, setEditRehearsalNotes] = useState<string>(song.rehearsalNotes || '');
+  const [editLyricsChords, setEditLyricsChords] = useState<string>(song.lyricsChords);
+  const [editSummaryNote, setEditSummaryNote] = useState<string>('');
+  const [submittingEdit, setSubmittingEdit] = useState(false);
 
   const [semitones, setSemitones] = useState<number>(() =>
     initialKey ? getSemitoneDiff(song.originalKey, initialKey) : 0
@@ -215,6 +229,46 @@ export function SongDetail({
     onBack();
   };
 
+  const buildTransposedSheetText = (targetKey: string, sourceText: string, sourceKey: string) => {
+    const diff = getSemitoneDiff(sourceKey, targetKey);
+    if (diff === 0) return sourceText;
+    return parseAndTransposeLyrics(sourceText, diff, targetKey)
+      .map((line) => line.text)
+      .join('\n');
+  };
+
+  const openProposeEditSheet = () => {
+    setEditProposedKey(concertKey);
+    setEditRehearsalNotes(song.rehearsalNotes || '');
+    setEditLyricsChords(
+      semitones !== 0
+        ? buildTransposedSheetText(concertKey, song.lyricsChords, song.originalKey)
+        : song.lyricsChords
+    );
+    setEditSummaryNote(
+      semitones !== 0 ? `Cambiar tonalidad de ${song.originalKey} a ${concertKey}` : ''
+    );
+    proposeEditSheetRef.current?.showModal();
+  };
+
+  const handleSubmitSongEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editSummaryNote.trim()) return;
+    setSubmittingEdit(true);
+    try {
+      await proposeSongEdit({
+        songId: song.id,
+        proposedKey: editProposedKey,
+        proposedRehearsalNotes: editRehearsalNotes,
+        proposedLyricsChords: editLyricsChords,
+        summaryNote: editSummaryNote,
+      });
+      proposeEditSheetRef.current?.close();
+    } finally {
+      setSubmittingEdit(false);
+    }
+  };
+
   const songMap = useMemo(() => new Map(songs.map((s) => [s.id, s])), [songs]);
   const hasPrev = Boolean(queue && queue.index > 0);
   const hasNext = Boolean(queue && queue.index < queue.items.length - 1);
@@ -273,6 +327,18 @@ export function SongDetail({
             >
               <ExternalLink size={15} />
             </a>
+          )}
+
+          {isRepertoireSong && (
+            <button
+              type="button"
+              className="btn btn-sm btn-soft"
+              title="Proponer cambio de tono, acorde o letra al líder"
+              onClick={openProposeEditSheet}
+            >
+              <GitPullRequest size={14} />
+              <span>Proponer arreglo</span>
+            </button>
           )}
 
           {isAdmin && onEdit && (
@@ -574,6 +640,120 @@ export function SongDetail({
           )}
         </div>
       </footer>
+
+      {/* Propose Song Arrangement / Chord / Lyric / Key Edit Bottom Sheet */}
+      <dialog ref={proposeEditSheetRef} aria-labelledby="propose-edit-title">
+        <div className="sheet-handle" />
+        <form onSubmit={handleSubmitSongEdit} className="stack">
+          <div className="row-between">
+            <div>
+              <h2 id="propose-edit-title">Proponer arreglo</h2>
+              <p className="muted" style={{ margin: '2px 0 0', fontSize: '0.82rem' }}>
+                {song.title} · Tono actual en repertorio: <strong>{song.originalKey}</strong>
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn btn-sm btn-icon btn-tinted"
+              aria-label="Cerrar"
+              onClick={() => proposeEditSheetRef.current?.close()}
+            >
+              <X size={16} />
+            </button>
+          </div>
+
+          <div className="field">
+            <label htmlFor="se-summary">¿Qué cambio propones? *</label>
+            <input
+              id="se-summary"
+              type="text"
+              required
+              placeholder="Ej. Subir a La (A), corregir acorde del puente o ajustar letra"
+              value={editSummaryNote}
+              onChange={(e) => setEditSummaryNote(e.target.value)}
+            />
+          </div>
+
+          <div className="grid-2">
+            <div className="field">
+              <label htmlFor="se-key">Tonalidad propuesta</label>
+              <select
+                id="se-key"
+                value={editProposedKey}
+                onChange={(e) => {
+                  const nextKey = e.target.value;
+                  setEditProposedKey(nextKey);
+                }}
+              >
+                {MUSICAL_KEYS.map((k) => (
+                  <option key={k} value={k}>
+                    {k} {k === song.originalKey ? '(actual)' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="field">
+              <label htmlFor="se-rnotes">Nota de arreglo / ensayo (opcional)</label>
+              <input
+                id="se-rnotes"
+                type="text"
+                placeholder="Ej. Bajo entra en C# en el coro"
+                value={editRehearsalNotes}
+                onChange={(e) => setEditRehearsalNotes(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="field">
+            <div className="row-between" style={{ gap: 6, flexWrap: 'wrap' }}>
+              <label htmlFor="se-lyrics">Letra y acordes propuestos</label>
+              <div className="row-wrap" style={{ gap: 6 }}>
+                {editProposedKey !== song.originalKey && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-tinted"
+                    onClick={() =>
+                      setEditLyricsChords(
+                        buildTransposedSheetText(editProposedKey, song.lyricsChords, song.originalKey)
+                      )
+                    }
+                  >
+                    Transponer acordes a {editProposedKey}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-sm btn-soft"
+                  disabled={!editLyricsChords.trim()}
+                  onClick={() => {
+                    const { cleaned } = cleanPastedChordSheet(editLyricsChords);
+                    setEditLyricsChords(cleaned);
+                  }}
+                >
+                  <Wand2 size={13} /> Limpiar formato
+                </button>
+              </div>
+            </div>
+            <textarea
+              id="se-lyrics"
+              className="mono-input"
+              rows={9}
+              value={editLyricsChords}
+              onChange={(e) => setEditLyricsChords(e.target.value)}
+            />
+          </div>
+
+          <p className="muted" style={{ margin: 0, fontSize: '0.78rem' }}>
+            El líder revisará tu propuesta. Al aceptarla, el cambio se actualizará automáticamente en el repertorio y en todos los dispositivos.
+          </p>
+
+          <button type="submit" className="btn btn-primary btn-block" disabled={submittingEdit}>
+            <GitPullRequest size={16} />
+            {submittingEdit ? 'Enviando propuesta...' : 'Enviar arreglo al líder'}
+          </button>
+        </form>
+      </dialog>
     </div>
   );
 }
