@@ -21,11 +21,12 @@ export function renderChordToken(token: string, keyPrefix: string) {
 interface ChordSheetProps {
   lines: ParsedLine[];
   fontSize?: number;
+  twoColumns?: boolean;
 }
 
-export function ChordSheet({ lines, fontSize = 15 }: ChordSheetProps) {
+export function ChordSheet({ lines, fontSize = 15, twoColumns = false }: ChordSheetProps) {
   return (
-    <pre className="chord-sheet" style={{ fontSize }}>
+    <pre className={`chord-sheet ${twoColumns ? 'two-col' : ''}`} style={{ fontSize }}>
       {lines.map((line, idx) => {
         if (line.type === 'chord') {
           const parts = line.text.split(/(\s+)/);

@@ -49,6 +49,7 @@ export function AdminDashboard() {
   const [brandSubtitle, setBrandSubtitle] = useState(churchSettings.subtitle);
   const [brandLogo, setBrandLogo] = useState(churchSettings.logoUrl || '/ipc-logo.jpg');
   const [brandAccent, setBrandAccent] = useState(churchSettings.accentColor || '');
+  const [section, setSection] = useState<'all' | 'groups' | 'team' | 'backup'>('all');
 
   const [groupName, setGroupName] = useState('');
   const [groupDesc, setGroupDesc] = useState('');
@@ -160,6 +161,38 @@ export function AdminDashboard() {
         </div>
       </div>
 
+      {/* Quick Section Filter (ideal for Mobile & Tablet) */}
+      <div className="sub-tabs" role="tablist" aria-label="Secciones del panel administrador">
+        <button
+          type="button"
+          className={`btn btn-sm ${section === 'all' ? 'btn-primary' : ''}`}
+          onClick={() => setSection('all')}
+        >
+          Todo
+        </button>
+        <button
+          type="button"
+          className={`btn btn-sm ${section === 'groups' ? 'btn-primary' : ''}`}
+          onClick={() => setSection('groups')}
+        >
+          Grupos y Propuestas ({pendingProposals.length})
+        </button>
+        <button
+          type="button"
+          className={`btn btn-sm ${section === 'team' ? 'btn-primary' : ''}`}
+          onClick={() => setSection('team')}
+        >
+          Equipo y Accesos ({pendingUsers.length})
+        </button>
+        <button
+          type="button"
+          className={`btn btn-sm ${section === 'backup' ? 'btn-primary' : ''}`}
+          onClick={() => setSection('backup')}
+        >
+          Respaldo y Marca
+        </button>
+      </div>
+
       {/* Quick Initial Repertoire Seed when DB is empty */}
       {songs.length === 0 && (
         <section className="card-hero row-between">
@@ -184,6 +217,7 @@ export function AdminDashboard() {
       )}
 
       {/* Respaldo Total del Repertorio (Superadmin & Admin) */}
+      {(section === 'all' || section === 'backup') && (
       <section className="card card-accent stack">
         <div className="row-between">
           <div>
@@ -211,8 +245,10 @@ export function AdminDashboard() {
           </div>
         </div>
       </section>
+      )}
 
       {/* Grupos de Alabanza (Límite 3 por admin) */}
+      {(section === 'all' || section === 'groups') && (
       <section className="card stack">
         <div className="row-between">
           <h3>Grupos de Alabanza</h3>
@@ -294,9 +330,10 @@ export function AdminDashboard() {
           </button>
         </form>
       </section>
+      )}
 
       {/* Configuración editable de la Iglesia (Superadmin / Base SaaS) */}
-      {isSuperadmin && (
+      {isSuperadmin && (section === 'all' || section === 'backup') && (
         <section className="card card-accent stack">
           <div>
             <h3>
@@ -381,7 +418,7 @@ export function AdminDashboard() {
       )}
 
       {/* Propuestas rápidas pendientes */}
-      {pendingProposals.length > 0 && (
+      {(section === 'all' || section === 'groups') && pendingProposals.length > 0 && (
         <section className="card stack">
           <div className="row-between">
             <h3>
@@ -419,6 +456,7 @@ export function AdminDashboard() {
       )}
 
       {/* Solicitudes de acceso pendientes */}
+      {(section === 'all' || section === 'team') && (
       <section className="card stack">
         <h3>
           <UserCheck size={18} style={{ verticalAlign: 'middle', marginRight: 6 }} />
@@ -466,8 +504,10 @@ export function AdminDashboard() {
           </div>
         )}
       </section>
+      )}
 
       {/* Crear / Pre-autorizar integrante */}
+      {(section === 'all' || section === 'team') && (
       <section className="card stack">
         <h3>
           <UserPlus size={18} style={{ verticalAlign: 'middle', marginRight: 6 }} />
@@ -569,6 +609,7 @@ export function AdminDashboard() {
           ))}
         </div>
       </section>
+      )}
     </div>
   );
 }

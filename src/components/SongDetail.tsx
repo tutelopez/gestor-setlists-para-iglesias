@@ -79,6 +79,7 @@ export function SongDetail({
   const [autoScroll, setAutoScroll] = useState(false);
   const [showAnalysis, setShowAnalysis] = useState(!initialStageMode);
   const [stageMode, setStageMode] = useState(initialStageMode);
+  const [twoColumns, setTwoColumns] = useState(false);
 
   // Visual Metronome + Tap Tempo
   const [metroBpm, setMetroBpm] = useState<number>(song.bpm || (song.tempo === 'rapida' ? 124 : 72));
@@ -438,6 +439,14 @@ export function SongDetail({
             </button>
             <button
               type="button"
+              className={`btn btn-sm ${twoColumns ? 'btn-primary' : ''}`}
+              onClick={() => setTwoColumns((v) => !v)}
+              title="Ver en 2 columnas (ideal para tablet / iPad en atril)"
+            >
+              {twoColumns ? '2 col' : '1 col'}
+            </button>
+            <button
+              type="button"
               className={`btn btn-sm ${autoScroll ? 'btn-primary' : ''}`}
               onClick={() => setAutoScroll((v) => !v)}
             >
@@ -489,7 +498,7 @@ export function SongDetail({
 
         {/* Lyrics & Chords */}
         {song.lyricsChords?.trim() ? (
-          <ChordSheet lines={parsedLines} fontSize={fontSize} />
+          <ChordSheet lines={parsedLines} fontSize={fontSize} twoColumns={twoColumns} />
         ) : (
           <div className="card" style={{ textAlign: 'center', padding: 24 }}>
             <p className="muted" style={{ margin: 0 }}>

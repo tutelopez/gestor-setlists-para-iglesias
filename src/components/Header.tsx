@@ -192,6 +192,58 @@ export function Header({ activeTab, onSelectTab }: HeaderProps) {
           </button>
         )}
       </nav>
+
+      {/* Native-style Bottom Tab Bar for Mobile */}
+      <nav className="mobile-bottom-nav no-print" aria-label="Navegación móvil">
+        <button
+          type="button"
+          className={`mobile-nav-btn ${activeTab === 'home' ? 'active' : ''}`}
+          onClick={() => onSelectTab('home')}
+        >
+          <Home size={20} />
+          <span>Domingo</span>
+        </button>
+
+        <button
+          type="button"
+          className={`mobile-nav-btn ${activeTab === 'songs' ? 'active' : ''}`}
+          onClick={() => onSelectTab('songs')}
+        >
+          <Music size={20} />
+          <span>Canciones</span>
+        </button>
+
+        <button
+          type="button"
+          className={`mobile-nav-btn ${activeTab === 'schedule' ? 'active' : ''}`}
+          onClick={() => onSelectTab('schedule')}
+        >
+          <Calendar size={20} />
+          <span>Agenda</span>
+        </button>
+
+        <button
+          type="button"
+          className={`mobile-nav-btn ${activeTab === 'proposals' ? 'active' : ''}`}
+          onClick={() => onSelectTab('proposals')}
+        >
+          <Lightbulb size={20} />
+          <span>Propuestas</span>
+          {pendingProposalsCount > 0 && <span className="mobile-nav-dot">{pendingProposalsCount}</span>}
+        </button>
+
+        {isAdmin && (
+          <button
+            type="button"
+            className={`mobile-nav-btn ${activeTab === 'admin' || activeTab === 'tools' ? 'active' : ''}`}
+            onClick={() => onSelectTab('admin')}
+          >
+            <LayoutDashboard size={20} />
+            <span>Admin</span>
+            {pendingUsersCount > 0 && <span className="mobile-nav-dot">{pendingUsersCount}</span>}
+          </button>
+        )}
+      </nav>
     </header>
   );
 }
