@@ -74,6 +74,8 @@ service cloud.firestore {
     //   - eventName: string | null (optional, <= 150 chars)
     //   - autoNotifyEnabled: bool | null (optional)
     //   - reminderSentAt: string | null (optional, ISO 8601 / YYYY-MM-DD or empty, <= 64 chars)
+    //   - leaderSummarySentAt: string | null (optional, ISO 8601 / YYYY-MM-DD or empty, <= 64 chars)
+    //   - pendingNudgeSentAt: string | null (optional, ISO 8601 / YYYY-MM-DD or empty, <= 64 chars)
     //   - updatedAt: string (required, ISO 8601 / YYYY-MM-DD, <= 64 chars)
     //
     // Collection: proposals
@@ -128,7 +130,31 @@ service cloud.firestore {
     //   - body: string (required, 1..600 chars)
     //   - senderUid: string (required, immutable, 1..128 chars)
     //   - senderName: string (required, 1..100 chars)
+    //   - targetAudience: string | null (optional, enum: 'all' | 'leaders' | 'uids')
+    //   - targetUids: list<string> | null (optional, <= 100 items)
+    //   - category: string | null (optional, <= 64 chars)
     //   - createdAt: string (required, immutable, ISO 8601 / YYYY-MM-DD, <= 64 chars)
+    //
+    // Collection: notificationPrefs
+    // Document ID: {groupId}
+    // Fields:
+    //   - groupId: string (required, immutable, matches doc ID, 1..128 chars)
+    //   - quietHoursEnabled: bool (required)
+    //   - quietStart: string (required, 1..16 chars, e.g. '23:00')
+    //   - quietEnd: string (required, 1..16 chars, e.g. '08:00')
+    //   - leaderDeclineAlerts: bool (required)
+    //   - leaderAccessRequests: bool (required)
+    //   - leaderNewProposals: bool (required)
+    //   - leaderPreSummary: bool (required)
+    //   - musicianAssignment: bool (required)
+    //   - musicianProposalFeedback: bool (required)
+    //   - musicianPendingNudge: bool (required)
+    //   - allSetlistPublished: bool (required)
+    //   - allRehearsalOverride: bool (required)
+    //   - allNewStudySong: bool (required)
+    //   - allLiveStage: bool (required)
+    //   - allWeeklySongUpdated: bool (required)
+    //   - updatedAt: string (required, ISO 8601 / YYYY-MM-DD, <= 64 chars)
     //
     // Collection: pushTokens
     // Document ID: {tokenId}
@@ -153,6 +179,7 @@ service cloud.firestore {
     //   - overrideReason: string | null (optional, <= 300 chars)
     //   - autoNotifyEnabled: bool (required)
     //   - lastReminderForDate: string | null (optional, ISO 8601 / YYYY-MM-DD or empty, <= 64 chars)
+    //   - lastLeaderSummaryForDate: string | null (optional, ISO 8601 / YYYY-MM-DD or empty, <= 64 chars)
     //   - attendanceDate: string | null (optional, ISO 8601 / YYYY-MM-DD or empty, <= 64 chars)
     //   - attendance: map | null (optional, <= 100 entries)
     //   - updatedAt: string (required, ISO 8601 / YYYY-MM-DD, <= 64 chars)
@@ -448,6 +475,7 @@ service cloud.firestore {
                'items', 'crew', 'crewConfirmations',
                'type', 'time', 'endDate', 'eventName',
                'autoNotifyEnabled', 'reminderSentAt',
+               'leaderSummarySentAt', 'pendingNudgeSentAt',
                'updatedAt'
              ]) &&
              hasRequiredFields(data, [
@@ -471,6 +499,8 @@ service cloud.firestore {
              (!('autoNotifyEnabled' in data) || data.autoNotifyEnabled == null ||
               data.autoNotifyEnabled is bool) &&
              isValidOptionalDateString(data, 'reminderSentAt') &&
+             isValidOptionalDateString(data, 'leaderSummarySentAt') &&
+             isValidOptionalDateString(data, 'pendingNudgeSentAt') &&
              isValidDateOrIsoString(data.updatedAt);
     }
 
@@ -546,7 +576,9 @@ service cloud.firestore {
     function isValidNotification(data, docId) {
       return hasOnlyAllowedFields(data, [
                'id', 'groupId', 'title', 'body',
-               'senderUid', 'senderName', 'createdAt'
+               'senderUid', 'senderName',
+               'targetAudience', 'targetUids', 'category',
+               'createdAt'
              ]) &&
              hasRequiredFields(data, [
                'id', 'groupId', 'title', 'body',
@@ -559,7 +591,49 @@ service cloud.firestore {
              isNonEmptyString(data.body, 600) &&
              isNonEmptyString(data.senderUid, 128) &&
              isNonEmptyString(data.senderName, 100) &&
+             (!('targetAudience' in data) || data.targetAudience == null ||
+              (data.targetAudience is string &&
+               data.targetAudience in ['all', 'leaders', 'uids'])) &&
+             isValidOptionalList(data, 'targetUids', 100) &&
+             isValidOptionalString(data, 'category', 64) &&
              isValidDateOrIsoString(data.createdAt);
+    }
+
+    function isValidNotificationPrefs(data, docId) {
+      return hasOnlyAllowedFields(data, [
+               'groupId', 'quietHoursEnabled', 'quietStart', 'quietEnd',
+               'leaderDeclineAlerts', 'leaderAccessRequests',
+               'leaderNewProposals', 'leaderPreSummary',
+               'musicianAssignment', 'musicianProposalFeedback', 'musicianPendingNudge',
+               'allSetlistPublished', 'allRehearsalOverride', 'allNewStudySong',
+               'allLiveStage', 'allWeeklySongUpdated', 'updatedAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'groupId', 'quietHoursEnabled', 'quietStart', 'quietEnd',
+               'leaderDeclineAlerts', 'leaderAccessRequests',
+               'leaderNewProposals', 'leaderPreSummary',
+               'musicianAssignment', 'musicianProposalFeedback', 'musicianPendingNudge',
+               'allSetlistPublished', 'allRehearsalOverride', 'allNewStudySong',
+               'allLiveStage', 'allWeeklySongUpdated', 'updatedAt'
+             ]) &&
+             isNonEmptyString(data.groupId, 128) &&
+             data.groupId == docId &&
+             data.quietHoursEnabled is bool &&
+             isNonEmptyString(data.quietStart, 16) &&
+             isNonEmptyString(data.quietEnd, 16) &&
+             data.leaderDeclineAlerts is bool &&
+             data.leaderAccessRequests is bool &&
+             data.leaderNewProposals is bool &&
+             data.leaderPreSummary is bool &&
+             data.musicianAssignment is bool &&
+             data.musicianProposalFeedback is bool &&
+             data.musicianPendingNudge is bool &&
+             data.allSetlistPublished is bool &&
+             data.allRehearsalOverride is bool &&
+             data.allNewStudySong is bool &&
+             data.allLiveStage is bool &&
+             data.allWeeklySongUpdated is bool &&
+             isValidDateOrIsoString(data.updatedAt);
     }
 
     function isValidPushToken(data, docId) {
@@ -582,7 +656,7 @@ service cloud.firestore {
       return hasOnlyAllowedFields(data, [
                'groupId', 'weekday', 'time', 'notes',
                'overrideOriginalDate', 'overrideNewDate', 'overrideNewTime', 'overrideReason',
-               'autoNotifyEnabled', 'lastReminderForDate',
+               'autoNotifyEnabled', 'lastReminderForDate', 'lastLeaderSummaryForDate',
                'attendanceDate', 'attendance', 'updatedAt'
              ]) &&
              hasRequiredFields(data, [
@@ -601,6 +675,7 @@ service cloud.firestore {
              isValidOptionalString(data, 'overrideReason', 300) &&
              data.autoNotifyEnabled is bool &&
              isValidOptionalDateString(data, 'lastReminderForDate') &&
+             isValidOptionalDateString(data, 'lastLeaderSummaryForDate') &&
              isValidOptionalDateString(data, 'attendanceDate') &&
              isValidOptionalMap(data, 'attendance', 100) &&
              isValidDateOrIsoString(data.updatedAt);
@@ -785,7 +860,8 @@ service cloud.firestore {
                           areImmutableFieldsUnchanged([
                             'groupId', 'date', 'title', 'notes', 'items', 'crew',
                             'type', 'time', 'endDate', 'eventName',
-                            'autoNotifyEnabled', 'reminderSentAt'
+                            'autoNotifyEnabled', 'reminderSentAt',
+                            'leaderSummarySentAt', 'pendingNudgeSentAt'
                           ]))
                        );
 
@@ -870,20 +946,44 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 8. Notifications (Leader custom notifications to groups or all members)
+    // 8. Notifications (Targeted event & leader notifications to groups, leaders, or specific UIDs)
     match /notifications/{notifId} {
       // Any approved user can read notifications.
       allow read: if isApprovedUser();
 
-      // Only approved admin/superadmin can create notifications under their own UID.
-      allow create: if isApprovedAdmin() &&
-                       isValidNotification(request.resource.data, notifId) &&
-                       request.resource.data.senderUid == request.auth.uid;
+      // Approved users (admins and musicians) can create event notifications under their own UID;
+      // newly signed-up pending users can ONLY create a 'leader_access_request' notification
+      // targeted exclusively to 'leaders' under their own UID.
+      allow create: if isValidNotification(request.resource.data, notifId) &&
+                       request.resource.data.senderUid == request.auth.uid && (
+                         isApprovedUser() ||
+                         (isAuthenticated() &&
+                          'targetAudience' in request.resource.data &&
+                          request.resource.data.targetAudience == 'leaders' &&
+                          'category' in request.resource.data &&
+                          request.resource.data.category == 'leader_access_request')
+                       );
 
       // Notifications are immutable once sent.
       allow update: if false;
 
       // Only approved admin/superadmin can delete notifications.
+      allow delete: if isApprovedAdmin();
+    }
+
+    // 8b. Group Notification Preferences (Quiet hours & category toggles per group)
+    match /notificationPrefs/{groupId} {
+      // Any approved user can read group notification preferences.
+      allow read: if isApprovedUser();
+
+      // Only approved admin/superadmin can create, update, or delete notification preferences.
+      allow create: if isApprovedAdmin() &&
+                       isValidNotificationPrefs(request.resource.data, groupId);
+
+      allow update: if isApprovedAdmin() &&
+                       isValidNotificationPrefs(request.resource.data, groupId) &&
+                       areImmutableFieldsUnchanged(['groupId']);
+
       allow delete: if isApprovedAdmin();
     }
 

@@ -87,6 +87,8 @@ export interface ServicePlan {
   crewConfirmations?: Record<string, CrewConfirmationStatus>;
   autoNotifyEnabled?: boolean;
   reminderSentAt?: string;
+  leaderSummarySentAt?: string;
+  pendingNudgeSentAt?: string;
   updatedAt: string;
 }
 
@@ -141,6 +143,25 @@ export interface LiveSession {
   updatedAt: string;
 }
 
+export type NotificationAudience = 'all' | 'leaders' | 'uids';
+
+export type NotificationCategory =
+  | 'manual'
+  | 'service_1h'
+  | 'rehearsal_2h'
+  | 'leader_decline'
+  | 'leader_access_request'
+  | 'leader_new_proposal'
+  | 'leader_summary'
+  | 'musician_assigned'
+  | 'musician_proposal_feedback'
+  | 'musician_pending_nudge'
+  | 'all_setlist_published'
+  | 'all_rehearsal_override'
+  | 'all_new_study_song'
+  | 'all_live_stage'
+  | 'all_weekly_song_updated';
+
 export interface LeaderNotification {
   id: string;
   groupId: string; // groupId or 'all'
@@ -148,7 +169,30 @@ export interface LeaderNotification {
   body: string;
   senderUid: string;
   senderName: string;
+  targetAudience?: NotificationAudience;
+  targetUids?: string[];
+  category?: NotificationCategory;
   createdAt: string;
+}
+
+export interface GroupNotificationPrefs {
+  groupId: string;
+  quietHoursEnabled: boolean;
+  quietStart: string; // HH:mm e.g. "23:00"
+  quietEnd: string; // HH:mm e.g. "08:00"
+  leaderDeclineAlerts: boolean;
+  leaderAccessRequests: boolean;
+  leaderNewProposals: boolean;
+  leaderPreSummary: boolean;
+  musicianAssignment: boolean;
+  musicianProposalFeedback: boolean;
+  musicianPendingNudge: boolean;
+  allSetlistPublished: boolean;
+  allRehearsalOverride: boolean;
+  allNewStudySong: boolean;
+  allLiveStage: boolean;
+  allWeeklySongUpdated: boolean;
+  updatedAt: string;
 }
 
 export interface PushTokenRecord {
@@ -190,6 +234,7 @@ export interface RehearsalConfig {
   overrideReason?: string;
   autoNotifyEnabled: boolean; // 2 hours before rehearsal
   lastReminderForDate?: string;
+  lastLeaderSummaryForDate?: string;
   attendanceDate?: string; // YYYY-MM-DD of the rehearsal these RSVPs belong to
   attendance?: Record<string, RehearsalAttendee>;
   updatedAt: string;

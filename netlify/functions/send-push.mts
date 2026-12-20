@@ -1,10 +1,7 @@
 /**
- * Netlify Function (v2): Sends background FCM Push Notifications to registered devices.
- * Uses pure Web Crypto (zero external dependencies!) to mint a Google OAuth2 access token
- * from FIREBASE_SERVICE_ACCOUNT_JSON and calls FCM HTTP v1 API.
- *
- * If FIREBASE_SERVICE_ACCOUNT_JSON is not yet configured in Netlify env vars,
- * returns 200 with { dispatched: 0, mode: "in-app-only" } so in-app & SW notifications still work.
+ * Netlify Function (v2): Sends targeted background FCM Push Notifications to registered devices.
+ * Supports audience resolution on the backend ('all' | 'leaders' | 'uids'), category preference checks,
+ * and automatic Quiet Hours enforcement via Firestore REST API + pure Web Crypto OAuth2.
  */
 
 interface ServiceAccount {
@@ -12,6 +9,23 @@ interface ServiceAccount {
   client_email: string;
   private_key: string;
 }
+
+type Audience = 'all' | 'leaders' | 'uids';
+
+const CATEGORY_TO_PREF_FIELD: Record<string, string> = {
+  leader_decline: 'leaderDeclineAlerts',
+  leader_access_request: 'leaderAccessRequests',
+  leader_new_proposal: 'leaderNewProposals',
+  leader_summary: 'leaderPreSummary',
+  musician_assigned: 'musicianAssignment',
+  musician_proposal_feedback: 'musicianProposalFeedback',
+  musician_pending_nudge: 'musicianPendingNudge',
+  all_setlist_published: 'allSetlistPublished',
+  all_rehearsal_override: 'allRehearsalOverride',
+  all_new_study_song: 'allNewStudySong',
+  all_live_stage: 'allLiveStage',
+  all_weekly_song_updated: 'allWeeklySongUpdated',
+};
 
 function base64UrlEncode(input: Uint8Array | string): string {
   const bytes = typeof input === 'string' ? new TextEncoder().encode(input) : input;
@@ -26,7 +40,8 @@ async function getGoogleAccessToken(sa: ServiceAccount): Promise<string> {
   const claim = base64UrlEncode(
     JSON.stringify({
       iss: sa.client_email,
-      scope: 'https://www.googleapis.com/auth/firebase.messaging',
+      scope:
+        'https://www.googleapis.com/auth/datastore https://www.googleapis.com/auth/firebase.messaging',
       aud: 'https://oauth2.googleapis.com/token',
       iat: now,
       exp: now + 3600,
@@ -71,6 +86,46 @@ async function getGoogleAccessToken(sa: ServiceAccount): Promise<string> {
   return data.access_token;
 }
 
+function strVal(fields: Record<string, any> | undefined, key: string): string {
+  return fields?.[key]?.stringValue ?? '';
+}
+
+function boolVal(fields: Record<string, any> | undefined, key: string, fallback = true): boolean {
+  if (!fields || !(key in fields)) return fallback;
+  return Boolean(fields[key]?.booleanValue);
+}
+
+function strListVal(fields: Record<string, any> | undefined, key: string): string[] {
+  const vals = fields?.[key]?.arrayValue?.values;
+  if (!Array.isArray(vals)) return [];
+  return vals.map((v: any) => v?.stringValue ?? '').filter(Boolean);
+}
+
+function parseHhMmToMinutes(hhmm: string, fallback: number): number {
+  const [h, m] = (hhmm || '').split(':').map(Number);
+  if (Number.isNaN(h) || Number.isNaN(m)) return fallback;
+  return h * 60 + m;
+}
+
+function isQuietHoursNow(
+  prefsFields: Record<string, any> | undefined,
+  tzOffsetHours: number
+): boolean {
+  const enabled = boolVal(prefsFields, 'quietHoursEnabled', true);
+  if (!enabled) return false;
+  const startMins = parseHhMmToMinutes(strVal(prefsFields, 'quietStart') || '23:00', 23 * 60);
+  const endMins = parseHhMmToMinutes(strVal(prefsFields, 'quietEnd') || '08:00', 8 * 60);
+
+  const localNow = new Date(Date.now() + tzOffsetHours * 3600_000);
+  const curMins = localNow.getUTCHours() * 60 + localNow.getUTCMinutes();
+
+  if (startMins === endMins) return false;
+  if (startMins > endMins) {
+    return curMins >= startMins || curMins < endMins;
+  }
+  return curMins >= startMins && curMins < endMins;
+}
+
 const ALLOWED_ORIGINS = new Set([
   'https://ipc-ministerio-alabanza.web.app',
   'https://ipc-ministerio-alabanza.firebaseapp.com',
@@ -80,7 +135,9 @@ const ALLOWED_ORIGINS = new Set([
 
 function corsHeaders(req: Request): Record<string, string> {
   const origin = req.headers.get('origin') || '';
-  const allowOrigin = ALLOWED_ORIGINS.has(origin) ? origin : 'https://ipc-ministerio-alabanza.web.app';
+  const allowOrigin = ALLOWED_ORIGINS.has(origin)
+    ? origin
+    : 'https://ipc-ministerio-alabanza.web.app';
   return {
     'Access-Control-Allow-Origin': allowOrigin,
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
@@ -99,42 +156,152 @@ export default async (req: Request) => {
     return new Response('Method Not Allowed', { status: 405, headers });
   }
 
-  let body: { title?: string; body?: string; tokens?: string[]; url?: string };
+  let body: {
+    title?: string;
+    body?: string;
+    tokens?: string[];
+    targetAudience?: Audience;
+    groupId?: string;
+    targetUids?: string[];
+    excludeUid?: string;
+    category?: string;
+    bypassQuietHours?: boolean;
+    url?: string;
+  };
   try {
-    body = (await req.json()) as { title?: string; body?: string; tokens?: string[]; url?: string };
+    body = await req.json();
   } catch {
     return Response.json({ error: 'Invalid JSON' }, { status: 400, headers });
   }
 
   const title = (body.title || '').trim();
   const message = (body.body || '').trim();
-  const tokens = Array.isArray(body.tokens) ? body.tokens.filter((t) => typeof t === 'string' && t.length > 20) : [];
+  const explicitTokens = Array.isArray(body.tokens)
+    ? body.tokens.filter((t) => typeof t === 'string' && t.length > 20)
+    : [];
   const url = body.url || 'https://ipc-ministerio-alabanza.web.app/';
+  const targetAudience = body.targetAudience;
+  const groupId = (body.groupId || 'all').trim();
+  const targetUids = Array.isArray(body.targetUids) ? body.targetUids.filter(Boolean) : [];
+  const excludeUid = (body.excludeUid || '').trim();
+  const category = (body.category || 'manual').trim();
+  const bypassQuietHours = Boolean(body.bypassQuietHours || category === 'manual' || category === 'all_live_stage');
 
   if (!title || !message) {
     return Response.json({ error: 'Missing title or body' }, { status: 400, headers });
   }
 
   const saRaw = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
-  if (!saRaw || tokens.length === 0) {
+  if (!saRaw) {
     return Response.json(
       {
         ok: true,
         mode: 'in-app-only',
         dispatched: 0,
-        reason: !saRaw ? 'FIREBASE_SERVICE_ACCOUNT_JSON not configured' : 'No FCM device tokens registered yet',
+        reason: 'FIREBASE_SERVICE_ACCOUNT_JSON not configured',
       },
       { headers }
     );
   }
 
   try {
+    const tzOffsetHours = Number(process.env.CHURCH_TZ_OFFSET_HOURS ?? -3);
     const sa = JSON.parse(saRaw) as ServiceAccount;
     const accessToken = await getGoogleAccessToken(sa);
-    const endpoint = `https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`;
+    const baseFs = `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/(default)/documents`;
+    const authHeader = { Authorization: `Bearer ${accessToken}` };
 
+    // 1. Check Group Notification Preferences & Quiet Hours if groupId is specified
+    if (groupId && groupId !== 'all') {
+      const prefRes = await fetch(`${baseFs}/notificationPrefs/${encodeURIComponent(groupId)}`, {
+        headers: authHeader,
+      });
+      if (prefRes.ok) {
+        const prefDoc = (await prefRes.json()) as { fields?: Record<string, any> };
+        const prefField = CATEGORY_TO_PREF_FIELD[category];
+        if (prefField && !boolVal(prefDoc.fields, prefField, true)) {
+          return Response.json(
+            { ok: true, mode: 'muted-by-prefs', dispatched: 0 },
+            { headers }
+          );
+        }
+        if (!bypassQuietHours && isQuietHoursNow(prefDoc.fields, tzOffsetHours)) {
+          return Response.json(
+            { ok: true, mode: 'quiet-hours', dispatched: 0 },
+            { headers }
+          );
+        }
+      } else if (!bypassQuietHours && isQuietHoursNow(undefined, tzOffsetHours)) {
+        return Response.json({ ok: true, mode: 'quiet-hours', dispatched: 0 }, { headers });
+      }
+    }
+
+    // 2. Resolve recipient FCM tokens on the server when targetAudience is given
+    const tokenSet = new Set<string>(explicitTokens);
+
+    if (targetAudience) {
+      const [tokensRes, usersRes] = await Promise.all([
+        fetch(`${baseFs}/pushTokens?pageSize=300`, { headers: authHeader }),
+        targetAudience === 'leaders'
+          ? fetch(`${baseFs}/users?pageSize=300`, { headers: authHeader })
+          : Promise.resolve(null),
+      ]);
+
+      const tokenDocs =
+        tokensRes && tokensRes.ok
+          ? ((await tokensRes.json()) as { documents?: Array<{ fields?: Record<string, any> }> })
+              .documents || []
+          : [];
+
+      let leaderUidSet = new Set<string>();
+      if (targetAudience === 'leaders' && usersRes && usersRes.ok) {
+        const userDocs =
+          ((await usersRes.json()) as { documents?: Array<{ fields?: Record<string, any> }> })
+            .documents || [];
+        for (const u of userDocs) {
+          const uid = strVal(u.fields, 'uid');
+          const role = strVal(u.fields, 'role');
+          const status = strVal(u.fields, 'status');
+          const gIds = strListVal(u.fields, 'groupIds');
+          if (status !== 'approved' || !uid) continue;
+          if (role === 'superadmin') {
+            leaderUidSet.add(uid);
+          } else if (role === 'admin' && (groupId === 'all' || gIds.length === 0 || gIds.includes(groupId))) {
+            leaderUidSet.add(uid);
+          }
+        }
+      }
+
+      const targetUidSet = new Set<string>(targetUids);
+
+      for (const tDoc of tokenDocs) {
+        const tok = strVal(tDoc.fields, 'token');
+        const uid = strVal(tDoc.fields, 'uid');
+        const gId = strVal(tDoc.fields, 'groupId');
+        if (!tok || tok.length <= 20) continue;
+        if (excludeUid && uid === excludeUid) continue;
+
+        if (targetAudience === 'leaders') {
+          if (leaderUidSet.has(uid)) tokenSet.add(tok);
+        } else if (targetAudience === 'uids') {
+          if (targetUidSet.has(uid)) tokenSet.add(tok);
+        } else if (targetAudience === 'all') {
+          if (groupId === 'all' || !gId || gId === groupId) tokenSet.add(tok);
+        }
+      }
+    }
+
+    const finalTokens = Array.from(tokenSet);
+    if (finalTokens.length === 0) {
+      return Response.json(
+        { ok: true, mode: 'in-app-only', dispatched: 0, reason: 'No matching FCM tokens' },
+        { headers }
+      );
+    }
+
+    const endpoint = `https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`;
     const results = await Promise.allSettled(
-      tokens.slice(0, 200).map((token) =>
+      finalTokens.slice(0, 200).map((token) =>
         fetch(endpoint, {
           method: 'POST',
           headers: {
@@ -161,7 +328,10 @@ export default async (req: Request) => {
     );
 
     const dispatched = results.filter((r) => r.status === 'fulfilled' && r.value.ok).length;
-    return Response.json({ ok: true, mode: 'fcm', dispatched, total: tokens.length }, { headers });
+    return Response.json(
+      { ok: true, mode: 'fcm', dispatched, total: finalTokens.length },
+      { headers }
+    );
   } catch (err) {
     return Response.json(
       { ok: false, error: err instanceof Error ? err.message : 'FCM dispatch failed' },

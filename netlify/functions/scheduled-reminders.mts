@@ -2,10 +2,11 @@ import type { Config } from '@netlify/functions';
 
 /**
  * Netlify Scheduled Function: runs every 15 minutes.
- * Checks Firestore `services` for any Sunday service or special event starting in ~1 hour
- * (between 0 and 75 minutes from now) with `autoNotifyEnabled !== false` and no `reminderSentAt`.
- * Sends an automatic FCM Push Notification with the setlist to all registered mobile devices
- * in that group, saves a copy in `notifications`, and marks `reminderSentAt` to avoid duplicates.
+ * Handles 4 automatic push reminder flows while respecting per-group Quiet Hours & Preferences:
+ *  1) 1h-before Sunday Service / Special Event reminder (All members)
+ *  2) 2h-before Rehearsal reminder + study new songs alert (All members + Leader)
+ *  3) 24h-before Pre-Service & Pre-Rehearsal confirmation summary (Leaders only)
+ *  4) 48h-before Pending confirmation nudge (Only assigned musicians who haven't confirmed yet)
  */
 
 interface ServiceAccount {
@@ -69,7 +70,6 @@ async function getGoogleAccessToken(sa: ServiceAccount): Promise<string> {
   return data.access_token;
 }
 
-// Parse Firestore REST value helpers
 function strVal(fields: Record<string, any> | undefined, key: string): string {
   return fields?.[key]?.stringValue ?? '';
 }
@@ -79,12 +79,78 @@ function boolVal(fields: Record<string, any> | undefined, key: string, fallback 
   return Boolean(fields[key]?.booleanValue);
 }
 
-function getServiceStartTimestamp(dateStr: string, timeStr: string, tzOffsetHours: number): number | null {
+function strListVal(fields: Record<string, any> | undefined, key: string): string[] {
+  const vals = fields?.[key]?.arrayValue?.values;
+  if (!Array.isArray(vals)) return [];
+  return vals.map((v: any) => v?.stringValue ?? '').filter(Boolean);
+}
+
+function mapFields(fields: Record<string, any> | undefined, key: string): Record<string, any> {
+  return fields?.[key]?.mapValue?.fields ?? {};
+}
+
+function getServiceStartTimestamp(
+  dateStr: string,
+  timeStr: string,
+  tzOffsetHours: number
+): number | null {
   const [y, m, d] = dateStr.split('-').map(Number);
   if (!y || !m || !d) return null;
   const [hh, mm] = (timeStr || '10:00').split(':').map(Number);
-  // Convert local church wall-clock time to UTC ms using configured offset (default -3 for Argentina/South America)
   return Date.UTC(y, m - 1, d, (hh || 10) - tzOffsetHours, mm || 0, 0);
+}
+
+function parseHhMmToMinutes(hhmm: string, fallback: number): number {
+  const [h, m] = (hhmm || '').split(':').map(Number);
+  if (Number.isNaN(h) || Number.isNaN(m)) return fallback;
+  return h * 60 + m;
+}
+
+function isQuietHoursNow(
+  prefsFields: Record<string, any> | undefined,
+  localNow: Date
+): boolean {
+  const enabled = boolVal(prefsFields, 'quietHoursEnabled', true);
+  if (!enabled) return false;
+  const startMins = parseHhMmToMinutes(strVal(prefsFields, 'quietStart') || '23:00', 23 * 60);
+  const endMins = parseHhMmToMinutes(strVal(prefsFields, 'quietEnd') || '08:00', 8 * 60);
+  const curMins = localNow.getUTCHours() * 60 + localNow.getUTCMinutes();
+  if (startMins === endMins) return false;
+  if (startMins > endMins) return curMins >= startMins || curMins < endMins;
+  return curMins >= startMins && curMins < endMins;
+}
+
+async function dispatchFcmBatch(
+  fcmEndpoint: string,
+  authHeader: Record<string, string>,
+  tokens: string[],
+  title: string,
+  body: string
+) {
+  if (tokens.length === 0) return;
+  await Promise.allSettled(
+    Array.from(new Set(tokens)).map((token) =>
+      fetch(fcmEndpoint, {
+        method: 'POST',
+        headers: { ...authHeader, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: {
+            token,
+            notification: { title, body },
+            webpush: {
+              notification: {
+                title,
+                body,
+                icon: 'https://ipc-ministerio-alabanza.web.app/ipc-logo.jpg',
+                badge: 'https://ipc-ministerio-alabanza.web.app/ipc-logo.jpg',
+              },
+              fcm_options: { link: 'https://ipc-ministerio-alabanza.web.app/' },
+            },
+          },
+        }),
+      })
+    )
+  );
 }
 
 export default async () => {
@@ -100,27 +166,47 @@ export default async () => {
   const baseFs = `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/(default)/documents`;
   const authHeader = { Authorization: `Bearer ${accessToken}` };
 
-  const [svcRes, songsRes, tokensRes, rehCfgRes, rehSongsRes] = await Promise.all([
-    fetch(`${baseFs}/services?pageSize=200`, { headers: authHeader }),
-    fetch(`${baseFs}/songs?pageSize=300`, { headers: authHeader }),
-    fetch(`${baseFs}/pushTokens?pageSize=300`, { headers: authHeader }),
-    fetch(`${baseFs}/rehearsalConfigs?pageSize=50`, { headers: authHeader }),
-    fetch(`${baseFs}/rehearsalSongs?pageSize=200`, { headers: authHeader }),
-  ]);
+  const [svcRes, songsRes, tokensRes, rehCfgRes, rehSongsRes, usersRes, prefsRes] =
+    await Promise.all([
+      fetch(`${baseFs}/services?pageSize=200`, { headers: authHeader }),
+      fetch(`${baseFs}/songs?pageSize=300`, { headers: authHeader }),
+      fetch(`${baseFs}/pushTokens?pageSize=300`, { headers: authHeader }),
+      fetch(`${baseFs}/rehearsalConfigs?pageSize=50`, { headers: authHeader }),
+      fetch(`${baseFs}/rehearsalSongs?pageSize=200`, { headers: authHeader }),
+      fetch(`${baseFs}/users?pageSize=300`, { headers: authHeader }),
+      fetch(`${baseFs}/notificationPrefs?pageSize=50`, { headers: authHeader }),
+    ]);
 
   if (!svcRes.ok) {
     console.error('Failed to read services:', svcRes.status);
     return;
   }
 
-  const svcDocs = ((await svcRes.json()) as { documents?: Array<{ name: string; fields?: Record<string, any> }> })
-    .documents || [];
+  const svcDocs =
+    ((await svcRes.json()) as { documents?: Array<{ name: string; fields?: Record<string, any> }> })
+      .documents || [];
   const songDocs = songsRes.ok
-    ? ((await songsRes.json()) as { documents?: Array<{ fields?: Record<string, any> }> }).documents || []
+    ? ((await songsRes.json()) as { documents?: Array<{ fields?: Record<string, any> }> })
+        .documents || []
     : [];
   const tokenDocs = tokensRes.ok
-    ? ((await tokensRes.json()) as { documents?: Array<{ fields?: Record<string, any> }> }).documents || []
+    ? ((await tokensRes.json()) as { documents?: Array<{ fields?: Record<string, any> }> })
+        .documents || []
     : [];
+  const userDocs = usersRes.ok
+    ? ((await usersRes.json()) as { documents?: Array<{ fields?: Record<string, any> }> })
+        .documents || []
+    : [];
+  const prefDocs = prefsRes.ok
+    ? ((await prefsRes.json()) as { documents?: Array<{ fields?: Record<string, any> }> })
+        .documents || []
+    : [];
+
+  const prefsByGroup = new Map<string, Record<string, any>>();
+  for (const pd of prefDocs) {
+    const gid = strVal(pd.fields, 'groupId');
+    if (gid && pd.fields) prefsByGroup.set(gid, pd.fields);
+  }
 
   const songTitles = new Map<string, string>();
   for (const doc of songDocs) {
@@ -129,16 +215,61 @@ export default async () => {
     if (id && title) songTitles.set(id, title);
   }
 
+  const approvedUsers = userDocs
+    .map((u) => ({
+      uid: strVal(u.fields, 'uid'),
+      displayName: strVal(u.fields, 'displayName'),
+      role: strVal(u.fields, 'role'),
+      status: strVal(u.fields, 'status'),
+      instrument: strVal(u.fields, 'instrument'),
+      groupIds: strListVal(u.fields, 'groupIds'),
+    }))
+    .filter((u) => u.uid && u.status === 'approved');
+
+  const getLeaderTokensForGroup = (groupId: string): string[] => {
+    const leaderUids = new Set(
+      approvedUsers
+        .filter(
+          (u) =>
+            u.role === 'superadmin' ||
+            (u.role === 'admin' && (u.groupIds.length === 0 || u.groupIds.includes(groupId)))
+        )
+        .map((u) => u.uid)
+    );
+    return tokenDocs
+      .map((t) => ({ tok: strVal(t.fields, 'token'), uid: strVal(t.fields, 'uid') }))
+      .filter((t) => t.tok.length > 20 && leaderUids.has(t.uid))
+      .map((t) => t.tok);
+  };
+
+  const getTokensForUids = (uids: string[]): string[] => {
+    const set = new Set(uids);
+    return tokenDocs
+      .map((t) => ({ tok: strVal(t.fields, 'token'), uid: strVal(t.fields, 'uid') }))
+      .filter((t) => t.tok.length > 20 && set.has(t.uid))
+      .map((t) => t.tok);
+  };
+
+  const getAllGroupTokens = (groupId: string): string[] =>
+    tokenDocs
+      .map((t) => ({ tok: strVal(t.fields, 'token'), gId: strVal(t.fields, 'groupId') }))
+      .filter((t) => t.tok.length > 20 && (!t.gId || t.gId === groupId))
+      .map((t) => t.tok);
+
   const nowMs = Date.now();
+  const localNow = new Date(nowMs + tzOffsetHours * 3600_000);
   const fcmEndpoint = `https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`;
 
+  // =========================================================================
+  // PART 1: SERVICES (1h-before all-team, 24h-before leader summary, 48h-before pending musician nudge)
+  // =========================================================================
   for (const doc of svcDocs) {
     const f = doc.fields;
     if (!f) continue;
 
-    const autoEnabled = boolVal(f, 'autoNotifyEnabled', true);
-    const reminderSentAt = strVal(f, 'reminderSentAt');
-    if (!autoEnabled || reminderSentAt) continue;
+    const groupId = strVal(f, 'groupId');
+    const groupPrefs = prefsByGroup.get(groupId);
+    const inQuietHours = isQuietHoursNow(groupPrefs, localNow);
 
     const dateStr = strVal(f, 'date');
     const timeStr = strVal(f, 'time') || '10:00';
@@ -146,225 +277,402 @@ export default async () => {
     if (!startMs) continue;
 
     const minsUntil = (startMs - nowMs) / 60000;
-    // Trigger automatic reminder ~1 hour before (window: 0 to 75 minutes before start)
-    if (minsUntil < 0 || minsUntil > 75) continue;
-
-    const groupId = strVal(f, 'groupId');
     const title = strVal(f, 'title') || 'Servicio de Alabanza';
-    const itemsArr = (f.items?.arrayValue?.values as Array<{ mapValue?: { fields?: Record<string, any> } }>) || [];
-    const setlistPreview = itemsArr
-      .map((item) => {
-        const sid = strVal(item.mapValue?.fields, 'songId');
-        const key = strVal(item.mapValue?.fields, 'key');
-        const name = songTitles.get(sid);
-        return name ? `${name} (${key})` : null;
-      })
-      .filter(Boolean)
-      .slice(0, 6)
-      .join(' · ');
+    const crewMap = mapFields(f, 'crew');
+    const confMap = mapFields(f, 'crewConfirmations');
 
-    const notifTitle = `⏰ En 1 hora: ${title} (${timeStr} hs)`;
-    const notifBody = setlistPreview
-      ? `Setlist: ${setlistPreview}`
-      : 'Prepárate para el servicio. Abre la app para ver los acordes y servidores.';
+    // --- 1A) 1-hour-before Service Setlist Reminder (All team) ---
+    const autoEnabled = boolVal(f, 'autoNotifyEnabled', true);
+    const reminderSentAt = strVal(f, 'reminderSentAt');
+    if (autoEnabled && !reminderSentAt && !inQuietHours && minsUntil >= 0 && minsUntil <= 75) {
+      const itemsArr =
+        (f.items?.arrayValue?.values as Array<{ mapValue?: { fields?: Record<string, any> } }>) ||
+        [];
+      const setlistPreview = itemsArr
+        .map((item) => {
+          const sid = strVal(item.mapValue?.fields, 'songId');
+          const key = strVal(item.mapValue?.fields, 'key');
+          const name = songTitles.get(sid);
+          return name ? `${name} (${key})` : null;
+        })
+        .filter(Boolean)
+        .slice(0, 6)
+        .join(' · ');
 
-    const matchingTokens = tokenDocs
-      .map((t) => ({
-        token: strVal(t.fields, 'token'),
-        gId: strVal(t.fields, 'groupId'),
-      }))
-      .filter((t) => t.token.length > 20 && (!t.gId || t.gId === groupId))
-      .map((t) => t.token);
+      const notifTitle = `En 1 hora: ${title} (${timeStr} hs)`;
+      const notifBody = setlistPreview
+        ? `Setlist: ${setlistPreview}`
+        : 'Prepárate para el servicio. Abre la app para ver los acordes y servidores.';
 
-    // 1. Send FCM push notifications to registered phones
-    await Promise.allSettled(
-      matchingTokens.map((token) =>
-        fetch(fcmEndpoint, {
+      await dispatchFcmBatch(
+        fcmEndpoint,
+        authHeader,
+        getAllGroupTokens(groupId),
+        notifTitle,
+        notifBody
+      );
+
+      const nowIso = new Date().toISOString();
+      const notifId = `auto-${Date.now().toString(36)}`;
+      await fetch(`${baseFs}/notifications?documentId=${notifId}`, {
+        method: 'POST',
+        headers: { ...authHeader, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fields: {
+            id: { stringValue: notifId },
+            groupId: { stringValue: groupId || 'all' },
+            title: { stringValue: notifTitle },
+            body: { stringValue: notifBody },
+            senderUid: { stringValue: 'system-scheduler' },
+            senderName: { stringValue: 'Recordatorio Automático (1h antes)' },
+            targetAudience: { stringValue: 'all' },
+            category: { stringValue: 'service_1h' },
+            createdAt: { stringValue: nowIso },
+          },
+        }),
+      });
+
+      await fetch(`${doc.name}?updateMask.fieldPaths=reminderSentAt`, {
+        method: 'PATCH',
+        headers: { ...authHeader, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fields: { reminderSentAt: { stringValue: nowIso } } }),
+      });
+    }
+
+    // --- 1B) ~24h-before Pre-Service Confirmation Summary (Leaders only) ---
+    const leaderSummarySentAt = strVal(f, 'leaderSummarySentAt');
+    const leaderSummaryEnabled = boolVal(groupPrefs, 'leaderPreSummary', true);
+    if (
+      leaderSummaryEnabled &&
+      !leaderSummarySentAt &&
+      !inQuietHours &&
+      minsUntil >= 960 &&
+      minsUntil <= 1560
+    ) {
+      const assignedRoles = Object.entries(crewMap)
+        .map(([role, v]) => ({ role, person: (v?.stringValue ?? '').trim() }))
+        .filter((x) => x.person && x.person !== '—');
+
+      if (assignedRoles.length > 0) {
+        let confirmed = 0;
+        let declined = 0;
+        let pending = 0;
+        for (const r of assignedRoles) {
+          const st = strVal(confMap, r.role);
+          if (st === 'confirmed') confirmed++;
+          else if (st === 'declined') declined++;
+          else pending++;
+        }
+
+        const notifTitle = `Resumen de equipo para mañana (${title})`;
+        const notifBody = `Estado de servidores: ${confirmed} confirmados, ${declined} no pueden y ${pending} sin responder.`;
+
+        await dispatchFcmBatch(
+          fcmEndpoint,
+          authHeader,
+          getLeaderTokensForGroup(groupId),
+          notifTitle,
+          notifBody
+        );
+
+        const nowIso = new Date().toISOString();
+        const notifId = `lsum-${Date.now().toString(36)}`;
+        await fetch(`${baseFs}/notifications?documentId=${notifId}`, {
           method: 'POST',
           headers: { ...authHeader, 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            message: {
-              token,
-              notification: { title: notifTitle, body: notifBody },
-              webpush: {
-                notification: {
-                  title: notifTitle,
-                  body: notifBody,
-                  icon: 'https://ipc-ministerio-alabanza.web.app/ipc-logo.jpg',
-                  badge: 'https://ipc-ministerio-alabanza.web.app/ipc-logo.jpg',
-                },
-                fcm_options: { link: 'https://ipc-ministerio-alabanza.web.app/' },
-              },
+            fields: {
+              id: { stringValue: notifId },
+              groupId: { stringValue: groupId || 'all' },
+              title: { stringValue: notifTitle },
+              body: { stringValue: notifBody },
+              senderUid: { stringValue: 'system-scheduler' },
+              senderName: { stringValue: 'Resumen Automático al Líder (24h)' },
+              targetAudience: { stringValue: 'leaders' },
+              category: { stringValue: 'leader_summary' },
+              createdAt: { stringValue: nowIso },
             },
           }),
-        })
-      )
-    );
+        });
 
-    // 2. Write in-app notification record so it also shows in the bell
-    const nowIso = new Date().toISOString();
-    const notifId = `auto-${Date.now().toString(36)}`;
-    await fetch(`${baseFs}/notifications?documentId=${notifId}`, {
-      method: 'POST',
-      headers: { ...authHeader, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        fields: {
-          id: { stringValue: notifId },
-          groupId: { stringValue: groupId || 'all' },
-          title: { stringValue: notifTitle },
-          body: { stringValue: notifBody },
-          senderUid: { stringValue: 'system-scheduler' },
-          senderName: { stringValue: 'Recordatorio Automático (1h antes)' },
-          createdAt: { stringValue: nowIso },
-        },
-      }),
-    });
+        await fetch(`${doc.name}?updateMask.fieldPaths=leaderSummarySentAt`, {
+          method: 'PATCH',
+          headers: { ...authHeader, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fields: { leaderSummarySentAt: { stringValue: nowIso } } }),
+        });
+      }
+    }
 
-    // 3. Stamp reminderSentAt on the service doc so it doesn't fire twice
-    await fetch(`${doc.name}?updateMask.fieldPaths=reminderSentAt`, {
-      method: 'PATCH',
-      headers: { ...authHeader, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        fields: {
-          reminderSentAt: { stringValue: nowIso },
-        },
-      }),
-    });
+    // --- 1C) ~48h-before Pending Confirmation Nudge (Only assigned unconfirmed musicians) ---
+    const pendingNudgeSentAt = strVal(f, 'pendingNudgeSentAt');
+    const pendingNudgeEnabled = boolVal(groupPrefs, 'musicianPendingNudge', true);
+    if (
+      pendingNudgeEnabled &&
+      !pendingNudgeSentAt &&
+      !inQuietHours &&
+      minsUntil >= 2160 &&
+      minsUntil <= 3000
+    ) {
+      const unconfirmedRoles = Object.entries(crewMap)
+        .map(([role, v]) => ({
+          role,
+          person: (v?.stringValue ?? '').trim(),
+          status: strVal(confMap, role) || 'pending',
+        }))
+        .filter((x) => x.person && x.person !== '—' && x.status === 'pending');
+
+      const matchedUids = new Set<string>();
+      for (const ur of unconfirmedRoles) {
+        const lowerPerson = ur.person.toLowerCase();
+        for (const u of approvedUsers) {
+          const firstName = u.displayName.toLowerCase().split(' ')[0];
+          if (
+            (firstName && lowerPerson.includes(firstName)) ||
+            (u.instrument &&
+              u.instrument.toLowerCase() === ur.role.toLowerCase() &&
+              (u.groupIds.length === 0 || u.groupIds.includes(groupId)))
+          ) {
+            matchedUids.add(u.uid);
+          }
+        }
+      }
+
+      const targetUidList = Array.from(matchedUids);
+      const nowIso = new Date().toISOString();
+
+      if (targetUidList.length > 0) {
+        const notifTitle = `Confirmación pendiente · ${title} (${dateStr})`;
+        const notifBody =
+          'Estás asignado para servir este fin de semana y aún no confirmaste. Abre la app y toca Confirmo o No puedo.';
+
+        await dispatchFcmBatch(
+          fcmEndpoint,
+          authHeader,
+          getTokensForUids(targetUidList),
+          notifTitle,
+          notifBody
+        );
+
+        const notifId = `nudg-${Date.now().toString(36)}`;
+        await fetch(`${baseFs}/notifications?documentId=${notifId}`, {
+          method: 'POST',
+          headers: { ...authHeader, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            fields: {
+              id: { stringValue: notifId },
+              groupId: { stringValue: groupId || 'all' },
+              title: { stringValue: notifTitle },
+              body: { stringValue: notifBody },
+              senderUid: { stringValue: 'system-scheduler' },
+              senderName: { stringValue: 'Recordatorio de Confirmación (48h)' },
+              targetAudience: { stringValue: 'uids' },
+              targetUids: {
+                arrayValue: { values: targetUidList.map((uid) => ({ stringValue: uid })) },
+              },
+              category: { stringValue: 'musician_pending_nudge' },
+              createdAt: { stringValue: nowIso },
+            },
+          }),
+        });
+      }
+
+      await fetch(`${doc.name}?updateMask.fieldPaths=pendingNudgeSentAt`, {
+        method: 'PATCH',
+        headers: { ...authHeader, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fields: { pendingNudgeSentAt: { stringValue: nowIso } } }),
+      });
+    }
   }
 
   // =========================================================================
-  // PART 2: Automatic 2-hour-before Weekly Rehearsal Reminder (All Musicians + Leader)
+  // PART 2: REHEARSALS (2h-before all-team + 24h-before leader attendance summary)
   // =========================================================================
   const rehCfgDocs = rehCfgRes.ok
-    ? ((await rehCfgRes.json()) as { documents?: Array<{ name: string; fields?: Record<string, any> }> })
-        .documents || []
+    ? ((await rehCfgRes.json()) as {
+        documents?: Array<{ name: string; fields?: Record<string, any> }>;
+      }).documents || []
     : [];
   const rehSongDocs = rehSongsRes.ok
     ? ((await rehSongsRes.json()) as { documents?: Array<{ fields?: Record<string, any> }> })
         .documents || []
     : [];
 
-  // Compute today's local date in church timezone
-  const localNow = new Date(nowMs + tzOffsetHours * 3600_000);
   const localY = localNow.getUTCFullYear();
   const localM = localNow.getUTCMonth() + 1;
   const localD = localNow.getUTCDate();
   const localDow = localNow.getUTCDay();
   const todayLocalISO = `${localY}-${String(localM).padStart(2, '0')}-${String(localD).padStart(2, '0')}`;
 
+  // Tomorrow in local church timezone (for 24h-before rehearsal leader summary)
+  const tomorrowLocal = new Date(localNow.getTime() + 86400_000);
+  const tomorrowISO = `${tomorrowLocal.getUTCFullYear()}-${String(
+    tomorrowLocal.getUTCMonth() + 1
+  ).padStart(2, '0')}-${String(tomorrowLocal.getUTCDate()).padStart(2, '0')}`;
+  const tomorrowDow = tomorrowLocal.getUTCDay();
+
   for (const cfgDoc of rehCfgDocs) {
     const f = cfgDoc.fields;
     if (!f) continue;
-    const autoEnabled = boolVal(f, 'autoNotifyEnabled', true);
-    if (!autoEnabled) continue;
 
     const groupId = strVal(f, 'groupId');
+    const groupPrefs = prefsByGroup.get(groupId);
+    const inQuietHours = isQuietHoursNow(groupPrefs, localNow);
+
+    const autoEnabled = boolVal(f, 'autoNotifyEnabled', true);
     const weekday = Number(f.weekday?.integerValue ?? f.weekday?.doubleValue ?? 6);
     const fixedTime = strVal(f, 'time') || '18:30';
     const overrideNewDate = strVal(f, 'overrideNewDate');
     const overrideNewTime = strVal(f, 'overrideNewTime');
     const overrideOrigDate = strVal(f, 'overrideOriginalDate');
     const lastSentDate = strVal(f, 'lastReminderForDate');
+    const lastLeaderSummaryDate = strVal(f, 'lastLeaderSummaryForDate');
 
-    // Determine if today is the effective rehearsal date
-    let effectiveDate = '';
-    let effectiveTime = fixedTime;
+    // --- 2A) 2-hour-before Rehearsal Reminder (Today) ---
+    if (autoEnabled && !inQuietHours) {
+      let effectiveDate = '';
+      let effectiveTime = fixedTime;
 
-    if (overrideNewDate && overrideNewDate >= todayLocalISO) {
-      effectiveDate = overrideNewDate;
-      effectiveTime = overrideNewTime || fixedTime;
-    } else if (weekday === localDow && overrideOrigDate !== todayLocalISO) {
-      effectiveDate = todayLocalISO;
-      effectiveTime = fixedTime;
-    }
+      if (overrideNewDate && overrideNewDate >= todayLocalISO) {
+        effectiveDate = overrideNewDate;
+        effectiveTime = overrideNewTime || fixedTime;
+      } else if (weekday === localDow && overrideOrigDate !== todayLocalISO) {
+        effectiveDate = todayLocalISO;
+        effectiveTime = fixedTime;
+      }
 
-    if (!effectiveDate || effectiveDate !== todayLocalISO || lastSentDate === effectiveDate) {
-      continue;
-    }
+      if (effectiveDate && effectiveDate === todayLocalISO && lastSentDate !== effectiveDate) {
+        const startMs = getServiceStartTimestamp(effectiveDate, effectiveTime, tzOffsetHours);
+        if (startMs) {
+          const minsUntil = (startMs - nowMs) / 60000;
+          if (minsUntil >= 0 && minsUntil <= 135) {
+            const newSongsToStudy = rehSongDocs
+              .filter(
+                (rs) =>
+                  strVal(rs.fields, 'groupId') === groupId &&
+                  strVal(rs.fields, 'status') === 'studying' &&
+                  strVal(rs.fields, 'kind') === 'new_song'
+              )
+              .map((rs) => `${strVal(rs.fields, 'title')} (${strVal(rs.fields, 'suggestedKey')})`)
+              .filter(Boolean);
 
-    const startMs = getServiceStartTimestamp(effectiveDate, effectiveTime, tzOffsetHours);
-    if (!startMs) continue;
+            const notifTitle = `Hoy tenemos ensayo (${effectiveTime} hs) — ¡No faltes!`;
+            const notifBody =
+              newSongsToStudy.length > 0
+                ? `Recuerda no faltar hoy. Canción nueva para estudiar en casa y traer aprendida: ${newSongsToStudy.join(', ')}.`
+                : `Hoy tenemos ensayo de alabanza a las ${effectiveTime} hs. ¡No faltes, te esperamos puntual!`;
 
-    const minsUntil = (startMs - nowMs) / 60000;
-    // Trigger ~2 hours before rehearsal (window: 0 to 135 minutes before start)
-    if (minsUntil < 0 || minsUntil > 135) continue;
+            await dispatchFcmBatch(
+              fcmEndpoint,
+              authHeader,
+              getAllGroupTokens(groupId),
+              notifTitle,
+              notifBody
+            );
 
-    // Check active new songs to study for this group
-    const newSongsToStudy = rehSongDocs
-      .filter(
-        (rs) =>
-          strVal(rs.fields, 'groupId') === groupId &&
-          strVal(rs.fields, 'status') === 'studying' &&
-          strVal(rs.fields, 'kind') === 'new_song'
-      )
-      .map((rs) => `${strVal(rs.fields, 'title')} (${strVal(rs.fields, 'suggestedKey')})`)
-      .filter(Boolean);
-
-    const notifTitle = `Hoy tenemos ensayo (${effectiveTime} hs) — ¡No faltes!`;
-    const notifBody =
-      newSongsToStudy.length > 0
-        ? `Recuerda no faltar hoy. Canción nueva para estudiar en casa y traer aprendida: ${newSongsToStudy.join(', ')}.`
-        : `Hoy tenemos ensayo de alabanza a las ${effectiveTime} hs. ¡No faltes, te esperamos puntual!`;
-
-    const allGroupTokens = tokenDocs
-      .map((t) => ({
-        token: strVal(t.fields, 'token'),
-        gId: strVal(t.fields, 'groupId'),
-      }))
-      .filter((t) => t.token.length > 20 && (!t.gId || t.gId === groupId))
-      .map((t) => t.token);
-
-    await Promise.allSettled(
-      allGroupTokens.map((token) =>
-        fetch(fcmEndpoint, {
-          method: 'POST',
-          headers: { ...authHeader, 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            message: {
-              token,
-              notification: { title: notifTitle, body: notifBody },
-              webpush: {
-                notification: {
-                  title: notifTitle,
-                  body: notifBody,
-                  icon: 'https://ipc-ministerio-alabanza.web.app/ipc-logo.jpg',
-                  badge: 'https://ipc-ministerio-alabanza.web.app/ipc-logo.jpg',
+            const nowIso = new Date().toISOString();
+            const notifId = `reh-${Date.now().toString(36)}`;
+            await fetch(`${baseFs}/notifications?documentId=${notifId}`, {
+              method: 'POST',
+              headers: { ...authHeader, 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                fields: {
+                  id: { stringValue: notifId },
+                  groupId: { stringValue: groupId || 'all' },
+                  title: { stringValue: notifTitle },
+                  body: { stringValue: notifBody },
+                  senderUid: { stringValue: 'system-scheduler' },
+                  senderName: { stringValue: 'Recordatorio de Ensayo (2h antes)' },
+                  targetAudience: { stringValue: 'all' },
+                  category: { stringValue: 'rehearsal_2h' },
+                  createdAt: { stringValue: nowIso },
                 },
-                fcm_options: { link: 'https://ipc-ministerio-alabanza.web.app/' },
-              },
-            },
-          }),
-        })
-      )
-    );
+              }),
+            });
 
-    const nowIso = new Date().toISOString();
-    const notifId = `reh-${Date.now().toString(36)}`;
-    await fetch(`${baseFs}/notifications?documentId=${notifId}`, {
-      method: 'POST',
-      headers: { ...authHeader, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        fields: {
-          id: { stringValue: notifId },
-          groupId: { stringValue: groupId || 'all' },
-          title: { stringValue: notifTitle },
-          body: { stringValue: notifBody },
-          senderUid: { stringValue: 'system-scheduler' },
-          senderName: { stringValue: 'Recordatorio de Ensayo (2h antes)' },
-          createdAt: { stringValue: nowIso },
-        },
-      }),
-    });
+            await fetch(`${cfgDoc.name}?updateMask.fieldPaths=lastReminderForDate`, {
+              method: 'PATCH',
+              headers: { ...authHeader, 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                fields: { lastReminderForDate: { stringValue: effectiveDate } },
+              }),
+            });
+          }
+        }
+      }
+    }
 
-    await fetch(`${cfgDoc.name}?updateMask.fieldPaths=lastReminderForDate`, {
-      method: 'PATCH',
-      headers: { ...authHeader, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        fields: {
-          lastReminderForDate: { stringValue: effectiveDate },
-        },
-      }),
-    });
+    // --- 2B) ~24h-before Rehearsal Attendance Summary (Leaders only) ---
+    const leaderSummaryEnabled = boolVal(groupPrefs, 'leaderPreSummary', true);
+    if (leaderSummaryEnabled && !inQuietHours) {
+      let tomorrowRehDate = '';
+      let tomorrowRehTime = fixedTime;
+      if (overrideNewDate && overrideNewDate === tomorrowISO) {
+        tomorrowRehDate = overrideNewDate;
+        tomorrowRehTime = overrideNewTime || fixedTime;
+      } else if (weekday === tomorrowDow && overrideOrigDate !== tomorrowISO) {
+        tomorrowRehDate = tomorrowISO;
+        tomorrowRehTime = fixedTime;
+      }
+
+      if (tomorrowRehDate && lastLeaderSummaryDate !== tomorrowRehDate) {
+        const startMs = getServiceStartTimestamp(tomorrowRehDate, tomorrowRehTime, tzOffsetHours);
+        if (startMs) {
+          const minsUntil = (startMs - nowMs) / 60000;
+          if (minsUntil >= 960 && minsUntil <= 1560) {
+            const attDate = strVal(f, 'attendanceDate');
+            const attMap = attDate === tomorrowRehDate ? mapFields(f, 'attendance') : {};
+            let going = 0;
+            let late = 0;
+            let cant = 0;
+            for (const val of Object.values(attMap)) {
+              const st = strVal((val as any)?.mapValue?.fields, 'status');
+              if (st === 'going') going++;
+              else if (st === 'late') late++;
+              else if (st === 'cant') cant++;
+            }
+
+            const notifTitle = `Resumen de ensayo para mañana (${tomorrowRehTime} hs)`;
+            const notifBody = `Asistencia confirmada hasta ahora: ${going} van, ${late} llegan tarde y ${cant} no pueden.`;
+
+            await dispatchFcmBatch(
+              fcmEndpoint,
+              authHeader,
+              getLeaderTokensForGroup(groupId),
+              notifTitle,
+              notifBody
+            );
+
+            const nowIso = new Date().toISOString();
+            const notifId = `rsum-${Date.now().toString(36)}`;
+            await fetch(`${baseFs}/notifications?documentId=${notifId}`, {
+              method: 'POST',
+              headers: { ...authHeader, 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                fields: {
+                  id: { stringValue: notifId },
+                  groupId: { stringValue: groupId || 'all' },
+                  title: { stringValue: notifTitle },
+                  body: { stringValue: notifBody },
+                  senderUid: { stringValue: 'system-scheduler' },
+                  senderName: { stringValue: 'Resumen de Ensayo al Líder (24h)' },
+                  targetAudience: { stringValue: 'leaders' },
+                  category: { stringValue: 'leader_summary' },
+                  createdAt: { stringValue: nowIso },
+                },
+              }),
+            });
+
+            await fetch(`${cfgDoc.name}?updateMask.fieldPaths=lastLeaderSummaryForDate`, {
+              method: 'PATCH',
+              headers: { ...authHeader, 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                fields: { lastLeaderSummaryForDate: { stringValue: tomorrowRehDate } },
+              }),
+            });
+          }
+        }
+      }
+    }
   }
 };
 

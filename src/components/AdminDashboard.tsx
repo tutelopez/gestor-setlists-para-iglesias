@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Bell,
+  BellOff,
   BellRing,
   Check,
   ChevronRight,
@@ -36,7 +37,54 @@ import { usePwaInstall } from '../lib/pwa';
 import { copyTextToClipboard } from '../lib/whatsapp';
 import { CREW_ROLES, MAX_GROUPS_PER_ADMIN, type SongTempo, type UserRole } from '../types';
 
-type SubView = 'menu' | 'push' | 'team' | 'groups' | 'backup' | 'branding';
+type SubView = 'menu' | 'push' | 'prefs' | 'team' | 'groups' | 'backup' | 'branding';
+
+type PrefToggleKey =
+  | 'leaderDeclineAlerts'
+  | 'leaderAccessRequests'
+  | 'leaderNewProposals'
+  | 'leaderPreSummary'
+  | 'musicianAssignment'
+  | 'musicianProposalFeedback'
+  | 'musicianPendingNudge'
+  | 'allSetlistPublished'
+  | 'allRehearsalOverride'
+  | 'allNewStudySong'
+  | 'allLiveStage'
+  | 'allWeeklySongUpdated';
+
+const PREF_SECTIONS: Array<{
+  title: string;
+  items: Array<{ key: PrefToggleKey; label: string; sub: string }>;
+}> = [
+  {
+    title: 'Para el líder',
+    items: [
+      { key: 'leaderDeclineAlerts', label: 'Bajas inmediatas', sub: 'Cuando alguien marca “No puedo” en un servicio o ensayo' },
+      { key: 'leaderAccessRequests', label: 'Solicitudes de ingreso', sub: 'Cuando un músico nuevo se registra' },
+      { key: 'leaderNewProposals', label: 'Propuestas y arreglos', sub: 'Canciones para domingo, ensayo o cambios de tono y letra' },
+      { key: 'leaderPreSummary', label: 'Resumen 24h antes', sub: 'Confirmados y pendientes del servicio y del ensayo' },
+    ],
+  },
+  {
+    title: 'Para cada músico',
+    items: [
+      { key: 'musicianAssignment', label: 'Te toca servir', sub: 'Al ser asignado en un instrumento o voz' },
+      { key: 'musicianProposalFeedback', label: 'Respuesta a tu propuesta', sub: 'Cuando el líder aprueba tu canción o arreglo' },
+      { key: 'musicianPendingNudge', label: 'Confirmación pendiente (48h)', sub: 'Solo a quienes no respondieron todavía' },
+    ],
+  },
+  {
+    title: 'Para todos',
+    items: [
+      { key: 'allSetlistPublished', label: 'Setlist publicada o modificada', sub: 'Al guardar la setlist con el aviso activado' },
+      { key: 'allRehearsalOverride', label: 'Cambio de día de ensayo', sub: 'Cuando el ensayo se mueve por única vez' },
+      { key: 'allNewStudySong', label: 'Canción nueva para estudiar', sub: 'Apenas se suma al próximo ensayo' },
+      { key: 'allLiveStage', label: 'Atril en vivo iniciado', sub: 'Cuando el líder empieza a dirigir' },
+      { key: 'allWeeklySongUpdated', label: 'Cambio en canción de la semana', sub: 'Tono o letra actualizados en la setlist próxima' },
+    ],
+  },
+];
 
 export function AdminDashboard() {
   const {
@@ -66,9 +114,19 @@ export function AdminDashboard() {
     enableMobilePush,
     sendLeaderNotification,
     deleteNotification,
+    notificationPrefs,
+    saveNotificationPrefs,
+    deviceMuteAutoAlerts,
+    setDeviceMuteAutoAlerts,
     logout,
     showToast,
   } = useApp();
+
+  const [prefsDraft, setPrefsDraft] = useState(notificationPrefs);
+  const [savingPrefs, setSavingPrefs] = useState(false);
+  useEffect(() => {
+    setPrefsDraft(notificationPrefs);
+  }, [notificationPrefs]);
 
   const [subView, setSubView] = useState<SubView>('menu');
   const installSheetRef = useRef<HTMLDialogElement>(null);
@@ -323,6 +381,103 @@ export function AdminDashboard() {
             </div>
           </section>
         )}
+      </div>
+    );
+  }
+
+  // --- SUB-VIEW 1B: AUTOMATIC NOTIFICATION PREFERENCES & QUIET HOURS ---
+  if (subView === 'prefs' && isAdmin) {
+    return (
+      <div className="stack">
+        <div className="row-wrap">
+          <button type="button" className="btn btn-sm btn-tinted" onClick={() => setSubView('menu')}>
+            <ArrowLeft size={16} /> Volver
+          </button>
+          <h2>Avisos automáticos</h2>
+        </div>
+        <p className="muted" style={{ margin: 0, fontSize: '0.86rem' }}>
+          Configuración para {activeGroup?.name || 'el grupo activo'}. Los avisos manuales del líder y el Atril en vivo siempre llegan.
+        </p>
+
+        <section className="surface-panel stack-sm">
+          <label className="row-between" style={{ cursor: 'pointer' }}>
+            <span>
+              <strong style={{ fontSize: '0.92rem' }}>Horario silencioso</strong>
+              <span className="muted" style={{ display: 'block', fontSize: '0.8rem' }}>
+                No enviar avisos automáticos en este rango
+              </span>
+            </span>
+            <input
+              type="checkbox"
+              checked={prefsDraft.quietHoursEnabled}
+              onChange={(e) => setPrefsDraft({ ...prefsDraft, quietHoursEnabled: e.target.checked })}
+              style={{ width: 22, height: 22, minHeight: 22 }}
+            />
+          </label>
+          {prefsDraft.quietHoursEnabled && (
+            <div className="grid-2">
+              <div className="field">
+                <label htmlFor="quiet-start">Desde</label>
+                <input
+                  id="quiet-start"
+                  type="time"
+                  value={prefsDraft.quietStart}
+                  onChange={(e) => setPrefsDraft({ ...prefsDraft, quietStart: e.target.value })}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="quiet-end">Hasta</label>
+                <input
+                  id="quiet-end"
+                  type="time"
+                  value={prefsDraft.quietEnd}
+                  onChange={(e) => setPrefsDraft({ ...prefsDraft, quietEnd: e.target.value })}
+                />
+              </div>
+            </div>
+          )}
+        </section>
+
+        {PREF_SECTIONS.map((section) => (
+          <section key={section.title} className="stack-sm">
+            <h3 className="muted" style={{ fontSize: '0.84rem' }}>
+              {section.title}
+            </h3>
+            <div className="list-group">
+              {section.items.map((item) => (
+                <label key={item.key} className="list-row" style={{ cursor: 'pointer' }}>
+                  <div className="list-row-main">
+                    <div className="list-row-title">{item.label}</div>
+                    <div className="list-row-sub">{item.sub}</div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={prefsDraft[item.key]}
+                    onChange={(e) => setPrefsDraft({ ...prefsDraft, [item.key]: e.target.checked })}
+                    style={{ width: 22, height: 22, minHeight: 22, flexShrink: 0 }}
+                  />
+                </label>
+              ))}
+            </div>
+          </section>
+        ))}
+
+        <button
+          type="button"
+          className="btn btn-primary btn-block"
+          disabled={savingPrefs}
+          onClick={async () => {
+            setSavingPrefs(true);
+            try {
+              const { groupId: _g, updatedAt: _u, ...rest } = prefsDraft;
+              await saveNotificationPrefs(rest);
+            } finally {
+              setSavingPrefs(false);
+            }
+          }}
+        >
+          <Check size={16} /> {savingPrefs ? 'Guardando...' : 'Guardar preferencias'}
+        </button>
       </div>
     );
   }
@@ -857,6 +1012,22 @@ export function AdminDashboard() {
               <ChevronRight size={18} className="muted" />
             </button>
 
+            <button type="button" className="list-row" onClick={() => setSubView('prefs')}>
+              <div className="row-wrap" style={{ flex: 1, flexWrap: 'nowrap', gap: 12 }}>
+                <BellRing size={18} color="var(--accent)" />
+                <div className="list-row-main">
+                  <div className="list-row-title">Avisos automáticos</div>
+                  <div className="list-row-sub">
+                    12 tipos de push · Silencio{' '}
+                    {notificationPrefs.quietHoursEnabled
+                      ? `${notificationPrefs.quietStart}–${notificationPrefs.quietEnd}`
+                      : 'desactivado'}
+                  </div>
+                </div>
+              </div>
+              <ChevronRight size={18} className="muted" />
+            </button>
+
             <button type="button" className="list-row" onClick={() => setSubView('team')}>
               <div className="row-wrap" style={{ flex: 1, flexWrap: 'nowrap', gap: 12 }}>
                 <Users size={18} color="var(--accent)" />
@@ -995,6 +1166,24 @@ export function AdminDashboard() {
               {pushPermission === 'granted' ? 'Activas' : 'Activar'}
             </button>
           </div>
+
+          <label className="list-row" style={{ cursor: 'pointer' }}>
+            <div className="row-wrap" style={{ flex: 1, flexWrap: 'nowrap', gap: 12 }}>
+              <BellOff size={18} className="muted" />
+              <div className="list-row-main">
+                <div className="list-row-title">Silenciar avisos automáticos aquí</div>
+                <div className="list-row-sub">
+                  Solo en este dispositivo · Los avisos del líder siguen llegando
+                </div>
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={deviceMuteAutoAlerts}
+              onChange={(e) => setDeviceMuteAutoAlerts(e.target.checked)}
+              style={{ width: 22, height: 22, minHeight: 22, flexShrink: 0 }}
+            />
+          </label>
 
           <div className="list-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10 }}>
             <div className="row-wrap" style={{ gap: 12 }}>

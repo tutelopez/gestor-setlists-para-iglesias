@@ -25,8 +25,11 @@ import {
   MAX_GROUPS_PER_ADMIN,
   type ChurchSettings,
   type CrewConfirmationStatus,
+  type GroupNotificationPrefs,
   type LeaderNotification,
   type LiveSession,
+  type NotificationAudience,
+  type NotificationCategory,
   type PushTokenRecord,
   type RehearsalAttendanceStatus,
   type RehearsalAttendee,
@@ -71,6 +74,72 @@ interface LocalStore {
   rehearsalConfigs?: RehearsalConfig[];
   rehearsalSongs?: RehearsalSong[];
   songEdits?: SongEditProposal[];
+  notificationPrefs?: GroupNotificationPrefs[];
+}
+
+export function buildDefaultNotificationPrefs(groupId: string): GroupNotificationPrefs {
+  return {
+    groupId,
+    quietHoursEnabled: true,
+    quietStart: '23:00',
+    quietEnd: '08:00',
+    leaderDeclineAlerts: true,
+    leaderAccessRequests: true,
+    leaderNewProposals: true,
+    leaderPreSummary: true,
+    musicianAssignment: true,
+    musicianProposalFeedback: true,
+    musicianPendingNudge: true,
+    allSetlistPublished: true,
+    allRehearsalOverride: true,
+    allNewStudySong: true,
+    allLiveStage: true,
+    allWeeklySongUpdated: true,
+    updatedAt: '',
+  };
+}
+
+const CATEGORY_TO_PREF_KEY: Partial<
+  Record<NotificationCategory, keyof Omit<GroupNotificationPrefs, 'groupId' | 'quietStart' | 'quietEnd' | 'updatedAt'>>
+> = {
+  leader_decline: 'leaderDeclineAlerts',
+  leader_access_request: 'leaderAccessRequests',
+  leader_new_proposal: 'leaderNewProposals',
+  leader_summary: 'leaderPreSummary',
+  musician_assigned: 'musicianAssignment',
+  musician_proposal_feedback: 'musicianProposalFeedback',
+  musician_pending_nudge: 'musicianPendingNudge',
+  all_setlist_published: 'allSetlistPublished',
+  all_rehearsal_override: 'allRehearsalOverride',
+  all_new_study_song: 'allNewStudySong',
+  all_live_stage: 'allLiveStage',
+  all_weekly_song_updated: 'allWeeklySongUpdated',
+};
+
+function isLocalQuietHoursNow(prefs: GroupNotificationPrefs): boolean {
+  if (!prefs.quietHoursEnabled) return false;
+  const parse = (s: string, fb: number) => {
+    const [h, m] = (s || '').split(':').map(Number);
+    return Number.isNaN(h) || Number.isNaN(m) ? fb : h * 60 + m;
+  };
+  const start = parse(prefs.quietStart, 23 * 60);
+  const end = parse(prefs.quietEnd, 8 * 60);
+  const now = new Date();
+  const cur = now.getHours() * 60 + now.getMinutes();
+  if (start === end) return false;
+  return start > end ? cur >= start || cur < end : cur >= start && cur < end;
+}
+
+function isNotificationForUser(n: LeaderNotification, user: UserProfile | null): boolean {
+  if (!user) return false;
+  const audience = n.targetAudience || 'all';
+  if (audience === 'leaders') {
+    return user.role === 'admin' || user.role === 'superadmin';
+  }
+  if (audience === 'uids') {
+    return Array.isArray(n.targetUids) && n.targetUids.includes(user.uid);
+  }
+  return true;
 }
 
 function loadLocalStore(): LocalStore {
@@ -147,7 +216,11 @@ export interface AppContextValue {
   importSongsBatch: (items: Array<{ title: string; artist: string; originalKey: string; tempo: SongTempo; lyricsChords: string }>) => Promise<number>;
 
   // Services / Setlists & Special Events
-  saveServicePlan: (plan: ServicePlan) => Promise<void>;
+  saveServicePlan: (
+    plan: ServicePlan,
+    options?: { notifySetlist?: boolean }
+  ) => Promise<void>;
+  nudgeUnconfirmedCrew: (serviceId: string) => Promise<number>;
   deleteServicePlan: (serviceId: string) => Promise<void>;
   createEventPlans: (payload: {
     type: ServiceType;
@@ -210,6 +283,12 @@ export interface AppContextValue {
   }) => Promise<{ dispatched: number; mode: string }>;
   deleteNotification: (id: string) => Promise<void>;
   markNotificationsRead: () => void;
+  notificationPrefs: GroupNotificationPrefs;
+  saveNotificationPrefs: (
+    patch: Omit<GroupNotificationPrefs, 'groupId' | 'updatedAt'>
+  ) => Promise<void>;
+  deviceMuteAutoAlerts: boolean;
+  setDeviceMuteAutoAlerts: (mute: boolean) => void;
 
   // Weekly Rehearsal & New-Song Study Pipeline
   rehearsalConfig: RehearsalConfig;
@@ -350,6 +429,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   });
   const mountTimeRef = React.useRef<string>(new Date().toISOString());
   const seenNotifIdsRef = React.useRef<Set<string>>(new Set());
+  const [deviceMuteAutoAlerts, setDeviceMuteAutoAlertsState] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('ipc_device_mute_auto_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const setDeviceMuteAutoAlerts = (mute: boolean) => {
+    setDeviceMuteAutoAlertsState(mute);
+    try {
+      if (mute) localStorage.setItem('ipc_device_mute_auto_v1', '1');
+      else localStorage.removeItem('ipc_device_mute_auto_v1');
+    } catch {
+      // ignore
+    }
+  };
   const [churchSettings, setChurchSettings] = useState<ChurchSettings>(() => {
     try {
       const raw = localStorage.getItem(SETTINGS_KEY);
@@ -501,6 +596,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [mode, currentUserUid]);
 
   // 3) Approved-only collection listeners (songs, services, proposals, all users)
+  const prefsListRef = React.useRef<GroupNotificationPrefs[]>([]);
+  const deviceMuteRef = React.useRef<boolean>(deviceMuteAutoAlerts);
+  const activeGroupIdRef = React.useRef<string>('');
+  prefsListRef.current = store.notificationPrefs || [];
+  deviceMuteRef.current = deviceMuteAutoAlerts;
+  activeGroupIdRef.current = activeGroupId;
+
   useEffect(() => {
     if (mode !== 'firebase' || !db || !currentUserUid || currentUser?.status !== 'approved') return;
 
@@ -544,26 +646,46 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
         setNotifications(list);
         for (const n of list) {
+          const isNew = !seenNotifIdsRef.current.has(n.id);
+          seenNotifIdsRef.current.add(n.id);
           if (
-            !seenNotifIdsRef.current.has(n.id) &&
+            isNew &&
             n.createdAt > mountTimeRef.current &&
-            n.senderUid !== currentUserUid
+            n.senderUid !== currentUserUid &&
+            isNotificationForUser(n, currentUser)
           ) {
-            seenNotifIdsRef.current.add(n.id);
+            const isUrgent = n.category === 'manual' || n.category === 'all_live_stage';
+            const gid = n.groupId && n.groupId !== 'all' ? n.groupId : activeGroupIdRef.current;
+            const prefs =
+              prefsListRef.current.find((p) => p.groupId === gid) ||
+              buildDefaultNotificationPrefs(gid || 'grp-domingo');
+            if (!isUrgent && (deviceMuteRef.current || isLocalQuietHoursNow(prefs))) {
+              continue;
+            }
             void showDeviceNotification(n.title, n.body);
-          } else {
-            seenNotifIdsRef.current.add(n.id);
           }
         }
       },
       (err) => console.warn('Notifications listener:', err.message)
     );
-    const unsubTokens = onSnapshot(
-      collection(db, 'pushTokens'),
+    const isLeaderOrSuper =
+      currentUser?.role === 'admin' || currentUser?.role === 'superadmin';
+    const unsubTokens = isLeaderOrSuper
+      ? onSnapshot(
+          collection(db, 'pushTokens'),
+          (snap) => {
+            setPushTokens(snap.docs.map((d) => d.data() as PushTokenRecord));
+          },
+          (err) => console.warn('PushTokens listener:', err.message)
+        )
+      : () => {};
+    const unsubNotificationPrefs = onSnapshot(
+      collection(db, 'notificationPrefs'),
       (snap) => {
-        setPushTokens(snap.docs.map((d) => d.data() as PushTokenRecord));
+        const list = snap.docs.map((d) => d.data() as GroupNotificationPrefs);
+        setStore((prev) => ({ ...prev, notificationPrefs: list }));
       },
-      (err) => console.warn('PushTokens listener:', err.message)
+      (err) => console.warn('NotificationPrefs listener:', err.message)
     );
     const unsubRehearsalConfigs = onSnapshot(
       collection(db, 'rehearsalConfigs'),
@@ -607,6 +729,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       unsubProposals();
       unsubNotifications();
       unsubTokens();
+      unsubNotificationPrefs();
       unsubRehearsalConfigs();
       unsubRehearsalSongs();
       unsubSongEdits();
@@ -684,10 +807,119 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [store.songEdits]
   );
 
+  const notificationPrefs = useMemo<GroupNotificationPrefs>(() => {
+    const gid = activeGroupId || store.groups[0]?.id || 'grp-domingo';
+    return (
+      (store.notificationPrefs || []).find((p) => p.groupId === gid) ||
+      buildDefaultNotificationPrefs(gid)
+    );
+  }, [store.notificationPrefs, store.groups, activeGroupId]);
+
+  const visibleUserNotifications = useMemo<LeaderNotification[]>(
+    () => notifications.filter((n) => isNotificationForUser(n, currentUser)),
+    [notifications, currentUser]
+  );
+
+  /**
+   * Unified dispatcher for all 12 real-time push notification categories + custom notifications.
+   * Respects group NotificationPrefs, stores targeted in-app bell notification, and triggers
+   * server-side FCM token resolution & Quiet Hours filtering via Netlify Function `send-push`.
+   */
+  const dispatchSmartNotification = async (params: {
+    groupId: string;
+    title: string;
+    body: string;
+    targetAudience: NotificationAudience;
+    targetUids?: string[];
+    category: NotificationCategory;
+    senderUid?: string;
+    senderName?: string;
+    bypassQuietHours?: boolean;
+  }): Promise<{ dispatched: number; mode: string }> => {
+    const gid = params.groupId || activeGroupId || store.groups[0]?.id || 'grp-domingo';
+    const prefs =
+      (store.notificationPrefs || []).find((p) => p.groupId === gid) ||
+      buildDefaultNotificationPrefs(gid);
+
+    const prefKey = CATEGORY_TO_PREF_KEY[params.category];
+    if (prefKey && prefs[prefKey] === false) {
+      return { dispatched: 0, mode: 'muted-by-prefs' };
+    }
+
+    const sUid = params.senderUid || currentUser?.uid || 'system';
+    const sName = params.senderName || currentUser?.displayName || churchSettings.churchName;
+
+    const notif = stripUndefined<LeaderNotification>({
+      id: makeId('ntf'),
+      groupId: gid,
+      title: params.title.trim().slice(0, 120),
+      body: params.body.trim().slice(0, 600),
+      senderUid: sUid,
+      senderName: sName,
+      targetAudience: params.targetAudience,
+      targetUids:
+        params.targetAudience === 'uids' && params.targetUids?.length
+          ? Array.from(new Set(params.targetUids))
+          : undefined,
+      category: params.category,
+      createdAt: new Date().toISOString(),
+    });
+
+    try {
+      if (mode === 'firebase' && db) {
+        await setDoc(doc(db, 'notifications', notif.id), notif);
+      } else {
+        setNotifications((prev) => [notif, ...prev]);
+        if (
+          isNotificationForUser(notif, currentUser) &&
+          (params.bypassQuietHours || (!deviceMuteAutoAlerts && !isLocalQuietHoursNow(prefs)))
+        ) {
+          await showDeviceNotification(notif.title, notif.body);
+        }
+      }
+    } catch (err) {
+      console.warn('In-app notification write skipped:', err);
+    }
+
+    let dispatchResult = { dispatched: 0, mode: 'in-app-only' };
+    try {
+      const pushEndpoint =
+        (import.meta.env.VITE_PUSH_API_URL as string | undefined)?.trim() ||
+        'https://ipc-setlists-iglesia.netlify.app/.netlify/functions/send-push';
+      const res = await fetch(pushEndpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: notif.title,
+          body: notif.body,
+          targetAudience: params.targetAudience,
+          groupId: gid,
+          targetUids: notif.targetUids,
+          excludeUid: params.category === 'manual' ? '' : sUid,
+          category: params.category,
+          bypassQuietHours: Boolean(params.bypassQuietHours),
+          url: window.location.origin,
+        }),
+      });
+      if (res.ok) {
+        const json = (await res.json()) as { dispatched?: number; mode?: string };
+        dispatchResult = {
+          dispatched: json.dispatched || 0,
+          mode: json.mode || 'in-app-only',
+        };
+      }
+    } catch {
+      // ignore network error if offline
+    }
+
+    return dispatchResult;
+  };
+
   // 5) Automatic client-side 1-hour-before reminder watcher (supplements server FCM cron)
   useEffect(() => {
     if (!currentUser || currentUser.status !== 'approved') return;
     const checkReminders = () => {
+      if (deviceMuteAutoAlerts || isLocalQuietHoursNow(notificationPrefs)) return;
       const now = Date.now();
       const songMap = new Map(store.songs.map((s) => [s.id, s]));
       for (const svc of store.services) {
@@ -761,7 +993,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     checkReminders();
     const id = window.setInterval(checkReminders, 60_000);
     return () => window.clearInterval(id);
-  }, [currentUser, activeGroupId, store.services, store.songs, rehearsalConfig, nextRehearsal, rehearsalSongs]);
+  }, [
+    currentUser,
+    activeGroupId,
+    store.services,
+    store.songs,
+    rehearsalConfig,
+    nextRehearsal,
+    rehearsalSongs,
+    deviceMuteAutoAlerts,
+    notificationPrefs,
+  ]);
 
   // Pick a sensible default active group whenever groups or user change
   useEffect(() => {
@@ -833,6 +1075,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           createdAt: new Date().toISOString(),
         });
         await setDoc(userRef, profile);
+        // #2 Notify Leaders of new access request
+        void dispatchSmartNotification({
+          groupId: requestedGroupId || activeGroupId || 'all',
+          title: 'Nueva solicitud de ingreso',
+          body: `${profile.displayName} (${intendedRole === 'admin' ? 'Líder' : 'Músico'}) solicitó acceso al ministerio.`,
+          targetAudience: 'leaders',
+          category: 'leader_access_request',
+          senderUid: profile.uid,
+          senderName: profile.displayName,
+        });
       }
       showToast('Sesión iniciada con Google');
     } catch (err) {
@@ -925,6 +1177,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         createdAt: new Date().toISOString(),
       });
       await setDoc(doc(db, 'users', cred.user.uid), profile);
+      // #2 Notify Leaders of new access request
+      void dispatchSmartNotification({
+        groupId: payload.requestedGroupId || activeGroupId || 'all',
+        title: 'Nueva solicitud de ingreso',
+        body: `${profile.displayName} (${
+          payload.role === 'admin' ? 'Líder' : profile.instrument || 'Músico'
+        }) solicitó acceso al ministerio.`,
+        targetAudience: 'leaders',
+        category: 'leader_access_request',
+        senderUid: profile.uid,
+        senderName: profile.displayName,
+      });
       showToast('Registro completado. Tu solicitud quedó pendiente de aprobación.', 'info');
     } catch (err) {
       throw new Error(formatAuthError(err));
@@ -1193,7 +1457,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   // --- SERVICES & SPECIAL EVENTS ---
-  const saveServicePlan = async (plan: ServicePlan) => {
+  const matchUsersForCrewPerson = (
+    personText: string,
+    roleName: string,
+    groupId: string
+  ): UserProfile[] => {
+    const clean = (personText || '').trim().toLowerCase();
+    if (!clean || clean === '—') return [];
+    return store.users.filter((u) => {
+      if (u.status !== 'approved') return false;
+      const firstName = u.displayName.toLowerCase().split(' ')[0];
+      const fullMatch = u.displayName.toLowerCase() === clean;
+      const nameMatch = Boolean(firstName && firstName.length >= 2 && clean.includes(firstName));
+      const instMatch = Boolean(
+        u.instrument &&
+          u.instrument.toLowerCase() === roleName.toLowerCase() &&
+          clean.includes(firstName)
+      );
+      const inGrp =
+        u.groupIds.length === 0 || !groupId || u.groupIds.includes(groupId);
+      return inGrp && (fullMatch || nameMatch || instMatch);
+    });
+  };
+
+  const saveServicePlan: AppContextValue['saveServicePlan'] = async (plan, options) => {
+    const prevService = store.services.find((s) => s.id === plan.id);
     const updated: ServicePlan = { ...plan, updatedAt: new Date().toISOString() };
     if (mode === 'firebase' && db) {
       await setDoc(doc(db, 'services', updated.id), stripUndefined(updated as unknown as Record<string, unknown>));
@@ -1209,6 +1497,91 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       });
     }
     showToast('Setlist del servicio guardada');
+
+    // #5 Detect newly assigned musicians and send personal assignment push ("Te toca servir")
+    const rolesByUser = new Map<string, string[]>();
+    for (const role of CREW_ROLES) {
+      const nextPerson = (updated.crew?.[role] || '').trim();
+      const prevPerson = (prevService?.crew?.[role] || '').trim();
+      if (!nextPerson || nextPerson === '—' || nextPerson === prevPerson) continue;
+      const matched = matchUsersForCrewPerson(nextPerson, role, updated.groupId);
+      for (const u of matched) {
+        if (u.uid === currentUser?.uid) continue;
+        const arr = rolesByUser.get(u.uid) || [];
+        arr.push(role);
+        rolesByUser.set(u.uid, arr);
+      }
+    }
+    for (const [uid, roles] of rolesByUser.entries()) {
+      void dispatchSmartNotification({
+        groupId: updated.groupId,
+        title: `Te toca servir · ${updated.title}`,
+        body: `Fuiste asignado en ${roles.join(', ')} para el ${updated.date} (${
+          updated.time || '10:00'
+        } hs). Abre la app para confirmar.`,
+        targetAudience: 'uids',
+        targetUids: [uid],
+        category: 'musician_assigned',
+      });
+    }
+
+    // #8 Notify whole team when Setlist is published or updated (when notifySetlist is checked)
+    if (options?.notifySetlist && updated.items.length > 0) {
+      const songMap = new Map(store.songs.map((s) => [s.id, s]));
+      const preview = updated.items
+        .map((i) => {
+          const s = songMap.get(i.songId);
+          return s ? `${s.title} (${i.key})` : null;
+        })
+        .filter(Boolean)
+        .slice(0, 5)
+        .join(' · ');
+      const wasEmpty = !prevService || prevService.items.length === 0;
+      void dispatchSmartNotification({
+        groupId: updated.groupId,
+        title: wasEmpty
+          ? `Setlist publicada · ${updated.title} (${updated.date})`
+          : `Setlist actualizada · ${updated.title} (${updated.date})`,
+        body: preview
+          ? `Canciones (${updated.items.length}): ${preview}. Ya puedes practicarlas en el Atril.`
+          : `Hay ${updated.items.length} canciones listas en el Atril para el servicio.`,
+        targetAudience: 'all',
+        category: 'all_setlist_published',
+      });
+    }
+  };
+
+  // #7 Manual 1-tap Leader nudge to assigned musicians who haven't confirmed yet (supplements 48h cron)
+  const nudgeUnconfirmedCrew = async (serviceId: string): Promise<number> => {
+    const svc = store.services.find((s) => s.id === serviceId);
+    if (!svc) return 0;
+    const unconfirmedUids = new Set<string>();
+    for (const role of CREW_ROLES) {
+      const person = (svc.crew?.[role] || '').trim();
+      if (!person || person === '—') continue;
+      const st = svc.crewConfirmations?.[role] || 'pending';
+      if (st !== 'pending') continue;
+      for (const u of matchUsersForCrewPerson(person, role, svc.groupId)) {
+        unconfirmedUids.add(u.uid);
+      }
+    }
+    const uidList = Array.from(unconfirmedUids);
+    if (uidList.length === 0) {
+      showToast('No hay músicos asignados pendientes de confirmar o vinculados a usuario.', 'info');
+      return 0;
+    }
+    await dispatchSmartNotification({
+      groupId: svc.groupId,
+      title: `Confirmación pendiente · ${svc.title}`,
+      body: `Recuerda confirmar tu asistencia para el ${svc.date} (${
+        svc.time || '10:00'
+      } hs) tocando Confirmo o No puedo en la app.`,
+      targetAudience: 'uids',
+      targetUids: uidList,
+      category: 'musician_pending_nudge',
+    });
+    showToast(`Recordatorio enviado a ${uidList.length} músico(s) pendiente(s)`);
+    return uidList.length;
   };
 
   const deleteServicePlan = async (serviceId: string) => {
@@ -1359,6 +1732,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           : `Estado reiniciado: ${role}`,
       'info'
     );
+
+    // #1 Immediate alert to Leaders when a musician declines ("No puedo") on a service
+    if (status === 'declined') {
+      const personLabel = svc.crew?.[role] || currentUser?.displayName || 'Un integrante';
+      void dispatchSmartNotification({
+        groupId: svc.groupId,
+        title: `Baja para ${svc.title} (${svc.date})`,
+        body: `${personLabel} (${role}) indicó que no podrá servir. Revisa la agenda para asignar reemplazo.`,
+        targetAudience: 'leaders',
+        category: 'leader_decline',
+      });
+    }
   };
 
   // --- LIVE STAGE MODE (FOLLOW THE LEADER) ---
@@ -1383,6 +1768,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       updatedAt: new Date().toISOString(),
     });
 
+    const wasAlreadyLive = Boolean(liveSession?.active && liveSession.groupId === gid);
     if (mode === 'firebase' && db) {
       await setDoc(doc(db, 'liveSessions', gid), session);
     } else {
@@ -1392,6 +1778,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       } catch {
         // ignore
       }
+    }
+
+    // #11 Notify everyone ONLY when starting Live Stage Mode (not on every song change)
+    if (!wasAlreadyLive) {
+      const liveSong = store.songs.find((s) => s.id === songId);
+      void dispatchSmartNotification({
+        groupId: gid,
+        title: `${currentUser.displayName} inició el Atril en Vivo`,
+        body: liveSong
+          ? `Dirigiendo ahora "${liveSong.title}" (Tono ${songKey}). Abre la app y toca Seguir líder.`
+          : 'Abre la app para sincronizar tus acordes en tiempo real con el líder.',
+        targetAudience: 'all',
+        category: 'all_live_stage',
+        bypassQuietHours: true,
+      });
     }
   };
 
@@ -1445,6 +1846,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setStore((prev) => ({ ...prev, proposals: [prop, ...prev.proposals] }));
     }
     showToast('Propuesta enviada para el próximo servicio');
+
+    // #3 Alert Leaders of new Sunday proposal
+    void dispatchSmartNotification({
+      groupId: prop.groupId,
+      title: 'Nueva propuesta para el domingo',
+      body: `${currentUser.displayName} propuso "${prop.title}" (Tono ${prop.suggestedKey}).`,
+      targetAudience: 'leaders',
+      category: 'leader_new_proposal',
+    });
   };
 
   const toggleProposalVote = async (proposalId: string) => {
@@ -1534,60 +1944,50 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       showToast('Solo líderes/administradores pueden enviar notificaciones.', 'err');
       return { dispatched: 0, mode: 'denied' };
     }
-    const notif = stripUndefined<LeaderNotification>({
-      id: makeId('ntf'),
+    const dispatchResult = await dispatchSmartNotification({
       groupId: groupId || 'all',
-      title: title.trim(),
-      body: body.trim(),
-      senderUid: currentUser.uid,
-      senderName: currentUser.displayName,
-      createdAt: new Date().toISOString(),
+      title,
+      body,
+      targetAudience: 'all',
+      category: 'manual',
+      bypassQuietHours: true,
     });
-
-    if (mode === 'firebase' && db) {
-      await setDoc(doc(db, 'notifications', notif.id), notif);
-    } else {
-      setNotifications((prev) => [notif, ...prev]);
-      await showDeviceNotification(notif.title, notif.body);
-    }
-
-    // Attempt background FCM push via Netlify Function
-    const targetTokens = pushTokens
-      .filter((t) => groupId === 'all' || !t.groupId || t.groupId === groupId)
-      .map((t) => t.token);
-
-    let dispatchResult = { dispatched: 0, mode: 'in-app-only' };
-    try {
-      const pushEndpoint =
-        (import.meta.env.VITE_PUSH_API_URL as string | undefined)?.trim() ||
-        'https://ipc-setlists-iglesia.netlify.app/.netlify/functions/send-push';
-      const res = await fetch(pushEndpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title: notif.title,
-          body: notif.body,
-          tokens: targetTokens,
-          url: window.location.origin,
-        }),
-      });
-      if (res.ok) {
-        const json = (await res.json()) as { dispatched?: number; mode?: string };
-        dispatchResult = {
-          dispatched: json.dispatched || 0,
-          mode: json.mode || 'in-app-only',
-        };
-      }
-    } catch {
-      // ignore if running locally without netlify dev
-    }
-
     showToast(
       dispatchResult.dispatched > 0
         ? `Notificación enviada a ${dispatchResult.dispatched} dispositivo(s) + campana de la app`
         : 'Notificación enviada al equipo (campana y dispositivos conectados)'
     );
     return dispatchResult;
+  };
+
+  const saveNotificationPrefs: AppContextValue['saveNotificationPrefs'] = async (patch) => {
+    if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'superadmin')) {
+      showToast('Solo el líder puede configurar las automatizaciones del grupo.', 'err');
+      return;
+    }
+    const gid = activeGroupId || store.groups[0]?.id || 'grp-domingo';
+    const nextPrefs: GroupNotificationPrefs = {
+      groupId: gid,
+      ...patch,
+      quietStart: patch.quietStart || '23:00',
+      quietEnd: patch.quietEnd || '08:00',
+      updatedAt: new Date().toISOString(),
+    };
+    if (mode === 'firebase' && db) {
+      await setDoc(doc(db, 'notificationPrefs', gid), nextPrefs);
+    } else {
+      setStore((prev) => {
+        const list = prev.notificationPrefs || [];
+        const exists = list.some((p) => p.groupId === gid);
+        return {
+          ...prev,
+          notificationPrefs: exists
+            ? list.map((p) => (p.groupId === gid ? nextPrefs : p))
+            : [...list, nextPrefs],
+        };
+      });
+    }
+    showToast('Preferencias de notificaciones y horario silencioso guardados');
   };
 
   const deleteNotification = async (id: string) => {
@@ -1611,12 +2011,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const unreadNotificationsCount = useMemo(
     () =>
-      notifications.filter(
+      visibleUserNotifications.filter(
         (n) =>
           (n.groupId === 'all' || !activeGroupId || n.groupId === activeGroupId) &&
           (!lastReadAt || n.createdAt > lastReadAt)
       ).length,
-    [notifications, activeGroupId, lastReadAt]
+    [visibleUserNotifications, activeGroupId, lastReadAt]
   );
 
   const approveProposal = async (proposalId: string) => {
@@ -1693,6 +2093,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       });
     }
     showToast(`"${prop.title}" aprobada y agregada al setlist del domingo`);
+
+    // #6 Personal feedback push to the proposing musician
+    if (prop.proposedByUid && prop.proposedByUid !== currentUser.uid) {
+      void dispatchSmartNotification({
+        groupId: prop.groupId,
+        title: 'Tu propuesta fue aprobada',
+        body: `"${prop.title}" (Tono ${prop.suggestedKey}) fue agregada a la setlist del ${targetDate}.`,
+        targetAudience: 'uids',
+        targetUids: [prop.proposedByUid],
+        category: 'musician_proposal_feedback',
+      });
+    }
   };
 
   const rejectProposal = async (proposalId: string) => {
@@ -1791,6 +2203,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     const gid = activeGroupId || store.groups[0]?.id || 'grp-domingo';
+    const overrideChanged =
+      Boolean(patch.overrideNewDate) &&
+      (patch.overrideNewDate !== rehearsalConfig.overrideNewDate ||
+        (patch.overrideNewTime || patch.time) !==
+          (rehearsalConfig.overrideNewTime || rehearsalConfig.time));
+
     const nextCfg = stripUndefined<RehearsalConfig>({
       groupId: gid,
       weekday: patch.weekday,
@@ -1802,6 +2220,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       overrideReason: patch.overrideReason?.trim() || undefined,
       autoNotifyEnabled: patch.autoNotifyEnabled,
       lastReminderForDate: rehearsalConfig.lastReminderForDate || undefined,
+      lastLeaderSummaryForDate: rehearsalConfig.lastLeaderSummaryForDate || undefined,
       attendanceDate: rehearsalConfig.attendanceDate || undefined,
       attendance: rehearsalConfig.attendance || undefined,
       updatedAt: new Date().toISOString(),
@@ -1826,6 +2245,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ? 'Cambio excepcional de ensayo guardado'
         : 'Día de ensayo semanal actualizado'
     );
+
+    // #9 Notify all musicians & leader immediately when a one-time rehearsal date/time change is set
+    if (overrideChanged && patch.overrideNewDate) {
+      const ovTime = patch.overrideNewTime || patch.time || '18:30';
+      void dispatchSmartNotification({
+        groupId: gid,
+        title: `Cambio de ensayo esta semana (${patch.overrideNewDate})`,
+        body: `El próximo ensayo pasa por única vez al ${patch.overrideNewDate} a las ${ovTime} hs${
+          patch.overrideReason ? ` · ${patch.overrideReason}` : ''
+        }.`,
+        targetAudience: 'all',
+        category: 'all_rehearsal_override',
+      });
+    }
   };
 
   const proposeRehearsalSong: AppContextValue['proposeRehearsalSong'] = async (payload) => {
@@ -1868,6 +2301,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ? 'Canción nueva agregada para estudiar antes del ensayo'
         : 'Canción del repertorio propuesta para el ensayo'
     );
+
+    if (payload.kind === 'new_song') {
+      // #10 Notify everyone immediately so they can study the new song at home days before rehearsal
+      void dispatchSmartNotification({
+        groupId: gid,
+        title: `Canción nueva para estudiar · ${item.title}`,
+        body: `${currentUser.displayName} sumó "${item.title}" (Tono ${item.suggestedKey}) para el ensayo del ${nextRehearsal.date}. ¡Estúdiala en casa!`,
+        targetAudience: 'all',
+        category: 'all_new_study_song',
+      });
+    } else {
+      // #3 Notify Leaders when a musician asks to practice an existing repertoire song
+      void dispatchSmartNotification({
+        groupId: gid,
+        title: 'Canción pedida para repasar en ensayo',
+        body: `${currentUser.displayName} pidió repasar "${item.title}" (Tono ${item.suggestedKey}).`,
+        targetAudience: 'leaders',
+        category: 'leader_new_proposal',
+      });
+    }
   };
 
   const updateRehearsalSongDraft: AppContextValue['updateRehearsalSongDraft'] = async (
@@ -2019,6 +2472,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           : 'Avisaste que no puedes asistir al ensayo',
       'info'
     );
+
+    // #1 Immediate alert to Leaders when a musician marks "No puedo" for rehearsal
+    if (status === 'cant') {
+      void dispatchSmartNotification({
+        groupId: gid,
+        title: `Baja en ensayo (${nextRehearsal.date})`,
+        body: `${currentUser.displayName}${
+          currentUser.instrument ? ` (${currentUser.instrument})` : ''
+        } avisó que no podrá asistir al próximo ensayo.`,
+        targetAudience: 'leaders',
+        category: 'leader_decline',
+      });
+    }
   };
 
   const promoteRehearsalSongToRepertoire = async (id: string, alsoAddToNextSunday = false) => {
@@ -2080,6 +2546,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       showToast(`"${target.title}" agregada al repertorio y a la setlist de este domingo`);
     } else {
       showToast(`"${target.title}" aprobada e incorporada al repertorio oficial`);
+    }
+
+    // #6 Personal feedback push to the proposing musician when their new song enters the repertoire
+    if (target.proposedByUid && target.proposedByUid !== currentUser.uid) {
+      void dispatchSmartNotification({
+        groupId: target.groupId,
+        title: 'Tu canción nueva entró al repertorio',
+        body: alsoAddToNextSunday
+          ? `"${target.title}" fue aprobada al repertorio y se estrena este domingo.`
+          : `"${target.title}" ya forma parte del repertorio oficial del grupo.`,
+        targetAudience: 'uids',
+        targetUids: [target.proposedByUid],
+        category: 'musician_proposal_feedback',
+      });
     }
   };
 
@@ -2180,6 +2660,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }));
     }
     showToast('Propuesta de arreglo enviada al líder para revisión');
+
+    // #3 Alert Leaders of new Song Arrangement / Key / Lyric Edit proposal
+    void dispatchSmartNotification({
+      groupId: gid,
+      title: `Arreglo propuesto en ${song.title}`,
+      body: `${currentUser.displayName}: “${edit.summaryNote}”${
+        edit.originalKey !== edit.proposedKey
+          ? ` (Tono ${edit.originalKey} → ${edit.proposedKey})`
+          : ''
+      }.`,
+      targetAudience: 'leaders',
+      category: 'leader_new_proposal',
+    });
   };
 
   const acceptSongEdit = async (editId: string) => {
@@ -2226,6 +2719,63 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }));
     }
     showToast(`Arreglo aceptado · "${song.title}" actualizada en todos los dispositivos`);
+
+    // #6 Personal feedback push to the musician who proposed the edit
+    if (edit.proposedByUid && edit.proposedByUid !== currentUser.uid) {
+      void dispatchSmartNotification({
+        groupId: edit.groupId,
+        title: `Arreglo aceptado · ${song.title}`,
+        body: `El líder aprobó tu propuesta (“${edit.summaryNote}”). Ya está activa en el repertorio.`,
+        targetAudience: 'uids',
+        targetUids: [edit.proposedByUid],
+        category: 'musician_proposal_feedback',
+      });
+    }
+
+    // #12 If this song is scheduled in any upcoming service, sync matching keys & alert ALL musicians!
+    const todayISO = new Date().toISOString().slice(0, 10);
+    const affectedUpcomingServices = store.services.filter(
+      (s) =>
+        s.date >= todayISO &&
+        (!edit.groupId || s.groupId === edit.groupId) &&
+        s.items.some((i) => i.songId === song.id)
+    );
+
+    if (affectedUpcomingServices.length > 0) {
+      if (edit.originalKey !== edit.proposedKey) {
+        for (const svc of affectedUpcomingServices) {
+          const nextItems = svc.items.map((it) =>
+            it.songId === song.id && it.key === edit.originalKey
+              ? { ...it, key: edit.proposedKey }
+              : it
+          );
+          const patchedSvc: ServicePlan = { ...svc, items: nextItems, updatedAt: now };
+          if (mode === 'firebase' && db) {
+            await setDoc(
+              doc(db, 'services', svc.id),
+              stripUndefined(patchedSvc as unknown as Record<string, unknown>)
+            );
+          } else {
+            setStore((prev) => ({
+              ...prev,
+              services: prev.services.map((s) => (s.id === svc.id ? patchedSvc : s)),
+            }));
+          }
+        }
+      }
+
+      const nextDateLabel = affectedUpcomingServices[0].date;
+      void dispatchSmartNotification({
+        groupId: edit.groupId,
+        title: `Cambio en canción de esta semana · ${song.title}`,
+        body:
+          edit.originalKey !== edit.proposedKey
+            ? `Cambió la tonalidad de ${edit.originalKey} a ${edit.proposedKey} (${edit.summaryNote}) para el servicio del ${nextDateLabel}.`
+            : `Se actualizó el arreglo/letra de "${song.title}" (${edit.summaryNote}) para el servicio del ${nextDateLabel}.`,
+        targetAudience: 'all',
+        category: 'all_weekly_song_updated',
+      });
+    }
   };
 
   const rejectSongEdit = async (editId: string) => {
@@ -2370,6 +2920,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updateSongKey,
         importSongsBatch,
         saveServicePlan,
+        nudgeUnconfirmedCrew,
         deleteServicePlan,
         createEventPlans,
         recordServicePlayed,
@@ -2384,7 +2935,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         deleteProposal,
         churchSettings,
         updateChurchSettings,
-        notifications,
+        notifications: visibleUserNotifications,
         unreadNotificationsCount,
         pushPermission,
         registeredTokensCount: pushTokens.length,
@@ -2392,6 +2943,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         sendLeaderNotification,
         deleteNotification,
         markNotificationsRead,
+        notificationPrefs,
+        saveNotificationPrefs,
+        deviceMuteAutoAlerts,
+        setDeviceMuteAutoAlerts,
         rehearsalConfig,
         nextRehearsal,
         rehearsalSongs,

@@ -59,6 +59,7 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
     services,
     songs,
     saveServicePlan,
+    nudgeUnconfirmedCrew,
     deleteServicePlan,
     createEventPlans,
     recordServicePlayed,
@@ -85,6 +86,7 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
   const [newNotes, setNewNotes] = useState('');
   const [splitMultiDay, setSplitMultiDay] = useState(true);
   const [autoNotify, setAutoNotify] = useState(true);
+  const [notifySetlist, setNotifySetlist] = useState(true);
 
   const upcomingSundays = useMemo(() => getUpcomingSundays(6), []);
   const songMap = useMemo(() => new Map(songs.map((s) => [s.id, s])), [songs]);
@@ -145,6 +147,7 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
       ) as ServicePlan
     );
     setAddSongId(songs[0]?.id || '');
+    setNotifySetlist(true);
     plannerDialogRef.current?.showModal();
   };
 
@@ -188,7 +191,7 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
   const handleSavePlan = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingPlan) return;
-    await saveServicePlan(editingPlan);
+    await saveServicePlan(editingPlan, { notifySetlist });
     plannerDialogRef.current?.close();
   };
 
@@ -420,6 +423,21 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
                           })}
                         </div>
                       )}
+
+                      {crewOpen &&
+                        isAdmin &&
+                        plan.updatedAt &&
+                        assignedRoles.some(
+                          (r) => (plan.crewConfirmations?.[r] || 'pending') === 'pending'
+                        ) && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-soft no-print"
+                            onClick={() => void nudgeUnconfirmedCrew(plan.id)}
+                          >
+                            <Bell size={14} /> Recordar a pendientes
+                          </button>
+                        )}
                     </div>
                   )}
 
@@ -725,6 +743,16 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
               <span>Push automático 1 hora antes ({editingPlan.time || '10:00'} hs)</span>
             </label>
 
+            <label className="row-wrap" style={{ cursor: 'pointer', fontSize: '0.86rem' }}>
+              <input
+                type="checkbox"
+                checked={notifySetlist}
+                onChange={(e) => setNotifySetlist(e.target.checked)}
+                style={{ width: 18, height: 18, minHeight: 18 }}
+              />
+              <span>Avisar al equipo que la setlist fue publicada o actualizada</span>
+            </label>
+
             {/* Setlist songs */}
             <div className="stack-sm">
               <strong>Canciones ({editingPlan.items.length})</strong>
@@ -849,7 +877,7 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
                 className="btn btn-ok"
                 onClick={async () => {
                   if (!editingPlan) return;
-                  await saveServicePlan(editingPlan);
+                  await saveServicePlan(editingPlan, { notifySetlist });
                   const msg = buildWhatsAppSetlistMessage(editingPlan, songs, activeGroup?.name);
                   openWhatsAppWithMessage(msg);
                   plannerDialogRef.current?.close();
