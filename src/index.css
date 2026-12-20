@@ -32,6 +32,8 @@
 
   /* Chords & Semantic States */
   --chord: light-dark(#b84700, #ffbe55);
+  --bass: light-dark(#15803d, #4ade80);
+  --bass-bg: light-dark(#dcfce7, rgba(74, 222, 128, 0.14));
   --ok: light-dark(#1f7a4d, #5fd08f);
   --ok-soft: light-dark(#e5f6ed, #162e22);
   --warn: light-dark(#a86a00, #f2be5c);
@@ -545,6 +547,14 @@ select:user-invalid {
   font-weight: 700;
 }
 
+.chord-bass {
+  color: var(--bass);
+  background: var(--bass-bg);
+  border-radius: 4px;
+  padding: 0 2px;
+  font-weight: 800;
+}
+
 .section-line {
   color: var(--accent);
   font-weight: 700;
@@ -854,5 +864,10 @@ dialog::backdrop {
 
   .chord-line {
     color: #b84700 !important;
+  }
+
+  .chord-bass {
+    color: #15803d !important;
+    background: transparent !important;
   }
 }

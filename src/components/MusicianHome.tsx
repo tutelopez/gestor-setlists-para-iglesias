@@ -6,6 +6,7 @@ import { getSemitoneDiff, parseAndTransposeLyrics } from '../lib/chords';
 import { buildWhatsAppSetlistMessage, copyTextToClipboard, openWhatsAppWithMessage } from '../lib/whatsapp';
 import { CREW_ROLES, type Song } from '../types';
 import type { StageQueueContext } from './SongDetail';
+import { ChordSheet } from './ChordSheet';
 
 interface MusicianHomeProps {
   onOpenSong: (song: Song, overrideKey?: string, queue?: StageQueueContext | null, stageMode?: boolean) => void;
@@ -210,22 +211,7 @@ export function MusicianHome({ onOpenSong, onGoProposals, onGoSchedule }: Musici
                     </h4>
                     <span className="pill pill-accent">Tono: {item.key}</span>
                   </div>
-                  <pre className="chord-sheet" style={{ fontSize: 14 }}>
-                    {parsed.map((line, i) => (
-                      <div
-                        key={i}
-                        className={
-                          line.type === 'chord'
-                            ? 'chord-line'
-                            : line.type === 'section'
-                              ? 'section-line'
-                              : 'lyric-line'
-                        }
-                      >
-                        {line.text || ' '}
-                      </div>
-                    ))}
-                  </pre>
+                  <ChordSheet lines={parsed} fontSize={14} />
                 </div>
               );
             })}

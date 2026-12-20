@@ -25,6 +25,7 @@ import {
   transposeKey,
 } from '../lib/chords';
 import type { ServiceSongItem, Song } from '../types';
+import { ChordSheet, renderChordToken } from './ChordSheet';
 
 export interface StageQueueContext {
   serviceId?: string;
@@ -376,7 +377,7 @@ export function SongDetail({
                 <span className="muted" style={{ fontSize: '0.82rem' }}>Acordes:</span>
                 {analysis.chords.map((c) => (
                   <span key={c} className="pill" style={{ fontFamily: 'var(--font-mono)', color: 'var(--chord)' }}>
-                    {c}
+                    {renderChordToken(c, `chip-${c}`)}
                   </span>
                 ))}
               </div>
@@ -386,22 +387,7 @@ export function SongDetail({
 
         {/* Lyrics & Chords */}
         {song.lyricsChords?.trim() ? (
-          <pre className="chord-sheet" style={{ fontSize }}>
-            {parsedLines.map((line, idx) => (
-              <div
-                key={idx}
-                className={
-                  line.type === 'chord'
-                    ? 'chord-line'
-                    : line.type === 'section'
-                      ? 'section-line'
-                      : 'lyric-line'
-                }
-              >
-                {line.text || ' '}
-              </div>
-            ))}
-          </pre>
+          <ChordSheet lines={parsedLines} fontSize={fontSize} />
         ) : (
           <div className="card" style={{ textAlign: 'center', padding: 24 }}>
             <p className="muted" style={{ margin: 0 }}>
