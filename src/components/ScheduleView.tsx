@@ -1,17 +1,18 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Calendar, ChevronDown, ChevronUp, Copy, Edit3, MessageCircle, Plus, Printer, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Calendar, CheckCircle2, ChevronDown, ChevronUp, Copy, Edit3, MessageCircle, Plus, Printer, Trash2, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { formatSpanishDate, formatSpanishMonthYear, getUpcomingSundays } from '../lib/dates';
 import { getSemitoneDiff, parseAndTransposeLyrics } from '../lib/chords';
 import { buildWhatsAppSetlistMessage, copyTextToClipboard, openWhatsAppWithMessage } from '../lib/whatsapp';
 import { CREW_ROLES, MUSICAL_KEYS, type ServicePlan, type ServiceSongItem, type Song } from '../types';
+import type { StageQueueContext } from './SongDetail';
 
 interface ScheduleViewProps {
-  onOpenSong: (song: Song, overrideKey?: string) => void;
+  onOpenSong: (song: Song, overrideKey?: string, queue?: StageQueueContext | null, stageMode?: boolean) => void;
 }
 
 export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
-  const { currentUser, activeGroup, activeGroupId, services, songs, saveServicePlan, showToast } = useApp();
+  const { currentUser, activeGroup, activeGroupId, services, songs, saveServicePlan, recordServicePlayed, showToast } = useApp();
   const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'superadmin';
   const [expandedDates, setExpandedDates] = useState<Record<string, boolean>>({});
 
@@ -137,6 +138,16 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
                     <button type="button" className="btn btn-sm btn-soft" onClick={() => window.print()}>
                       <Printer size={15} /> PDF
                     </button>
+                    {isAdmin && plan.items.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        title="Sumar +1 al historial de canciones tocadas"
+                        onClick={() => recordServicePlayed(plan.id)}
+                      >
+                        <CheckCircle2 size={15} /> Registrar tocado
+                      </button>
+                    )}
                     {isAdmin && (
                       <button type="button" className="btn btn-sm btn-primary" onClick={() => openPlanner(plan)}>
                         <Edit3 size={15} /> Planificar
@@ -171,7 +182,13 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
                         <li key={`${item.songId}-${idx}`}>
                           <button
                             type="button"
-                            onClick={() => onOpenSong(song, item.key)}
+                            onClick={() =>
+                              onOpenSong(song, item.key, {
+                                serviceId: plan.id,
+                                items: plan.items,
+                                index: idx,
+                              })
+                            }
                             style={{
                               background: 'none',
                               border: 'none',
@@ -309,6 +326,32 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
                       </strong>
                     </div>
                     <div className="song-row-right">
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-icon"
+                        disabled={idx === 0}
+                        aria-label="Subir canción"
+                        onClick={() => {
+                          const next = [...editingPlan.items];
+                          [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                          setEditingPlan({ ...editingPlan, items: next });
+                        }}
+                      >
+                        <ArrowUp size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-icon"
+                        disabled={idx === editingPlan.items.length - 1}
+                        aria-label="Bajar canción"
+                        onClick={() => {
+                          const next = [...editingPlan.items];
+                          [next[idx], next[idx + 1]] = [next[idx + 1], next[idx]];
+                          setEditingPlan({ ...editingPlan, items: next });
+                        }}
+                      >
+                        <ArrowDown size={14} />
+                      </button>
                       <select
                         aria-label="Tono para este servicio"
                         value={item.key}

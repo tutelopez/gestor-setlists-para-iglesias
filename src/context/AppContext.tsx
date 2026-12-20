@@ -23,6 +23,7 @@ import { getNextSundayISO } from '../lib/dates';
 import {
   CREW_ROLES,
   MAX_GROUPS_PER_ADMIN,
+  type LiveSession,
   type ServicePlan,
   type Song,
   type SongProposal,
@@ -118,6 +119,17 @@ export interface AppContextValue {
 
   // Services / Setlists
   saveServicePlan: (plan: ServicePlan) => Promise<void>;
+  recordServicePlayed: (serviceId: string) => Promise<void>;
+
+  // Live Stage Mode (Follow the Leader)
+  liveSession: LiveSession | null;
+  broadcastLiveStage: (payload: {
+    songId: string;
+    songKey: string;
+    songIndex: number;
+    serviceId?: string;
+  }) => Promise<void>;
+  stopLiveStage: () => Promise<void>;
 
   // Proposals
   createProposal: (data: {
@@ -197,6 +209,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   });
   const [activeGroupId, setActiveGroupId] = useState<string>('');
+  const [liveSession, setLiveSession] = useState<LiveSession | null>(null);
   const [toast, setToast] = useState<{ message: string; type: 'ok' | 'err' | 'info' } | null>(null);
 
   const nextSundayISO = useMemo(() => getNextSundayISO(), []);
@@ -351,6 +364,47 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       unsubProposals();
     };
   }, [mode, currentUserUid, currentUser?.status]);
+
+  // 4) Real-time Live Stage Session listener for activeGroupId
+  useEffect(() => {
+    if (!activeGroupId) {
+      setLiveSession(null);
+      return;
+    }
+    if (mode === 'demo') {
+      const key = `ipc_live_session_${activeGroupId}`;
+      const load = () => {
+        try {
+          const raw = localStorage.getItem(key);
+          setLiveSession(raw ? (JSON.parse(raw) as LiveSession) : null);
+        } catch {
+          setLiveSession(null);
+        }
+      };
+      load();
+      const onStorage = (e: StorageEvent) => {
+        if (e.key === key) load();
+      };
+      window.addEventListener('storage', onStorage);
+      return () => window.removeEventListener('storage', onStorage);
+    }
+
+    if (!db || !currentUserUid || currentUser?.status !== 'approved') return;
+
+    const unsubLive = onSnapshot(
+      doc(db, 'liveSessions', activeGroupId),
+      (snap) => {
+        if (!snap.exists()) {
+          setLiveSession(null);
+          return;
+        }
+        setLiveSession(snap.data() as LiveSession);
+      },
+      (err) => console.warn('LiveSession listener:', err.message)
+    );
+
+    return () => unsubLive();
+  }, [mode, activeGroupId, currentUserUid, currentUser?.status]);
 
   // Pick a sensible default active group whenever groups or user change
   useEffect(() => {
@@ -784,7 +838,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const saveServicePlan = async (plan: ServicePlan) => {
     const updated: ServicePlan = { ...plan, updatedAt: new Date().toISOString() };
     if (mode === 'firebase' && db) {
-      await setDoc(doc(db, 'services', updated.id), updated);
+      await setDoc(doc(db, 'services', updated.id), stripUndefined(updated as unknown as Record<string, unknown>));
     } else {
       setStore((prev) => {
         const exists = prev.services.some((s) => s.id === updated.id);
@@ -797,6 +851,97 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       });
     }
     showToast('Setlist del servicio guardada');
+  };
+
+  const recordServicePlayed = async (serviceId: string) => {
+    if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'superadmin')) return;
+    const svc = store.services.find((s) => s.id === serviceId);
+    if (!svc || svc.items.length === 0) return;
+    const uniqueIds = Array.from(new Set(svc.items.map((i) => i.songId)));
+    const now = new Date().toISOString();
+
+    if (mode === 'firebase' && db) {
+      await Promise.all(
+        uniqueIds.map((songId) => {
+          const s = store.songs.find((item) => item.id === songId);
+          if (!s) return Promise.resolve();
+          return updateDoc(doc(db!, 'songs', songId), {
+            timesPlayed: (s.timesPlayed || 0) + 1,
+            lastPlayedAt: svc.date,
+            updatedAt: now,
+          });
+        })
+      );
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        songs: prev.songs.map((s) =>
+          uniqueIds.includes(s.id)
+            ? { ...s, timesPlayed: (s.timesPlayed || 0) + 1, lastPlayedAt: svc.date, updatedAt: now }
+            : s
+        ),
+      }));
+    }
+    showToast(`Historial actualizado para ${uniqueIds.length} canción(es) del ${svc.date}`);
+  };
+
+  // --- LIVE STAGE MODE (FOLLOW THE LEADER) ---
+  const broadcastLiveStage: AppContextValue['broadcastLiveStage'] = async ({
+    songId,
+    songKey,
+    songIndex,
+    serviceId,
+  }) => {
+    if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'superadmin')) return;
+    const gid = activeGroupId || store.groups[0]?.id;
+    if (!gid) return;
+    const session = stripUndefined<LiveSession>({
+      groupId: gid,
+      active: true,
+      leaderUid: currentUser.uid,
+      leaderName: currentUser.displayName,
+      serviceId: serviceId || undefined,
+      songId,
+      songKey,
+      songIndex,
+      updatedAt: new Date().toISOString(),
+    });
+
+    if (mode === 'firebase' && db) {
+      await setDoc(doc(db, 'liveSessions', gid), session);
+    } else {
+      setLiveSession(session);
+      try {
+        localStorage.setItem(`ipc_live_session_${gid}`, JSON.stringify(session));
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  const stopLiveStage = async () => {
+    if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'superadmin')) return;
+    const gid = activeGroupId || store.groups[0]?.id;
+    if (!gid || !liveSession) return;
+    const stopped = stripUndefined<LiveSession>({
+      ...liveSession,
+      active: false,
+      leaderUid: currentUser.uid,
+      leaderName: currentUser.displayName,
+      updatedAt: new Date().toISOString(),
+    });
+
+    if (mode === 'firebase' && db) {
+      await setDoc(doc(db, 'liveSessions', gid), stopped);
+    } else {
+      setLiveSession(stopped);
+      try {
+        localStorage.setItem(`ipc_live_session_${gid}`, JSON.stringify(stopped));
+      } catch {
+        // ignore
+      }
+    }
+    showToast('Transmisión en vivo finalizada', 'info');
   };
 
   // --- PROPOSALS ---
@@ -1096,6 +1241,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updateSongKey,
         importSongsBatch,
         saveServicePlan,
+        recordServicePlayed,
+        liveSession,
+        broadcastLiveStage,
+        stopLiveStage,
         createProposal,
         approveProposal,
         rejectProposal,

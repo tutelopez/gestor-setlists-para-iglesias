@@ -1,22 +1,48 @@
-import React, { useState } from 'react';
-import { Clock, LogOut } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Clock, LogOut, Radio } from 'lucide-react';
 import { AppProvider, useApp } from './context/AppContext';
 import { AuthGate } from './components/AuthGate';
 import { Header, type AppTab } from './components/Header';
 import { MusicianHome } from './components/MusicianHome';
 import { AdminDashboard } from './components/AdminDashboard';
 import { SongsView } from './components/SongsView';
-import { SongDetail } from './components/SongDetail';
+import { SongDetail, type StageQueueContext } from './components/SongDetail';
 import { ScheduleView } from './components/ScheduleView';
 import { ProposalsView } from './components/ProposalsView';
 import { ToolsView } from './components/ToolsView';
 import type { Song } from './types';
 
 function MainShell() {
-  const { loading, currentUser, logout, toast } = useApp();
+  const { loading, currentUser, songs, services, liveSession, logout, toast } = useApp();
   const [activeTab, setActiveTab] = useState<AppTab>('home');
-  const [openSongState, setOpenSongState] = useState<{ song: Song; key?: string } | null>(null);
+  const [openSongState, setOpenSongState] = useState<{
+    songId: string;
+    key?: string;
+    queue?: StageQueueContext | null;
+    stageMode?: boolean;
+  } | null>(null);
   const [editingSong, setEditingSong] = useState<Song | null>(null);
+  const [followingLeader, setFollowingLeader] = useState<boolean>(false);
+
+  // Automatic real-time Follow-the-Leader sync!
+  useEffect(() => {
+    if (!followingLeader || !liveSession?.active) return;
+    if (liveSession.leaderUid === currentUser?.uid) return;
+
+    const svc = liveSession.serviceId
+      ? services.find((s) => s.id === liveSession.serviceId)
+      : undefined;
+    const queue: StageQueueContext | null = svc
+      ? { serviceId: svc.id, items: svc.items, index: liveSession.songIndex }
+      : null;
+
+    setOpenSongState({
+      songId: liveSession.songId,
+      key: liveSession.songKey,
+      queue,
+      stageMode: true,
+    });
+  }, [followingLeader, liveSession, services, currentUser?.uid]);
 
   if (loading) {
     return (
@@ -59,8 +85,28 @@ function MainShell() {
     );
   }
 
-  const handleOpenSong = (song: Song, overrideKey?: string) => {
-    setOpenSongState({ song, key: overrideKey });
+  const openSong = openSongState ? songs.find((s) => s.id === openSongState.songId) || null : null;
+
+  const handleOpenSong = (
+    song: Song,
+    overrideKey?: string,
+    queue?: StageQueueContext | null,
+    stageMode = false
+  ) => {
+    setOpenSongState({ songId: song.id, key: overrideKey, queue: queue || null, stageMode });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleNavigateQueue = (nextIndex: number) => {
+    if (!openSongState?.queue) return;
+    const item = openSongState.queue.items[nextIndex];
+    if (!item) return;
+    setOpenSongState({
+      ...openSongState,
+      songId: item.songId,
+      key: item.key,
+      queue: { ...openSongState.queue, index: nextIndex },
+    });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -69,16 +115,62 @@ function MainShell() {
     setActiveTab(tab);
   };
 
+  const liveSong = liveSession?.active ? songs.find((s) => s.id === liveSession.songId) : null;
+  const showLiveBanner = Boolean(
+    liveSession?.active &&
+      liveSong &&
+      liveSession.leaderUid !== currentUser.uid &&
+      !openSong
+  );
+
   return (
     <div className="app-shell">
       <Header activeTab={activeTab} onSelectTab={handleSelectTab} />
 
+      {showLiveBanner && liveSession && liveSong && (
+        <div className="live-banner no-print">
+          <div className="row-wrap">
+            <span className="live-dot" />
+            <span>
+              <strong>EN VIVO:</strong> {liveSession.leaderName} está dirigiendo{' '}
+              <strong>{liveSong.title}</strong> (Tono {liveSession.songKey})
+            </span>
+          </div>
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            onClick={() => {
+              setFollowingLeader(true);
+              const svc = liveSession.serviceId
+                ? services.find((s) => s.id === liveSession.serviceId)
+                : undefined;
+              handleOpenSong(
+                liveSong,
+                liveSession.songKey,
+                svc ? { serviceId: svc.id, items: svc.items, index: liveSession.songIndex } : null,
+                true
+              );
+            }}
+          >
+            <Radio size={15} /> Seguir al líder en Escenario
+          </button>
+        </div>
+      )}
+
       <main>
-        {openSongState ? (
+        {openSong && openSongState ? (
           <SongDetail
-            song={openSongState.song}
+            song={openSong}
             initialKey={openSongState.key}
-            onBack={() => setOpenSongState(null)}
+            queue={openSongState.queue}
+            initialStageMode={openSongState.stageMode}
+            followingLeader={followingLeader}
+            onToggleFollowLeader={setFollowingLeader}
+            onNavigateQueue={handleNavigateQueue}
+            onBack={() => {
+              setFollowingLeader(false);
+              setOpenSongState(null);
+            }}
             onEdit={(s) => {
               setOpenSongState(null);
               setActiveTab('songs');

@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  Edit3,
   ExternalLink,
   FileUp,
   Flame,
@@ -7,6 +8,7 @@ import {
   Plus,
   Search,
   Sparkles,
+  Trash2,
   Wand2,
   X,
 } from 'lucide-react';
@@ -28,7 +30,7 @@ interface SongsViewProps {
 }
 
 export function SongsView({ onOpenSong, editingSongExternal, onClearEditingExternal }: SongsViewProps) {
-  const { currentUser, songs, saveSong, showToast } = useApp();
+  const { currentUser, songs, saveSong, deleteSong, showToast } = useApp();
   const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'superadmin';
 
   const [query, setQuery] = useState('');
@@ -221,6 +223,36 @@ export function SongsView({ onOpenSong, editingSongExternal, onClearEditingExter
         <span className={`pill ${song.timesPlayed === 0 ? 'pill-ok' : ''}`}>
           {song.timesPlayed === 0 ? 'Nunca' : `${song.timesPlayed}×`}
         </span>
+        {isAdmin && (
+          <>
+            <button
+              type="button"
+              className="btn btn-sm btn-icon"
+              title="Editar canción"
+              aria-label={`Editar ${song.title}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                openModal(song);
+              }}
+            >
+              <Edit3 size={14} />
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-danger btn-icon"
+              title="Eliminar canción"
+              aria-label={`Eliminar ${song.title}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (window.confirm(`¿Eliminar "${song.title}" del repertorio?`)) {
+                  void deleteSong(song.id);
+                }
+              }}
+            >
+              <Trash2 size={14} />
+            </button>
+          </>
+        )}
       </div>
     </div>
   );

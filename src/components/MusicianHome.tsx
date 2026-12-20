@@ -1,13 +1,14 @@
 import React, { useState } from 'react';
-import { Calendar, ChevronDown, ChevronUp, Copy, ExternalLink, Lightbulb, MessageCircle, Music, Printer } from 'lucide-react';
+import { Calendar, ChevronDown, ChevronUp, Copy, ExternalLink, Lightbulb, Maximize2, MessageCircle, Music, Printer } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { daysUntilDate, formatSpanishDate } from '../lib/dates';
 import { getSemitoneDiff, parseAndTransposeLyrics } from '../lib/chords';
 import { buildWhatsAppSetlistMessage, copyTextToClipboard, openWhatsAppWithMessage } from '../lib/whatsapp';
 import { CREW_ROLES, type Song } from '../types';
+import type { StageQueueContext } from './SongDetail';
 
 interface MusicianHomeProps {
-  onOpenSong: (song: Song, overrideKey?: string) => void;
+  onOpenSong: (song: Song, overrideKey?: string, queue?: StageQueueContext | null, stageMode?: boolean) => void;
   onGoProposals: () => void;
   onGoSchedule: () => void;
 }
@@ -45,6 +46,25 @@ export function MusicianHome({ onOpenSong, onGoProposals, onGoSchedule }: Musici
           </div>
 
           <div className="row-wrap no-print">
+            {nextService && nextService.items.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  const first = nextService.items[0];
+                  const firstSong = songMap.get(first.songId);
+                  if (!firstSong) return;
+                  onOpenSong(
+                    firstSong,
+                    first.key,
+                    { serviceId: nextService.id, items: nextService.items, index: 0 },
+                    true
+                  );
+                }}
+              >
+                <Maximize2 size={16} /> Modo Escenario
+              </button>
+            )}
             <button type="button" className="btn btn-soft" onClick={onGoProposals}>
               <Lightbulb size={16} /> Proponer canción
               {pendingProposals.length > 0 && <span className="pill pill-accent">{pendingProposals.length}</span>}
@@ -134,7 +154,13 @@ export function MusicianHome({ onOpenSong, onGoProposals, onGoSchedule }: Musici
                   <div
                     key={`${item.songId}-${idx}`}
                     className="song-row"
-                    onClick={() => onOpenSong(song, item.key)}
+                    onClick={() =>
+                      onOpenSong(song, item.key, {
+                        serviceId: nextService.id,
+                        items: nextService.items,
+                        index: idx,
+                      })
+                    }
                   >
                     <div className="song-row-main">
                       <div className="song-row-title">

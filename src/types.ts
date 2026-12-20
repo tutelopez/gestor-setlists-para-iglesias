@@ -107,3 +107,16 @@ export interface SongAnalysis {
   estimatedMinutes: number;
   hasChords: boolean;
 }
+
+export interface LiveSession {
+  groupId: string;
+  active: boolean;
+  leaderUid: string;
+  leaderName: string;
+  serviceId?: string;
+  songId: string;
+  songKey: string;
+  songIndex: number;
+  updatedAt: string;
+}
+

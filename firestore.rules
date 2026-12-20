@@ -88,6 +88,19 @@ service cloud.firestore {
     //   - reviewedAt: string | null (optional, ISO 8601 / YYYY-MM-DD or empty, <= 64 chars)
     //   - createdAt: string (required, immutable, ISO 8601 / YYYY-MM-DD, <= 64 chars)
     //
+    // Collection: liveSessions
+    // Document ID: {groupId}
+    // Fields:
+    //   - groupId: string (required, immutable, matches doc ID, 1..128 chars)
+    //   - active: bool (required)
+    //   - leaderUid: string (required, 1..128 chars, must match request.auth.uid on write)
+    //   - leaderName: string (required, 1..100 chars)
+    //   - serviceId: string | null (optional, <= 128 chars)
+    //   - songId: string (required, 1..128 chars)
+    //   - songKey: string (required, 1..20 chars)
+    //   - songIndex: number (required, 0..100)
+    //   - updatedAt: string (required, ISO 8601 / YYYY-MM-DD, <= 64 chars)
+    //
     // ===============================================================
 
     // ===============================================================
@@ -354,6 +367,29 @@ service cloud.firestore {
              isValidDateOrIsoString(data.createdAt);
     }
 
+    function isValidLiveSession(data, docId) {
+      return hasOnlyAllowedFields(data, [
+               'groupId', 'active', 'leaderUid', 'leaderName', 'serviceId',
+               'songId', 'songKey', 'songIndex', 'updatedAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'groupId', 'active', 'leaderUid', 'leaderName',
+               'songId', 'songKey', 'songIndex', 'updatedAt'
+             ]) &&
+             isNonEmptyString(data.groupId, 128) &&
+             data.groupId == docId &&
+             data.active is bool &&
+             isNonEmptyString(data.leaderUid, 128) &&
+             isNonEmptyString(data.leaderName, 100) &&
+             isValidOptionalString(data, 'serviceId', 128) &&
+             isNonEmptyString(data.songId, 128) &&
+             isNonEmptyString(data.songKey, 20) &&
+             data.songIndex is number &&
+             data.songIndex >= 0 &&
+             data.songIndex <= 100 &&
+             isValidDateOrIsoString(data.updatedAt);
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -488,6 +524,26 @@ service cloud.firestore {
                        (isApprovedUser() &&
                         resource.data.proposedByUid == request.auth.uid &&
                         resource.data.status == 'pending');
+    }
+
+    // 6. Live Sessions (Real-Time Live Stage Mode / Follow the Leader)
+    match /liveSessions/{groupId} {
+      // Any approved user can read live sessions to follow the leader in real time.
+      allow read: if isApprovedUser();
+
+      // Only approved admin/superadmin can create or update a live session,
+      // and must set leaderUid to their own UID.
+      allow create: if isApprovedAdmin() &&
+                       isValidLiveSession(request.resource.data, groupId) &&
+                       request.resource.data.leaderUid == request.auth.uid;
+
+      allow update: if isApprovedAdmin() &&
+                       isValidLiveSession(request.resource.data, groupId) &&
+                       areImmutableFieldsUnchanged(['groupId']) &&
+                       request.resource.data.leaderUid == request.auth.uid;
+
+      // Only approved admin/superadmin can delete a live session.
+      allow delete: if isApprovedAdmin();
     }
 
     // Default deny all other paths

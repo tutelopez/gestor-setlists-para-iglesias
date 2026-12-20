@@ -1,12 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
   Edit3,
   ExternalLink,
+  Maximize2,
+  Minimize2,
   Minus,
   Pause,
   Play,
   Plus,
+  Radio,
   RotateCcw,
   Save,
   Sparkles,
@@ -19,37 +24,96 @@ import {
   parseAndTransposeLyrics,
   transposeKey,
 } from '../lib/chords';
-import type { Song } from '../types';
+import type { ServiceSongItem, Song } from '../types';
+
+export interface StageQueueContext {
+  serviceId?: string;
+  items: ServiceSongItem[];
+  index: number;
+}
 
 interface SongDetailProps {
   song: Song;
   initialKey?: string;
+  queue?: StageQueueContext | null;
+  initialStageMode?: boolean;
+  followingLeader: boolean;
+  onToggleFollowLeader: (follow: boolean) => void;
+  onNavigateQueue?: (nextIndex: number) => void;
   onBack: () => void;
   onEdit?: (song: Song) => void;
 }
 
-export function SongDetail({ song, initialKey, onBack, onEdit }: SongDetailProps) {
-  const { currentUser, updateSongKey, deleteSong } = useApp();
+export function SongDetail({
+  song,
+  initialKey,
+  queue,
+  initialStageMode = false,
+  followingLeader,
+  onToggleFollowLeader,
+  onNavigateQueue,
+  onBack,
+  onEdit,
+}: SongDetailProps) {
+  const {
+    currentUser,
+    songs,
+    updateSongKey,
+    deleteSong,
+    liveSession,
+    broadcastLiveStage,
+    stopLiveStage,
+    showToast,
+  } = useApp();
   const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'superadmin';
 
   const [semitones, setSemitones] = useState<number>(() =>
     initialKey ? getSemitoneDiff(song.originalKey, initialKey) : 0
   );
-  const [fontSize, setFontSize] = useState<number>(15);
+  const [capo, setCapo] = useState<number>(0);
+  const [fontSize, setFontSize] = useState<number>(initialStageMode ? 18 : 15);
   const [autoScroll, setAutoScroll] = useState(false);
-  const [showAnalysis, setShowAnalysis] = useState(true);
+  const [showAnalysis, setShowAnalysis] = useState(!initialStageMode);
+  const [stageMode, setStageMode] = useState(initialStageMode);
 
-  const currentKey = useMemo(
+  // Sync semitones whenever song or initialKey changes (e.g. from setlist nav or leader sync)
+  useEffect(() => {
+    setSemitones(initialKey ? getSemitoneDiff(song.originalKey, initialKey) : 0);
+  }, [song.id, song.originalKey, initialKey]);
+
+  const isLeaderBroadcasting = Boolean(
+    liveSession?.active && liveSession.leaderUid === currentUser?.uid
+  );
+
+  // Concert key (what the band plays) vs Capo chord shape (for guitarists locally)
+  const concertKey = useMemo(
     () => transposeKey(song.originalKey, semitones),
     [song.originalKey, semitones]
   );
 
+  const displayedSemitones = semitones - capo;
+  const displayedKey = useMemo(
+    () => transposeKey(song.originalKey, displayedSemitones),
+    [song.originalKey, displayedSemitones]
+  );
+
   const parsedLines = useMemo(
-    () => parseAndTransposeLyrics(song.lyricsChords, semitones, currentKey),
-    [song.lyricsChords, semitones, currentKey]
+    () => parseAndTransposeLyrics(song.lyricsChords, displayedSemitones, displayedKey),
+    [song.lyricsChords, displayedSemitones, displayedKey]
   );
 
   const analysis = useMemo(() => analyzeSong(song.lyricsChords), [song.lyricsChords]);
+
+  // Whenever the leader is actively broadcasting and changes song or key, push update to Firestore!
+  useEffect(() => {
+    if (!isLeaderBroadcasting) return;
+    void broadcastLiveStage({
+      songId: song.id,
+      songKey: concertKey,
+      songIndex: queue?.index ?? 0,
+      serviceId: queue?.serviceId,
+    });
+  }, [isLeaderBroadcasting, song.id, concertKey, queue?.index, queue?.serviceId]);
 
   useEffect(() => {
     if (!autoScroll) return;
@@ -59,8 +123,24 @@ export function SongDetail({ song, initialKey, onBack, onEdit }: SongDetailProps
     return () => window.clearInterval(id);
   }, [autoScroll]);
 
+  const handleToggleBroadcast = async () => {
+    if (isLeaderBroadcasting) {
+      await stopLiveStage();
+    } else {
+      await broadcastLiveStage({
+        songId: song.id,
+        songKey: concertKey,
+        songIndex: queue?.index ?? 0,
+        serviceId: queue?.serviceId,
+      });
+      setStageMode(true);
+      setShowAnalysis(false);
+      showToast('Modo Escenario EN VIVO activado · Los dispositivos sincronizados te seguirán');
+    }
+  };
+
   const handleSaveKey = async () => {
-    await updateSongKey(song.id, currentKey);
+    await updateSongKey(song.id, concertKey);
     setSemitones(0);
   };
 
@@ -70,31 +150,86 @@ export function SongDetail({ song, initialKey, onBack, onEdit }: SongDetailProps
     onBack();
   };
 
-  return (
+  const songMap = useMemo(() => new Map(songs.map((s) => [s.id, s])), [songs]);
+  const hasPrev = Boolean(queue && queue.index > 0);
+  const hasNext = Boolean(queue && queue.index < queue.items.length - 1);
+  const prevSongTitle = hasPrev && queue ? songMap.get(queue.items[queue.index - 1].songId)?.title : '';
+  const nextSongTitle = hasNext && queue ? songMap.get(queue.items[queue.index + 1].songId)?.title : '';
+
+  const content = (
     <div className="stack">
       <div className="row-between no-print">
-        <button type="button" className="btn btn-sm" onClick={onBack}>
-          <ArrowLeft size={16} /> Volver
-        </button>
         <div className="row-wrap">
-          {song.youtubeUrl && (
-            <a href={song.youtubeUrl} target="_blank" rel="noreferrer" className="btn btn-sm btn-soft">
-              <ExternalLink size={15} /> Escuchar en YouTube
-            </a>
-          )}
           <button
             type="button"
             className="btn btn-sm"
-            onClick={() => setShowAnalysis((v) => !v)}
+            onClick={() => {
+              if (stageMode) setStageMode(false);
+              else onBack();
+            }}
           >
-            <Sparkles size={15} /> {showAnalysis ? 'Ocultar análisis' : 'Analizar canción'}
+            <ArrowLeft size={16} /> {stageMode ? 'Salir de Escenario' : 'Volver'}
           </button>
-          {isAdmin && onEdit && (
+          <button
+            type="button"
+            className={`btn btn-sm ${stageMode ? 'btn-primary' : 'btn-soft'}`}
+            onClick={() => {
+              const next = !stageMode;
+              setStageMode(next);
+              if (next) {
+                setShowAnalysis(false);
+                setFontSize((f) => Math.max(f, 18));
+              }
+            }}
+          >
+            {stageMode ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+            {stageMode ? 'Vista normal' : 'Modo Escenario'}
+          </button>
+        </div>
+
+        <div className="row-wrap">
+          {isAdmin && (
+            <button
+              type="button"
+              className={`btn btn-sm ${isLeaderBroadcasting ? 'btn-danger' : 'btn-ok'}`}
+              onClick={handleToggleBroadcast}
+            >
+              <Radio size={15} />
+              {isLeaderBroadcasting ? 'Detener EN VIVO' : 'Dirigir EN VIVO'}
+            </button>
+          )}
+
+          {liveSession?.active && liveSession.leaderUid !== currentUser?.uid && (
+            <button
+              type="button"
+              className={`btn btn-sm ${followingLeader ? 'btn-ok' : 'btn-soft'}`}
+              onClick={() => onToggleFollowLeader(!followingLeader)}
+            >
+              <Radio size={15} />
+              {followingLeader ? `Siguiendo a ${liveSession.leaderName}` : 'Seguir al líder'}
+            </button>
+          )}
+
+          {!stageMode && song.youtubeUrl && (
+            <a href={song.youtubeUrl} target="_blank" rel="noreferrer" className="btn btn-sm btn-soft">
+              <ExternalLink size={15} /> YouTube
+            </a>
+          )}
+          {!stageMode && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => setShowAnalysis((v) => !v)}
+            >
+              <Sparkles size={15} /> {showAnalysis ? 'Ocultar análisis' : 'Analizar'}
+            </button>
+          )}
+          {!stageMode && isAdmin && onEdit && (
             <button type="button" className="btn btn-sm" onClick={() => onEdit(song)}>
               <Edit3 size={15} /> Editar
             </button>
           )}
-          {isAdmin && (
+          {!stageMode && isAdmin && (
             <button type="button" className="btn btn-sm btn-danger" onClick={handleDelete}>
               <Trash2 size={15} />
             </button>
@@ -102,23 +237,46 @@ export function SongDetail({ song, initialKey, onBack, onEdit }: SongDetailProps
         </div>
       </div>
 
+      {/* Live status pill when broadcasting or following */}
+      {(isLeaderBroadcasting || (followingLeader && liveSession?.active)) && (
+        <div className="live-banner no-print" style={{ marginBottom: 0 }}>
+          <div className="row-wrap">
+            <span className="live-dot" />
+            <strong>
+              {isLeaderBroadcasting
+                ? 'ESTÁS DIRIGIENDO EN VIVO — Al cambiar de canción o tono, todos los dispositivos conectados se sincronizan automáticamente.'
+                : `SINCRONIZADO EN VIVO con ${liveSession?.leaderName} · Tono de banda: ${concertKey}`}
+            </strong>
+          </div>
+        </div>
+      )}
+
       <div className="card stack">
         <div>
-          <h2>{song.title}</h2>
+          <div className="row-between">
+            <h2>{song.title}</h2>
+            {queue && (
+              <span className="pill pill-accent">
+                Canción {queue.index + 1} de {queue.items.length}
+              </span>
+            )}
+          </div>
           <p className="muted" style={{ margin: '6px 0 0' }}>
             {song.artist} · {song.tempo === 'rapida' ? 'Rápida' : 'Lenta'}
             {song.bpm ? ` · ${song.bpm} BPM` : ''} · Tono original: <strong>{song.originalKey}</strong>
           </p>
-          <p className="muted" style={{ margin: '2px 0 0', fontSize: '0.84rem' }}>
-            Última vez: {song.lastPlayedAt || 'Nunca'} · Tocada {song.timesPlayed} vez/veces
-          </p>
+          {!stageMode && (
+            <p className="muted" style={{ margin: '2px 0 0', fontSize: '0.84rem' }}>
+              Última vez: {song.lastPlayedAt || 'Nunca'} · Tocada {song.timesPlayed} vez/veces
+            </p>
+          )}
         </div>
 
-        {/* Live Transposer Toolbar (CifraClub style) */}
+        {/* Live Transposer & Capo Toolbar */}
         <div className="chord-toolbar no-print">
           <div className="row-wrap">
             <span className="pill pill-accent" style={{ fontSize: '0.95rem', padding: '6px 12px' }}>
-              Tono: {currentKey}
+              Tono: {concertKey}
             </span>
             <button
               type="button"
@@ -149,23 +307,36 @@ export function SongDetail({ song, initialKey, onBack, onEdit }: SongDetailProps
                 <Save size={14} /> Guardar tono
               </button>
             )}
-            <span className="muted" style={{ fontSize: '0.84rem' }}>
-              {semitones > 0 ? `+${semitones}` : semitones} semitonos
-            </span>
+            <label className="row-wrap" style={{ gap: 5, fontSize: '0.84rem' }}>
+              <span className="muted">Capo:</span>
+              <select
+                aria-label="Seleccionar capo local para guitarra"
+                value={capo}
+                onChange={(e) => setCapo(Number(e.target.value))}
+                style={{ width: 'auto', minHeight: 36, padding: '2px 8px' }}
+              >
+                <option value={0}>Sin capo</option>
+                {[1, 2, 3, 4, 5, 6, 7].map((c) => (
+                  <option key={c} value={c}>
+                    Traste {c} ({transposeKey(concertKey, -c)})
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
 
           <div className="row-wrap">
             <button
               type="button"
               className="btn btn-sm"
-              onClick={() => setFontSize((f) => Math.max(10, f - 2))}
+              onClick={() => setFontSize((f) => Math.max(11, f - 2))}
             >
               A−
             </button>
             <button
               type="button"
               className="btn btn-sm"
-              onClick={() => setFontSize((f) => Math.min(26, f + 2))}
+              onClick={() => setFontSize((f) => Math.min(28, f + 2))}
             >
               A+
             </button>
@@ -175,7 +346,7 @@ export function SongDetail({ song, initialKey, onBack, onEdit }: SongDetailProps
               onClick={() => setAutoScroll((v) => !v)}
             >
               {autoScroll ? <Pause size={14} /> : <Play size={14} />}
-              {autoScroll ? 'Pausar scroll' : 'Auto-scroll'}
+              {autoScroll ? 'Pausar' : 'Auto-scroll'}
             </button>
           </div>
         </div>
@@ -200,7 +371,7 @@ export function SongDetail({ song, initialKey, onBack, onEdit }: SongDetailProps
                 <span className="pill">Estructura: {analysis.sections.join(' → ')}</span>
               )}
             </div>
-            {analysis.chords.length > 0 ? (
+            {analysis.chords.length > 0 && (
               <div className="row-wrap" style={{ gap: 6 }}>
                 <span className="muted" style={{ fontSize: '0.82rem' }}>Acordes:</span>
                 {analysis.chords.map((c) => (
@@ -209,10 +380,6 @@ export function SongDetail({ song, initialKey, onBack, onEdit }: SongDetailProps
                   </span>
                 ))}
               </div>
-            ) : (
-              <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>
-                No se detectaron acordes todavía. Agrega líneas de acordes sobre la letra (ej. G Em7 C D) o formato ChordPro ([G]Letra).
-              </p>
             )}
           </div>
         )}
@@ -243,6 +410,45 @@ export function SongDetail({ song, initialKey, onBack, onEdit }: SongDetailProps
           </div>
         )}
       </div>
+
+      {/* Bottom Sticky Setlist Navigation Bar */}
+      {queue && onNavigateQueue && (
+        <div className="stage-nav-bar no-print">
+          <div className="stage-nav-inner">
+            <button
+              type="button"
+              className="btn"
+              disabled={!hasPrev}
+              onClick={() => onNavigateQueue(queue.index - 1)}
+            >
+              <ChevronLeft size={18} />
+              <span>{prevSongTitle ? `Anterior: ${prevSongTitle}` : 'Anterior'}</span>
+            </button>
+            <span className="pill pill-accent">
+              {queue.index + 1} / {queue.items.length}
+            </span>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={!hasNext}
+              onClick={() => onNavigateQueue(queue.index + 1)}
+            >
+              <span>{nextSongTitle ? `Siguiente: ${nextSongTitle}` : 'Fin del setlist'}</span>
+              <ChevronRight size={18} />
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
+
+  if (stageMode) {
+    return (
+      <div className="stage-mode">
+        <div className="stage-mode-inner">{content}</div>
+      </div>
+    );
+  }
+
+  return content;
 }
