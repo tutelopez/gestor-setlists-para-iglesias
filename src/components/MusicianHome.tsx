@@ -1,5 +1,22 @@
 import React, { useState } from 'react';
-import { Bell, Calendar, ChevronDown, ChevronUp, Clock, Copy, ExternalLink, Lightbulb, Maximize2, MessageCircle, Music, Printer, Sparkles } from 'lucide-react';
+import {
+  BookOpen,
+  Calendar,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
+  Copy,
+  Edit3,
+  ExternalLink,
+  Lightbulb,
+  MessageCircle,
+  Music,
+  Printer,
+  Sparkles,
+  Users,
+  X,
+} from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { daysUntilDate, formatSpanishDate } from '../lib/dates';
 import { getSemitoneDiff, parseAndTransposeLyrics } from '../lib/chords';
@@ -9,14 +26,43 @@ import type { StageQueueContext } from './SongDetail';
 import { ChordSheet } from './ChordSheet';
 
 interface MusicianHomeProps {
-  onOpenSong: (song: Song, overrideKey?: string, queue?: StageQueueContext | null, stageMode?: boolean) => void;
+  onOpenSong: (
+    song: Song,
+    overrideKey?: string,
+    queue?: StageQueueContext | null,
+    stageMode?: boolean
+  ) => void;
   onGoProposals: () => void;
   onGoSchedule: () => void;
+  onGoMore: () => void;
 }
 
-export function MusicianHome({ onOpenSong, onGoProposals, onGoSchedule }: MusicianHomeProps) {
-  const { activeGroup, activeGroupId, nextSundayISO, services, songs, proposals, churchSettings, toggleCrewConfirmation, showToast } = useApp();
-  const [showAllChords, setShowAllChords] = useState(false);
+export function MusicianHome({
+  onOpenSong,
+  onGoProposals,
+  onGoSchedule,
+  onGoMore,
+}: MusicianHomeProps) {
+  const {
+    currentUser,
+    users,
+    activeGroup,
+    activeGroupId,
+    nextSundayISO,
+    services,
+    songs,
+    proposals,
+    churchSettings,
+    toggleCrewConfirmation,
+    seedInitialChurchData,
+    showToast,
+  } = useApp();
+
+  const [showPrintChords, setShowPrintChords] = useState(false);
+  const [showAllCrew, setShowAllCrew] = useState(false);
+  const [seeding, setSeeding] = useState(false);
+
+  const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'superadmin';
 
   const todayISO = new Date().toISOString().slice(0, 10);
   const upcomingGroupServices = services
@@ -29,283 +75,434 @@ export function MusicianHome({ onOpenSong, onGoProposals, onGoSchedule }: Musici
 
   const displayDate = nextService?.date || nextSundayISO;
   const daysLeft = daysUntilDate(displayDate);
-  const upcomingEvents = upcomingGroupServices.filter((s) => s.type === 'event' && s.id !== nextService?.id);
-  const pendingProposals = proposals.filter(
-    (p) => p.groupId === activeGroupId && p.status === 'pending'
+  const upcomingEvents = upcomingGroupServices.filter(
+    (s) => s.type === 'event' && s.id !== nextService?.id
   );
+
+  const pendingProposalsCount = proposals.filter(
+    (p) => p.groupId === activeGroupId && p.status === 'pending'
+  ).length;
+  const pendingUsersCount = isAdmin ? users.filter((u) => u.status === 'pending').length : 0;
 
   const songMap = new Map(songs.map((s) => [s.id, s]));
 
+  // Detect personal role assignment for the logged-in musician or leader
+  const assignedRoles = CREW_ROLES.filter((r) => {
+    const person = nextService?.crew?.[r];
+    return Boolean(person && person !== '—' && person.trim().length > 0);
+  });
+
+  const myAssignedRole = assignedRoles.find((r) => {
+    const person = (nextService?.crew?.[r] || '').toLowerCase();
+    const myName = (currentUser?.displayName || '').toLowerCase().split(' ')[0];
+    return (
+      (myName && person.includes(myName)) ||
+      (currentUser?.instrument && currentUser.instrument.toLowerCase() === r.toLowerCase())
+    );
+  });
+
+  const confirmedCount = assignedRoles.filter(
+    (r) => nextService?.crewConfirmations?.[r] === 'confirmed'
+  ).length;
+  const declinedCount = assignedRoles.filter(
+    (r) => nextService?.crewConfirmations?.[r] === 'declined'
+  ).length;
+
   return (
     <div className="stack">
-      <section className="card-hero stack">
-        <div className="row-between">
-          <div>
-            <div className="row-wrap" style={{ marginBottom: 8 }}>
-              <span className="pill pill-accent">
-                {nextService?.type === 'event' ? <Sparkles size={14} /> : <Calendar size={14} />}
-                {nextService?.type === 'event' ? 'Próximo Evento Especial' : 'Próximo Servicio'} ·{' '}
-                {daysLeft === 0 ? '¡Hoy!' : daysLeft === 1 ? 'Mañana' : `En ${daysLeft} días`}
-              </span>
-              <span className="pill">
-                <Clock size={14} /> {nextService?.time || '10:00'} hs
-              </span>
-              {nextService?.autoNotifyEnabled !== false && (
-                <span className="pill pill-ok">
-                  <Bell size={13} /> Aviso auto 1h antes
-                </span>
-              )}
-            </div>
-            <h2 style={{ border: 'none', padding: 0, fontSize: '1.6rem', textTransform: 'capitalize' }}>
-              {formatSpanishDate(displayDate)}
-            </h2>
-            <p className="muted" style={{ margin: '4px 0 0' }}>
-              {activeGroup?.name || 'Alabanza Domingos'} · {nextService?.title || 'Culto Dominical · Iglesia Puerta del Cielo'}
-            </p>
-          </div>
-
-          <div className="row-wrap no-print">
-            {nextService && nextService.items.length > 0 && (
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => {
-                  const first = nextService.items[0];
-                  const firstSong = songMap.get(first.songId);
-                  if (!firstSong) return;
-                  onOpenSong(
-                    firstSong,
-                    first.key,
-                    { serviceId: nextService.id, items: nextService.items, index: 0 },
-                    true
-                  );
-                }}
-              >
-                <Maximize2 size={16} /> Modo Escenario
-              </button>
-            )}
-            <button type="button" className="btn btn-soft" onClick={onGoProposals}>
-              <Lightbulb size={16} /> Proponer canción
-              {pendingProposals.length > 0 && <span className="pill pill-accent">{pendingProposals.length}</span>}
-            </button>
-            {nextService && (
-              <>
-                <button
-                  type="button"
-                  className="btn btn-ok"
-                  onClick={() => {
-                    const msg = buildWhatsAppSetlistMessage(nextService, songs, activeGroup?.name);
-                    openWhatsAppWithMessage(msg);
-                  }}
-                >
-                  <MessageCircle size={16} /> Enviar a WhatsApp
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  title="Copiar mensaje formateado para WhatsApp"
-                  onClick={async () => {
-                    const msg = buildWhatsAppSetlistMessage(nextService, songs, activeGroup?.name);
-                    const ok = await copyTextToClipboard(msg);
-                    showToast(ok ? 'Mensaje copiado listo para pegar en WhatsApp' : 'No se pudo copiar', ok ? 'ok' : 'err');
-                  }}
-                >
-                  <Copy size={15} /> Copiar
-                </button>
-              </>
-            )}
-            <button type="button" className="btn btn-primary" onClick={() => window.print()}>
-              <Printer size={16} /> PDF
-            </button>
-          </div>
+      {/* Print-only Cover */}
+      <div className="print-only" style={{ textAlign: 'center', marginBottom: 12 }}>
+        <strong style={{ fontSize: '1.25rem' }}>{churchSettings.churchName}</strong>
+        <div className="muted">
+          {activeGroup?.name || 'Alabanza'} · {formatSpanishDate(displayDate)} ·{' '}
+          {nextService?.time || '10:00'} hs
         </div>
+      </div>
 
+      {/* Empty Database Quick Seed Banner for Leader */}
+      {isAdmin && songs.length === 0 && (
+        <div className="surface-panel stack-sm">
+          <div style={{ fontWeight: 700 }}>Comienza en un toque</div>
+          <p className="muted" style={{ margin: 0, fontSize: '0.88rem' }}>
+            Tu base de datos está vacía. Carga un repertorio inicial con canciones rápidas y lentas + el próximo domingo de ejemplo.
+          </p>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={seeding}
+            onClick={async () => {
+              setSeeding(true);
+              try {
+                await seedInitialChurchData();
+              } finally {
+                setSeeding(false);
+              }
+            }}
+          >
+            <Sparkles size={16} /> {seeding ? 'Cargando...' : 'Cargar repertorio inicial'}
+          </button>
+        </div>
+      )}
+
+      {/* Heading (No Eyebrow Kicker per Impeccable) */}
+      <div className="stack-sm" style={{ gap: 4 }}>
+        <div className="row-between" style={{ alignItems: 'baseline' }}>
+          <h1 style={{ textTransform: 'capitalize' }}>{formatSpanishDate(displayDate)}</h1>
+          <span style={{ fontWeight: 700, fontSize: '0.86rem', color: 'var(--accent)' }}>
+            {nextService?.time || '10:00'} hs ·{' '}
+            {daysLeft === 0 ? 'Hoy' : daysLeft === 1 ? 'Mañana' : `En ${daysLeft} días`}
+          </span>
+        </div>
+        <p className="muted" style={{ margin: 0, fontSize: '0.88rem' }}>
+          {nextService?.title || `Culto Dominical · ${churchSettings.churchName}`}
+          {nextService?.autoNotifyEnabled !== false ? ' · Push 1h antes activo' : ''}
+        </p>
         {nextService?.notes && (
-          <div className="card" style={{ background: 'var(--surface)', padding: '12px 14px' }}>
-            <strong>Nota del líder:</strong> <span className="muted">{nextService.notes}</span>
-          </div>
+          <p style={{ margin: '4px 0 0', fontSize: '0.86rem', color: 'var(--text)' }}>
+            {nextService.notes}
+          </p>
         )}
+      </div>
 
-        {/* Print-only clean cover header */}
-        <div className="print-only" style={{ textAlign: 'center', marginBottom: 12 }}>
-          <strong style={{ fontSize: '1.2rem' }}>{churchSettings.churchName}</strong>
-          <div className="muted">{activeGroup?.name || 'Alabanza Domingos'}</div>
-        </div>
-
-        {/* Servidores del domingo con confirmación interactiva */}
-        <div className="crew-box">
-          <div className="row-between" style={{ marginBottom: 8 }}>
-            <h4 style={{ margin: 0 }}>Servidores · Próximo Domingo</h4>
-            <span className="muted no-print" style={{ fontSize: '0.78rem' }}>
-              Toca tu rol para confirmar asistencia (✓ / ✕)
-            </span>
-          </div>
-          <div className="crew-chips">
-            {CREW_ROLES.map((role) => {
-              const person = nextService?.crew?.[role] || '—';
-              const status = nextService?.crewConfirmations?.[role] || 'pending';
-              const isAssigned = person !== '—' && person.trim().length > 0;
-              const nextStatus =
-                status === 'pending' ? 'confirmed' : status === 'confirmed' ? 'declined' : 'pending';
-              return isAssigned && nextService ? (
-                <button
-                  key={role}
-                  type="button"
-                  className={`crew-chip-btn ${status}`}
-                  title="Clic para cambiar estado: Confirmado / No puedo / Pendiente"
-                  onClick={() => toggleCrewConfirmation(nextService.id, role, nextStatus)}
-                >
-                  <span>
-                    {role}: <strong>{person}</strong>
-                  </span>
-                  <span>{status === 'confirmed' ? '✓' : status === 'declined' ? '✕' : '•'}</span>
-                </button>
-              ) : (
-                <span key={role} className="crew-chip">
-                  {role}: <strong>{person}</strong>
-                </span>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Setlist del próximo domingo */}
-        <div className="stack" style={{ gap: 10 }}>
-          <div className="row-between">
-            <h3>Canciones para este domingo ({nextService?.items.length || 0})</h3>
-            {nextService && nextService.items.length > 0 && (
-              <button
-                type="button"
-                className="btn btn-sm no-print"
-                onClick={() => setShowAllChords((v) => !v)}
-              >
-                {showAllChords ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-                {showAllChords ? 'Ocultar letras y acordes' : 'Ver todas las letras y acordes'}
-              </button>
-            )}
-          </div>
-
-          {!nextService || nextService.items.length === 0 ? (
-            <div className="card" style={{ textAlign: 'center', padding: 28 }}>
-              <Music size={32} color="var(--muted)" style={{ marginBottom: 8 }} />
-              <p style={{ margin: '0 0 10px' }}>
-                Aún no se cargaron canciones para este domingo.
-              </p>
-              <button type="button" className="btn btn-primary" onClick={onGoProposals}>
-                <Lightbulb size={16} /> Proponer una canción al líder
-              </button>
+      {/* Leader Quick Operational Strip (only for Admin / Superadmin) */}
+      {isAdmin && (
+        <div className="list-group no-print">
+          <button type="button" className="list-row" onClick={onGoSchedule}>
+            <div className="list-row-main">
+              <div className="list-row-title">Planificar setlist y servidores</div>
+              <div className="list-row-sub">
+                {confirmedCount} confirmados
+                {declinedCount > 0 ? ` · ${declinedCount} no pueden` : ''} ·{' '}
+                {nextService?.items.length || 0} canciones
+              </div>
             </div>
-          ) : (
-            <div className="stack" style={{ gap: 8 }}>
-              {nextService.items.map((item, idx) => {
-                const song = songMap.get(item.songId);
-                if (!song) return null;
-                return (
-                  <div
-                    key={`${item.songId}-${idx}`}
-                    className="song-row"
-                    onClick={() =>
-                      onOpenSong(song, item.key, {
-                        serviceId: nextService.id,
-                        items: nextService.items,
-                        index: idx,
-                      })
-                    }
-                  >
-                    <div className="song-row-main">
-                      <div className="song-row-title">
-                        {idx + 1}. {song.title}
-                      </div>
-                      <div className="song-row-meta">
-                        {song.artist}
-                        {item.notes ? ` · ${item.notes}` : ''}
-                      </div>
-                    </div>
-                    <div className="song-row-right">
-                      <span className="pill pill-accent">Tono {item.key}</span>
-                      <span className="pill">{song.tempo === 'rapida' ? 'Rápida' : 'Lenta'}</span>
-                      {song.youtubeUrl && (
-                        <a
-                          href={song.youtubeUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="btn btn-sm no-print"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <ExternalLink size={14} /> Escuchar
-                        </a>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
+            <div className="list-row-end">
+              <Edit3 size={16} color="var(--accent)" />
+              <ChevronRight size={16} className="muted" />
             </div>
+          </button>
+
+          {(pendingUsersCount > 0 || pendingProposalsCount > 0) && (
+            <button
+              type="button"
+              className="list-row"
+              onClick={pendingUsersCount > 0 ? onGoMore : onGoProposals}
+            >
+              <div className="list-row-main">
+                <div className="list-row-title">Pendientes del líder</div>
+                <div className="list-row-sub">
+                  {pendingUsersCount > 0 ? `${pendingUsersCount} solicitud(es) de acceso` : ''}
+                  {pendingUsersCount > 0 && pendingProposalsCount > 0 ? ' · ' : ''}
+                  {pendingProposalsCount > 0 ? `${pendingProposalsCount} propuesta(s) del equipo` : ''}
+                </div>
+              </div>
+              <ChevronRight size={16} className="muted" />
+            </button>
           )}
         </div>
+      )}
 
-        {/* Inline chords when toggled */}
-        {showAllChords && nextService && nextService.items.length > 0 && (
-          <div className="stack" style={{ marginTop: 10 }}>
+      {/* Single Primary Thumb Action: Abrir Atril */}
+      {nextService && nextService.items.length > 0 ? (
+        <button
+          type="button"
+          className="btn btn-primary btn-block no-print"
+          style={{ minHeight: 52, fontSize: '0.96rem' }}
+          onClick={() => {
+            const first = nextService.items[0];
+            const firstSong = songMap.get(first.songId);
+            if (!firstSong) return;
+            onOpenSong(
+              firstSong,
+              first.key,
+              { serviceId: nextService.id, items: nextService.items, index: 0 },
+              true
+            );
+          }}
+        >
+          <BookOpen size={18} strokeWidth={2} />
+          {isAdmin
+            ? `Abrir Atril / Dirigir (${nextService.items.length})`
+            : `Abrir Atril en Escenario (${nextService.items.length})`}
+        </button>
+      ) : (
+        <div className="surface-panel stack-sm" style={{ textAlign: 'center', padding: 24 }}>
+          <Music size={26} className="muted" style={{ marginInline: 'auto' }} />
+          <p className="muted" style={{ margin: 0, fontSize: '0.9rem' }}>
+            Aún no hay canciones asignadas para este servicio.
+          </p>
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ alignSelf: 'center' }}
+            onClick={isAdmin ? onGoSchedule : onGoProposals}
+          >
+            {isAdmin ? 'Armar setlist en Agenda' : 'Proponer canción al líder'}
+          </button>
+        </div>
+      )}
+
+      {/* Signature Move: Setlist Program Spine */}
+      {nextService && nextService.items.length > 0 && (
+        <section className="surface-panel" style={{ padding: '8px 14px' }}>
+          <div className="setlist-spine">
             {nextService.items.map((item, idx) => {
               const song = songMap.get(item.songId);
               if (!song) return null;
-              const diff = getSemitoneDiff(song.originalKey, item.key);
-              const parsed = parseAndTransposeLyrics(song.lyricsChords, diff, item.key);
               return (
-                <div key={`chart-${item.songId}-${idx}`} className="print-song-page">
-                  {idx > 0 && <hr className="song-divider no-print" />}
-                  <div className="row-between" style={{ marginBottom: 8 }}>
-                    <h4>
-                      {idx + 1}. {song.title} — <span className="muted">{song.artist}</span>
-                    </h4>
-                    <span className="pill pill-accent">Tono: {item.key}</span>
-                  </div>
-                  {song.rehearsalNotes?.trim() && (
-                    <div className="rehearsal-box" style={{ marginBottom: 8 }}>
-                      <strong>Notas:</strong> {song.rehearsalNotes}
+                <div
+                  key={`${item.songId}-${idx}`}
+                  className="spine-row"
+                  role="button"
+                  tabIndex={0}
+                  onClick={() =>
+                    onOpenSong(
+                      song,
+                      item.key,
+                      {
+                        serviceId: nextService.id,
+                        items: nextService.items,
+                        index: idx,
+                      },
+                      true
+                    )
+                  }
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onOpenSong(
+                        song,
+                        item.key,
+                        { serviceId: nextService.id, items: nextService.items, index: idx },
+                        true
+                      );
+                    }
+                  }}
+                >
+                  <span className="spine-num">{idx + 1}</span>
+                  <div className="list-row-main">
+                    <div className="list-row-title">{song.title}</div>
+                    <div className="list-row-sub">
+                      {song.artist} · {song.tempo === 'rapida' ? 'Rápida' : 'Lenta'}
+                      {item.notes ? ` · ${item.notes}` : ''}
                     </div>
-                  )}
-                  <ChordSheet lines={parsed} fontSize={14} />
+                  </div>
+                  <div className="list-row-end">
+                    {song.youtubeUrl && (
+                      <a
+                        href={song.youtubeUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="icon-circle-btn no-print"
+                        style={{ width: 34, height: 34 }}
+                        aria-label={`Escuchar ${song.title}`}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <ExternalLink size={14} />
+                      </a>
+                    )}
+                    <span className="key-badge">{item.key}</span>
+                  </div>
                 </div>
               );
             })}
           </div>
-        )}
-      </section>
-
-      {upcomingEvents.length > 0 && (
-        <section className="card stack" style={{ gap: 8 }}>
-          <div className="row-between">
-            <h3>
-              <Sparkles size={17} style={{ verticalAlign: 'middle', marginRight: 6 }} />
-              Próximos Eventos Especiales ({upcomingEvents.length})
-            </h3>
-            <button type="button" className="btn btn-sm" onClick={onGoSchedule}>
-              Ver todos →
-            </button>
-          </div>
-          {upcomingEvents.slice(0, 3).map((ev) => (
-            <div key={ev.id} className="song-row" onClick={onGoSchedule}>
-              <div className="song-row-main">
-                <div className="song-row-title">{ev.title}</div>
-                <div className="song-row-meta" style={{ textTransform: 'capitalize' }}>
-                  {formatSpanishDate(ev.date)} · {ev.time || '19:30'} hs · {ev.items.length} canción(es)
-                </div>
-              </div>
-              <span className="pill pill-accent">Evento</span>
-            </div>
-          ))}
         </section>
       )}
 
-      <div className="row-between no-print">
-        <span className="muted" style={{ fontSize: '0.9rem' }}>
-          ¿Quieres ver los domingos siguientes del mes?
-        </span>
-        <button type="button" className="btn btn-sm" onClick={onGoSchedule}>
-          Ver cronograma completo →
+      {/* Personal Role Confirmation + Expandable Full Crew List */}
+      {nextService && assignedRoles.length > 0 && (
+        <section className="list-group">
+          {myAssignedRole && (
+            <div className="list-row">
+              <div className="list-row-main">
+                <div className="list-row-sub">Tu servicio asignado</div>
+                <div className="list-row-title">
+                  {myAssignedRole} · {nextService.crew[myAssignedRole]}
+                </div>
+              </div>
+              <div className="list-row-end no-print">
+                <button
+                  type="button"
+                  className={`btn btn-sm ${
+                    nextService.crewConfirmations?.[myAssignedRole] === 'confirmed'
+                      ? 'btn-ok'
+                      : 'btn-tinted'
+                  }`}
+                  onClick={() => toggleCrewConfirmation(nextService.id, myAssignedRole, 'confirmed')}
+                >
+                  <Check size={14} /> Confirmo
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${
+                    nextService.crewConfirmations?.[myAssignedRole] === 'declined'
+                      ? 'btn-danger'
+                      : 'btn-tinted'
+                  }`}
+                  onClick={() => toggleCrewConfirmation(nextService.id, myAssignedRole, 'declined')}
+                >
+                  <X size={14} /> No puedo
+                </button>
+              </div>
+            </div>
+          )}
+
+          <button
+            type="button"
+            className="list-row no-print"
+            onClick={() => setShowAllCrew((v) => !v)}
+          >
+            <div className="row-wrap">
+              <Users size={16} className="muted" />
+              <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>
+                Equipo del domingo ({confirmedCount}/{assignedRoles.length} confirmados)
+              </span>
+            </div>
+            {showAllCrew ? <ChevronUp size={16} className="muted" /> : <ChevronDown size={16} className="muted" />}
+          </button>
+
+          {showAllCrew &&
+            assignedRoles.map((role) => {
+              const person = nextService.crew[role];
+              const status = nextService.crewConfirmations?.[role] || 'pending';
+              const nextStatus =
+                status === 'pending' ? 'confirmed' : status === 'confirmed' ? 'declined' : 'pending';
+              return (
+                <button
+                  key={role}
+                  type="button"
+                  className="list-row"
+                  onClick={() => toggleCrewConfirmation(nextService.id, role, nextStatus)}
+                >
+                  <div className="list-row-main">
+                    <div className="list-row-title">{person}</div>
+                    <div className="list-row-sub">{role}</div>
+                  </div>
+                  <span
+                    className={`pill ${
+                      status === 'confirmed'
+                        ? 'pill-ok'
+                        : status === 'declined'
+                          ? 'pill-danger'
+                          : ''
+                    }`}
+                  >
+                    {status === 'confirmed'
+                      ? 'Confirmado'
+                      : status === 'declined'
+                        ? 'No puede'
+                        : 'Tocar para confirmar'}
+                  </span>
+                </button>
+              );
+            })}
+        </section>
+      )}
+
+      {/* Compact Secondary Actions Row */}
+      <div className="row-wrap no-print">
+        {nextService && (
+          <>
+            <button
+              type="button"
+              className="btn btn-sm btn-ok"
+              style={{ flex: 1 }}
+              onClick={() => {
+                const msg = buildWhatsAppSetlistMessage(nextService, songs, activeGroup?.name);
+                openWhatsAppWithMessage(msg);
+              }}
+            >
+              <MessageCircle size={15} /> WhatsApp
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-tinted"
+              onClick={async () => {
+                const msg = buildWhatsAppSetlistMessage(nextService, songs, activeGroup?.name);
+                const ok = await copyTextToClipboard(msg);
+                showToast(ok ? 'Mensaje copiado' : 'No se pudo copiar', ok ? 'ok' : 'err');
+              }}
+            >
+              <Copy size={14} /> Copiar
+            </button>
+          </>
+        )}
+        <button
+          type="button"
+          className="btn btn-sm btn-tinted"
+          onClick={() => {
+            setShowPrintChords(true);
+            setTimeout(() => window.print(), 80);
+          }}
+        >
+          <Printer size={14} /> PDF
+        </button>
+        <button type="button" className="btn btn-sm btn-tinted" onClick={onGoProposals}>
+          <Lightbulb size={14} /> Proponer
         </button>
       </div>
+
+      {/* Upcoming Special Events Group */}
+      {upcomingEvents.length > 0 && (
+        <section className="stack-sm no-print">
+          <h3>Próximos eventos especiales</h3>
+          <div className="list-group">
+            {upcomingEvents.slice(0, 3).map((ev) => (
+              <button key={ev.id} type="button" className="list-row" onClick={onGoSchedule}>
+                <div className="list-row-main">
+                  <div className="list-row-title">{ev.title}</div>
+                  <div className="list-row-sub" style={{ textTransform: 'capitalize' }}>
+                    {formatSpanishDate(ev.date)} · {ev.time || '19:30'} hs · {ev.items.length} canciones
+                  </div>
+                </div>
+                <div className="list-row-end">
+                  <Calendar size={15} color="var(--accent)" />
+                  <ChevronRight size={16} className="muted" />
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Printable full chord sheets */}
+      {showPrintChords && nextService && nextService.items.length > 0 && (
+        <div className="stack">
+          <div className="row-between no-print">
+            <h3>Vista previa de acordes del servicio</h3>
+            <button
+              type="button"
+              className="btn btn-sm btn-tinted"
+              onClick={() => setShowPrintChords(false)}
+            >
+              Ocultar vista previa
+            </button>
+          </div>
+          {nextService.items.map((item, idx) => {
+            const song = songMap.get(item.songId);
+            if (!song) return null;
+            const diff = getSemitoneDiff(song.originalKey, item.key);
+            const parsed = parseAndTransposeLyrics(song.lyricsChords, diff, item.key);
+            return (
+              <div key={`chart-${item.songId}-${idx}`} className="surface-panel print-song-page stack-sm">
+                <div className="row-between">
+                  <strong>
+                    {idx + 1}. {song.title} — <span className="muted">{song.artist}</span>
+                  </strong>
+                  <span className="key-badge">Tono {item.key}</span>
+                </div>
+                {song.rehearsalNotes?.trim() && (
+                  <div className="surface-tinted" style={{ fontSize: '0.86rem' }}>
+                    <strong>Nota:</strong> {song.rehearsalNotes}
+                  </div>
+                )}
+                <ChordSheet lines={parsed} fontSize={14} />
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

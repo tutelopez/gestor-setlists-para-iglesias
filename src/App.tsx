@@ -9,11 +9,11 @@ import { SongsView } from './components/SongsView';
 import { SongDetail, type StageQueueContext } from './components/SongDetail';
 import { ScheduleView } from './components/ScheduleView';
 import { ProposalsView } from './components/ProposalsView';
-import { ToolsView } from './components/ToolsView';
 import type { Song } from './types';
 
 function MainShell() {
-  const { loading, currentUser, songs, services, liveSession, logout, toast } = useApp();
+  const { loading, currentUser, songs, services, liveSession, churchSettings, logout, toast } =
+    useApp();
   const [activeTab, setActiveTab] = useState<AppTab>('home');
   const [openSongState, setOpenSongState] = useState<{
     songId: string;
@@ -24,7 +24,7 @@ function MainShell() {
   const [editingSong, setEditingSong] = useState<Song | null>(null);
   const [followingLeader, setFollowingLeader] = useState<boolean>(false);
 
-  // Automatic real-time Follow-the-Leader sync!
+  // Automatic real-time Follow-the-Leader sync
   useEffect(() => {
     if (!followingLeader || !liveSession?.active) return;
     if (liveSession.leaderUid === currentUser?.uid) return;
@@ -47,9 +47,7 @@ function MainShell() {
   if (loading) {
     return (
       <div className="auth-page">
-        <div className="card" style={{ textAlign: 'center', padding: 32 }}>
-          <p style={{ margin: 0 }}>Cargando Iglesia Puerta del Cielo...</p>
-        </div>
+        <p className="muted">Cargando {churchSettings.churchName}...</p>
       </div>
     );
   }
@@ -58,26 +56,25 @@ function MainShell() {
     return <AuthGate />;
   }
 
-  // Pending / Rejected waiting screen
   if (currentUser.status !== 'approved') {
     return (
       <div className="auth-page">
-        <div className="auth-card stack" style={{ textAlign: 'center', alignItems: 'center' }}>
-          <img src="/ipc-logo.jpg" alt="Logo IPC" className="brand-logo" />
-          <Clock size={36} color="var(--accent)" />
+        <div className="auth-card surface-panel stack" style={{ textAlign: 'center', alignItems: 'center' }}>
+          <img
+            src={churchSettings.logoUrl || '/ipc-logo.jpg'}
+            alt={churchSettings.churchName}
+            style={{ width: 64, height: 64, borderRadius: 16, objectFit: 'cover' }}
+          />
+          <Clock size={30} color="var(--accent)" />
           <h2>
-            {currentUser.status === 'pending'
-              ? 'Solicitud pendiente de aprobación'
-              : 'Acceso no autorizado'}
+            {currentUser.status === 'pending' ? 'Solicitud enviada' : 'Acceso no autorizado'}
           </h2>
-          <p className="muted" style={{ margin: 0 }}>
+          <p className="muted" style={{ margin: 0, fontSize: '0.92rem' }}>
             {currentUser.status === 'pending'
-              ? `Hola ${currentUser.displayName}, tu solicitud como ${
-                  currentUser.role === 'admin' ? 'Administrador' : 'Integrante'
-                } fue enviada. Un líder de Iglesia Puerta del Cielo aprobará tu cuenta pronto.`
-              : 'Tu solicitud fue rechazada por el administrador. Comunícate con el líder de alabanza.'}
+              ? `Hola ${currentUser.displayName}, un líder de ${churchSettings.churchName} aprobará tu ingreso pronto.`
+              : 'Tu solicitud no fue aprobada. Comunícate con el líder de alabanza.'}
           </p>
-          <button type="button" className="btn" onClick={logout}>
+          <button type="button" className="btn btn-tinted" onClick={logout}>
             <LogOut size={16} /> Cerrar sesión
           </button>
         </div>
@@ -91,10 +88,10 @@ function MainShell() {
     song: Song,
     overrideKey?: string,
     queue?: StageQueueContext | null,
-    stageMode = false
+    stageMode = true
   ) => {
     setOpenSongState({ songId: song.id, key: overrideKey, queue: queue || null, stageMode });
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const handleNavigateQueue = (nextIndex: number) => {
@@ -107,7 +104,6 @@ function MainShell() {
       key: item.key,
       queue: { ...openSongState.queue, index: nextIndex },
     });
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleSelectTab = (tab: AppTab) => {
@@ -117,77 +113,83 @@ function MainShell() {
 
   const liveSong = liveSession?.active ? songs.find((s) => s.id === liveSession.songId) : null;
   const showLiveBanner = Boolean(
-    liveSession?.active &&
-      liveSong &&
-      liveSession.leaderUid !== currentUser.uid &&
-      !openSong
+    liveSession?.active && liveSong && liveSession.leaderUid !== currentUser.uid && !openSong
   );
+
+  if (openSong && openSongState) {
+    return (
+      <>
+        <SongDetail
+          song={openSong}
+          initialKey={openSongState.key}
+          queue={openSongState.queue}
+          initialStageMode={openSongState.stageMode}
+          followingLeader={followingLeader}
+          onToggleFollowLeader={setFollowingLeader}
+          onNavigateQueue={handleNavigateQueue}
+          onBack={() => {
+            setFollowingLeader(false);
+            setOpenSongState(null);
+          }}
+          onEdit={(s) => {
+            setOpenSongState(null);
+            setActiveTab('songs');
+            setEditingSong(s);
+          }}
+        />
+        {toast && (
+          <div role="status" aria-live="polite" className={`toast ${toast.type}`}>
+            {toast.message}
+          </div>
+        )}
+      </>
+    );
+  }
 
   return (
     <div className="app-shell">
       <Header activeTab={activeTab} onSelectTab={handleSelectTab} />
 
-      {showLiveBanner && liveSession && liveSong && (
-        <div className="live-banner no-print">
-          <div className="row-wrap">
-            <span className="live-dot" />
-            <span>
-              <strong>EN VIVO:</strong> {liveSession.leaderName} está dirigiendo{' '}
-              <strong>{liveSong.title}</strong> (Tono {liveSession.songKey})
-            </span>
+      <main className="app-main stack">
+        {showLiveBanner && liveSession && liveSong && (
+          <div className="live-bar no-print">
+            <div className="row-wrap" style={{ flex: 1, minWidth: 0, flexWrap: 'nowrap' }}>
+              <span className="live-dot" />
+              <span style={{ fontSize: '0.86rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <strong>EN VIVO:</strong> {liveSession.leaderName} dirige <strong>{liveSong.title}</strong> ({liveSession.songKey})
+              </span>
+            </div>
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              onClick={() => {
+                setFollowingLeader(true);
+                const svc = liveSession.serviceId
+                  ? services.find((s) => s.id === liveSession.serviceId)
+                  : undefined;
+                handleOpenSong(
+                  liveSong,
+                  liveSession.songKey,
+                  svc ? { serviceId: svc.id, items: svc.items, index: liveSession.songIndex } : null,
+                  true
+                );
+              }}
+            >
+              <Radio size={14} /> Seguir
+            </button>
           </div>
-          <button
-            type="button"
-            className="btn btn-sm btn-primary"
-            onClick={() => {
-              setFollowingLeader(true);
-              const svc = liveSession.serviceId
-                ? services.find((s) => s.id === liveSession.serviceId)
-                : undefined;
-              handleOpenSong(
-                liveSong,
-                liveSession.songKey,
-                svc ? { serviceId: svc.id, items: svc.items, index: liveSession.songIndex } : null,
-                true
-              );
-            }}
-          >
-            <Radio size={15} /> Seguir al líder en Escenario
-          </button>
-        </div>
-      )}
+        )}
 
-      <main>
-        {openSong && openSongState ? (
-          <SongDetail
-            song={openSong}
-            initialKey={openSongState.key}
-            queue={openSongState.queue}
-            initialStageMode={openSongState.stageMode}
-            followingLeader={followingLeader}
-            onToggleFollowLeader={setFollowingLeader}
-            onNavigateQueue={handleNavigateQueue}
-            onBack={() => {
-              setFollowingLeader(false);
-              setOpenSongState(null);
-            }}
-            onEdit={(s) => {
-              setOpenSongState(null);
-              setActiveTab('songs');
-              setEditingSong(s);
-            }}
-          />
-        ) : activeTab === 'home' ? (
+        {activeTab === 'home' ? (
           <MusicianHome
             onOpenSong={handleOpenSong}
             onGoProposals={() => setActiveTab('proposals')}
             onGoSchedule={() => setActiveTab('schedule')}
+            onGoMore={() => setActiveTab('more')}
           />
-        ) : activeTab === 'admin' ? (
-          <AdminDashboard />
         ) : activeTab === 'songs' ? (
           <SongsView
-            onOpenSong={(s) => handleOpenSong(s)}
+            onOpenSong={(s) => handleOpenSong(s, undefined, null, true)}
             editingSongExternal={editingSong}
             onClearEditingExternal={() => setEditingSong(null)}
           />
@@ -196,7 +198,7 @@ function MainShell() {
         ) : activeTab === 'proposals' ? (
           <ProposalsView />
         ) : (
-          <ToolsView />
+          <AdminDashboard />
         )}
       </main>
 

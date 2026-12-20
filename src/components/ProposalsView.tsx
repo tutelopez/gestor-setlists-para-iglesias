@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Check, ExternalLink, Lightbulb, Plus, ThumbsUp, Trash2, X } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { Check, ChevronUp, ExternalLink, Plus, Trash2, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { formatSpanishDate } from '../lib/dates';
 import { MUSICAL_KEYS, type SongTempo } from '../types';
@@ -19,6 +19,8 @@ export function ProposalsView() {
   } = useApp();
 
   const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'superadmin';
+  const sheetRef = useRef<HTMLDialogElement>(null);
+
   const [sourceMode, setSourceMode] = useState<'existing' | 'new'>('existing');
   const [selectedSongId, setSelectedSongId] = useState<string>(songs[0]?.id || '');
   const [title, setTitle] = useState('');
@@ -67,51 +69,180 @@ export function ProposalsView() {
     setArtist('');
     setYoutubeUrl('');
     setNote('');
+    sheetRef.current?.close();
   };
 
   return (
     <div className="stack">
-      <div className="row-between">
-        <h2>Propuestas de Canciones</h2>
-        <span className="pill pill-accent" style={{ textTransform: 'capitalize' }}>
-          Próximo servicio: {formatSpanishDate(nextSundayISO)}
-        </span>
+      <div className="stack-sm" style={{ gap: 4 }}>
+        <h1>Propuestas</h1>
+        <p className="muted" style={{ margin: 0, fontSize: '0.88rem' }}>
+          Para el <span style={{ textTransform: 'capitalize' }}>{formatSpanishDate(nextSundayISO)}</span> ·
+          Ordenadas por apoyo del equipo
+        </p>
       </div>
 
-      {/* Proposal Form — available to ALL musicians & admins */}
-      <section className="card stack">
-        <div>
-          <h3>
-            <Lightbulb size={18} style={{ verticalAlign: 'middle', marginRight: 6 }} />
-            Proponer una canción para el próximo domingo
-          </h3>
-          <p className="muted" style={{ margin: '4px 0 0', fontSize: '0.88rem' }}>
-            Todos los integrantes del grupo verán tu propuesta. Solo el administrador puede aceptarla para sumarla automáticamente a la setlist del domingo.
+      {groupProposals.length === 0 ? (
+        <div className="surface-panel stack-sm" style={{ textAlign: 'center', padding: 28 }}>
+          <p className="muted" style={{ margin: 0 }}>
+            Aún no hay propuestas para el próximo domingo.
           </p>
-        </div>
-
-        <div className="row-wrap">
           <button
             type="button"
-            className={`btn btn-sm ${sourceMode === 'existing' ? 'btn-primary' : ''}`}
-            onClick={() => setSourceMode('existing')}
+            className="btn btn-primary"
+            style={{ alignSelf: 'center' }}
+            onClick={() => sheetRef.current?.showModal()}
           >
-            Elegir del repertorio
-          </button>
-          <button
-            type="button"
-            className={`btn btn-sm ${sourceMode === 'new' ? 'btn-primary' : ''}`}
-            onClick={() => setSourceMode('new')}
-          >
-            Proponer canción nueva
+            <Plus size={16} /> Proponer canción
           </button>
         </div>
+      ) : (
+        <div className="stack-sm">
+          {groupProposals.map((p) => {
+            const voted = Boolean(p.votes?.includes(currentUser?.uid || ''));
+            const voteCount = p.votes?.length || 0;
+            return (
+              <article key={p.id} className="surface-panel stack-sm">
+                <div className="row-between" style={{ alignItems: 'flex-start', flexWrap: 'nowrap' }}>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div className="row-wrap" style={{ gap: 6 }}>
+                      <strong style={{ fontSize: '1rem' }}>{p.title}</strong>
+                      <span className="key-badge">{p.suggestedKey}</span>
+                    </div>
+                    <div className="muted" style={{ fontSize: '0.82rem', marginTop: 2 }}>
+                      {p.artist} · {p.tempo === 'rapida' ? 'Rápida' : 'Lenta'} · por{' '}
+                      <strong>{p.proposedByName}</strong>
+                    </div>
+                  </div>
 
+                  {p.status === 'pending' ? (
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${voted ? 'btn-primary' : 'btn-tinted'}`}
+                      onClick={() => toggleProposalVote(p.id)}
+                      aria-label="Apoyar propuesta"
+                    >
+                      <ChevronUp size={15} strokeWidth={2.4} />
+                      <span>{voteCount}</span>
+                    </button>
+                  ) : (
+                    <span
+                      className={`pill ${
+                        p.status === 'approved' ? 'pill-ok' : 'pill-danger'
+                      }`}
+                    >
+                      {p.status === 'approved' ? 'En setlist' : 'Descartada'}
+                    </span>
+                  )}
+                </div>
+
+                {p.note && (
+                  <p className="muted" style={{ margin: 0, fontSize: '0.88rem' }}>
+                    “{p.note}”
+                  </p>
+                )}
+
+                <div className="row-between">
+                  <div className="row-wrap">
+                    {p.youtubeUrl && (
+                      <a
+                        href={p.youtubeUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="btn btn-sm btn-tinted"
+                      >
+                        <ExternalLink size={13} /> Escuchar
+                      </a>
+                    )}
+                  </div>
+
+                  <div className="row-wrap">
+                    {isAdmin && p.status === 'pending' && (
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ok"
+                          onClick={() => approveProposal(p.id)}
+                        >
+                          <Check size={14} /> Aceptar al domingo
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-tinted"
+                          onClick={() => rejectProposal(p.id)}
+                        >
+                          <X size={14} /> Descartar
+                        </button>
+                      </>
+                    )}
+                    {(isAdmin ||
+                      (p.proposedByUid === currentUser?.uid && p.status === 'pending')) && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-icon btn-danger"
+                        title="Eliminar propuesta"
+                        aria-label="Eliminar propuesta"
+                        onClick={() => deleteProposal(p.id)}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Contextual FAB for both Musicians and Leaders */}
+      <button
+        type="button"
+        className="fab no-print"
+        onClick={() => sheetRef.current?.showModal()}
+        aria-label="Proponer canción"
+      >
+        <Plus size={18} strokeWidth={2.2} />
+        <span>Proponer</span>
+      </button>
+
+      {/* Bottom Sheet: Proponer Canción */}
+      <dialog ref={sheetRef} aria-labelledby="prop-sheet-title">
+        <div className="sheet-handle" />
         <form onSubmit={handleSubmit} className="stack">
-          {sourceMode === 'existing' ? (
+          <div className="row-between">
+            <h2 id="prop-sheet-title">Proponer canción</h2>
+            <button
+              type="button"
+              className="btn btn-sm btn-icon btn-tinted"
+              aria-label="Cerrar"
+              onClick={() => sheetRef.current?.close()}
+            >
+              <X size={16} />
+            </button>
+          </div>
+
+          <div className="segmented">
+            <button
+              type="button"
+              className={`segmented-btn ${sourceMode === 'existing' ? 'active' : ''}`}
+              onClick={() => setSourceMode('existing')}
+            >
+              Del repertorio
+            </button>
+            <button
+              type="button"
+              className={`segmented-btn ${sourceMode === 'new' ? 'active' : ''}`}
+              onClick={() => setSourceMode('new')}
+            >
+              Canción nueva
+            </button>
+          </div>
+
+          {sourceMode === 'existing' && songs.length > 0 ? (
             <div className="grid-2">
               <div className="field">
-                <label htmlFor="prop-song">Canción del repertorio</label>
+                <label htmlFor="prop-song">Canción</label>
                 <select
                   id="prop-song"
                   value={selectedSongId}
@@ -123,13 +254,13 @@ export function ProposalsView() {
                 >
                   {songs.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.title} — {s.artist} ({s.originalKey})
+                      {s.title} — {s.artist}
                     </option>
                   ))}
                 </select>
               </div>
               <div className="field">
-                <label htmlFor="prop-key-ex">Tonalidad sugerida</label>
+                <label htmlFor="prop-key-ex">Tono sugerido</label>
                 <select
                   id="prop-key-ex"
                   value={suggestedKey}
@@ -147,7 +278,7 @@ export function ProposalsView() {
             <>
               <div className="grid-2">
                 <div className="field">
-                  <label htmlFor="prop-title">Título de la canción *</label>
+                  <label htmlFor="prop-title">Título</label>
                   <input
                     id="prop-title"
                     type="text"
@@ -158,11 +289,11 @@ export function ProposalsView() {
                   />
                 </div>
                 <div className="field">
-                  <label htmlFor="prop-artist">Artista / Ministerio</label>
+                  <label htmlFor="prop-artist">Artista</label>
                   <input
                     id="prop-artist"
                     type="text"
-                    placeholder="Ej. Bethel / En Espíritu y En Verdad"
+                    placeholder="Ej. Bethel Music"
                     value={artist}
                     onChange={(e) => setArtist(e.target.value)}
                   />
@@ -170,8 +301,12 @@ export function ProposalsView() {
               </div>
               <div className="grid-3">
                 <div className="field">
-                  <label htmlFor="prop-key">Tonalidad sugerida</label>
-                  <select id="prop-key" value={suggestedKey} onChange={(e) => setSuggestedKey(e.target.value)}>
+                  <label htmlFor="prop-key">Tono</label>
+                  <select
+                    id="prop-key"
+                    value={suggestedKey}
+                    onChange={(e) => setSuggestedKey(e.target.value)}
+                  >
                     {MUSICAL_KEYS.map((k) => (
                       <option key={k} value={k}>
                         {k}
@@ -180,7 +315,7 @@ export function ProposalsView() {
                   </select>
                 </div>
                 <div className="field">
-                  <label htmlFor="prop-tempo">Ritmo</label>
+                  <label htmlFor="prop-tempo">Sección</label>
                   <select
                     id="prop-tempo"
                     value={tempo}
@@ -191,11 +326,11 @@ export function ProposalsView() {
                   </select>
                 </div>
                 <div className="field">
-                  <label htmlFor="prop-yt">Link de YouTube (opcional)</label>
+                  <label htmlFor="prop-yt">YouTube</label>
                   <input
                     id="prop-yt"
                     type="url"
-                    placeholder="https://youtube.com/..."
+                    placeholder="https://..."
                     value={youtubeUrl}
                     onChange={(e) => setYoutubeUrl(e.target.value)}
                   />
@@ -209,118 +344,17 @@ export function ProposalsView() {
             <input
               id="prop-note"
               type="text"
-              placeholder="Ej. Ideal para el momento de adoración o cierre"
+              placeholder="Ej. Ideal para cierre de adoración"
               value={note}
               onChange={(e) => setNote(e.target.value)}
             />
           </div>
 
-          <button type="submit" className="btn btn-primary" style={{ alignSelf: 'flex-start' }}>
-            <Plus size={16} /> Enviar propuesta
+          <button type="submit" className="btn btn-primary btn-block">
+            Enviar propuesta
           </button>
         </form>
-      </section>
-
-      {/* Shared List of Proposals (Visible to ALL musicians) */}
-      <section className="stack" style={{ gap: 10 }}>
-        <h3>Todas las propuestas del grupo ({groupProposals.length})</h3>
-
-        {groupProposals.length === 0 ? (
-          <div className="card" style={{ textAlign: 'center', padding: 24 }}>
-            <p className="muted" style={{ margin: 0 }}>
-              Aún no hay propuestas para el próximo servicio. ¡Sé el primero en proponer una!
-            </p>
-          </div>
-        ) : (
-          groupProposals.map((p) => (
-            <div key={p.id} className="card stack" style={{ gap: 10 }}>
-              <div className="row-between">
-                <div>
-                  <strong style={{ fontSize: '1.05rem' }}>{p.title}</strong>{' '}
-                  <span className="muted">· {p.artist}</span>
-                  <div className="muted" style={{ fontSize: '0.84rem', marginTop: 2 }}>
-                    Propuesta por <strong>{p.proposedByName}</strong> · Para el{' '}
-                    <span style={{ textTransform: 'capitalize' }}>{formatSpanishDate(p.targetServiceDate)}</span>
-                  </div>
-                </div>
-                <div className="row-wrap">
-                  <span className="pill pill-accent">Tono {p.suggestedKey}</span>
-                  <span className="pill">{p.tempo === 'rapida' ? 'Rápida' : 'Lenta'}</span>
-                  <span
-                    className={`pill ${
-                      p.status === 'approved'
-                        ? 'pill-ok'
-                        : p.status === 'rejected'
-                          ? 'pill-danger'
-                          : 'pill-warn'
-                    }`}
-                  >
-                    {p.status === 'approved'
-                      ? 'Aceptada · En Setlist'
-                      : p.status === 'rejected'
-                        ? 'Rechazada'
-                        : 'Pendiente'}
-                  </span>
-                </div>
-              </div>
-
-              {p.note && <p style={{ margin: 0, fontSize: '0.92rem' }}>“{p.note}”</p>}
-
-              <div className="row-between">
-                <div className="row-wrap">
-                  {p.status === 'pending' && (
-                    <button
-                      type="button"
-                      className={`btn btn-sm ${
-                        p.votes?.includes(currentUser?.uid || '') ? 'btn-primary' : 'btn-soft'
-                      }`}
-                      onClick={() => toggleProposalVote(p.id)}
-                    >
-                      <ThumbsUp size={14} /> Apoyar ({p.votes?.length || 0})
-                    </button>
-                  )}
-                  {p.youtubeUrl && (
-                    <a href={p.youtubeUrl} target="_blank" rel="noreferrer" className="btn btn-sm">
-                      <ExternalLink size={14} /> Escuchar
-                    </a>
-                  )}
-                </div>
-
-                <div className="row-wrap">
-                  {isAdmin && p.status === 'pending' && (
-                    <>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-ok"
-                        onClick={() => approveProposal(p.id)}
-                      >
-                        <Check size={15} /> Aceptar y agregar al domingo
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-danger"
-                        onClick={() => rejectProposal(p.id)}
-                      >
-                        <X size={15} /> Rechazar
-                      </button>
-                    </>
-                  )}
-                  {(isAdmin || (p.proposedByUid === currentUser?.uid && p.status === 'pending')) && (
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-icon"
-                      title="Eliminar propuesta"
-                      onClick={() => deleteProposal(p.id)}
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
-          ))
-        )}
-      </section>
+      </dialog>
     </div>
   );
 }

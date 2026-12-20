@@ -3,7 +3,6 @@ import {
   ArrowDown,
   ArrowUp,
   Bell,
-  Calendar,
   CalendarPlus,
   CheckCircle2,
   ChevronDown,
@@ -16,12 +15,22 @@ import {
   Printer,
   Sparkles,
   Trash2,
+  Users,
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { formatSpanishDate, formatSpanishMonthYear, getNextSundayISO, getUpcomingSundays } from '../lib/dates';
+import {
+  formatSpanishDate,
+  formatSpanishMonthYear,
+  getNextSundayISO,
+  getUpcomingSundays,
+} from '../lib/dates';
 import { getSemitoneDiff, parseAndTransposeLyrics } from '../lib/chords';
-import { buildWhatsAppSetlistMessage, copyTextToClipboard, openWhatsAppWithMessage } from '../lib/whatsapp';
+import {
+  buildWhatsAppSetlistMessage,
+  copyTextToClipboard,
+  openWhatsAppWithMessage,
+} from '../lib/whatsapp';
 import {
   CREW_ROLES,
   MUSICAL_KEYS,
@@ -34,7 +43,12 @@ import type { StageQueueContext } from './SongDetail';
 import { ChordSheet } from './ChordSheet';
 
 interface ScheduleViewProps {
-  onOpenSong: (song: Song, overrideKey?: string, queue?: StageQueueContext | null, stageMode?: boolean) => void;
+  onOpenSong: (
+    song: Song,
+    overrideKey?: string,
+    queue?: StageQueueContext | null,
+    stageMode?: boolean
+  ) => void;
 }
 
 export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
@@ -51,16 +65,17 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
     toggleCrewConfirmation,
     showToast,
   } = useApp();
+
   const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'superadmin';
-  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  const [expandedChords, setExpandedChords] = useState<Record<string, boolean>>({});
+  const [expandedCrew, setExpandedCrew] = useState<Record<string, boolean>>({});
   const [filterType, setFilterType] = useState<'all' | 'sunday' | 'event'>('all');
 
-  // Planner modal state
+  // Bottom Sheets
   const plannerDialogRef = useRef<HTMLDialogElement>(null);
   const [editingPlan, setEditingPlan] = useState<ServicePlan | null>(null);
   const [addSongId, setAddSongId] = useState<string>(songs[0]?.id || '');
 
-  // Create Service / Special Event modal state
   const createDialogRef = useRef<HTMLDialogElement>(null);
   const [newType, setNewType] = useState<ServiceType>('event');
   const [newTitle, setNewTitle] = useState('');
@@ -74,7 +89,6 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
   const upcomingSundays = useMemo(() => getUpcomingSundays(6), []);
   const songMap = useMemo(() => new Map(songs.map((s) => [s.id, s])), [songs]);
 
-  // Merge stored services/events for this group + auto-generated upcoming Sundays
   const allPlans = useMemo(() => {
     const groupServices = services.filter((s) => s.groupId === activeGroupId);
     const result: ServicePlan[] = [...groupServices];
@@ -92,7 +106,7 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
           type: 'sunday',
           date,
           time: '10:00',
-          title: 'Culto Dominical · Iglesia Puerta del Cielo',
+          title: 'Culto Dominical',
           items: [],
           crew,
           autoNotifyEnabled: true,
@@ -102,14 +116,13 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
     }
 
     return result
-      .filter((p) => {
-        if (filterType === 'all') return true;
-        return (p.type || 'sunday') === filterType;
-      })
-      .sort((a, b) => a.date.localeCompare(b.date) || (a.time || '10:00').localeCompare(b.time || '10:00'));
+      .filter((p) => (filterType === 'all' ? true : (p.type || 'sunday') === filterType))
+      .sort(
+        (a, b) =>
+          a.date.localeCompare(b.date) || (a.time || '10:00').localeCompare(b.time || '10:00')
+      );
   }, [upcomingSundays, services, activeGroupId, filterType]);
 
-  // Group by Spanish month-year
   const grouped = useMemo(() => {
     const map = new Map<string, ServicePlan[]>();
     for (const plan of allPlans) {
@@ -182,272 +195,303 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
   return (
     <div className="stack">
       <div className="row-between">
-        <h2>Cronograma y Eventos</h2>
+        <h1>Agenda y Eventos</h1>
         {isAdmin && (
-          <div className="row-wrap">
-            <button type="button" className="btn btn-sm btn-soft" onClick={() => openCreateModal('sunday')}>
-              <CalendarPlus size={15} /> Nuevo Servicio Dominical
-            </button>
-            <button type="button" className="btn btn-sm btn-primary" onClick={() => openCreateModal('event')}>
-              <Sparkles size={15} /> Nuevo Evento Especial
-            </button>
-          </div>
+          <button
+            type="button"
+            className="btn btn-sm btn-soft"
+            onClick={() => openCreateModal('sunday')}
+          >
+            <CalendarPlus size={14} /> Domingo
+          </button>
         )}
       </div>
 
-      {/* Filter pills */}
-      <div className="row-wrap">
+      <div className="segmented" role="tablist" aria-label="Filtrar agenda">
         <button
           type="button"
-          className={`btn btn-sm ${filterType === 'all' ? 'btn-primary' : ''}`}
+          className={`segmented-btn ${filterType === 'all' ? 'active' : ''}`}
           onClick={() => setFilterType('all')}
         >
-          Todos ({allPlans.length})
+          Todos
         </button>
         <button
           type="button"
-          className={`btn btn-sm ${filterType === 'sunday' ? 'btn-primary' : ''}`}
+          className={`segmented-btn ${filterType === 'sunday' ? 'active' : ''}`}
           onClick={() => setFilterType('sunday')}
         >
-          <Calendar size={14} /> Domingos
+          Domingos
         </button>
         <button
           type="button"
-          className={`btn btn-sm ${filterType === 'event' ? 'btn-primary' : ''}`}
+          className={`segmented-btn ${filterType === 'event' ? 'active' : ''}`}
           onClick={() => setFilterType('event')}
         >
-          <Sparkles size={14} /> Eventos Especiales
+          Eventos Especiales
         </button>
       </div>
 
       {grouped.length === 0 ? (
-        <div className="card" style={{ textAlign: 'center', padding: 28 }}>
+        <div className="surface-panel" style={{ textAlign: 'center', padding: 28 }}>
           <p className="muted" style={{ margin: 0 }}>
-            No hay eventos cargados en esta categoría todavía.
+            No hay servicios o eventos en esta categoría.
           </p>
         </div>
       ) : (
         grouped.map(([monthLabel, plans]) => (
-          <section key={monthLabel} className="stack">
-            <h3 style={{ textTransform: 'capitalize', color: 'var(--muted)' }}>{monthLabel}</h3>
+          <section key={monthLabel} className="stack-sm">
+            <h3 className="muted" style={{ textTransform: 'capitalize' }}>
+              {monthLabel}
+            </h3>
 
             {plans.map((plan) => {
-              const expanded = Boolean(expandedIds[plan.id]);
+              const chordsOpen = Boolean(expandedChords[plan.id]);
+              const crewOpen = Boolean(expandedCrew[plan.id]);
               const isEvent = plan.type === 'event';
               const dateText = plan.endDate
                 ? `${formatSpanishDate(plan.date)} al ${formatSpanishDate(plan.endDate)}`
                 : formatSpanishDate(plan.date);
 
+              const assignedRoles = CREW_ROLES.filter((r) => {
+                const p = plan.crew?.[r];
+                return Boolean(p && p !== '—' && p.trim().length > 0);
+              });
+              const confirmedCount = assignedRoles.filter(
+                (r) => plan.crewConfirmations?.[r] === 'confirmed'
+              ).length;
+
               return (
                 <article
                   key={plan.id}
-                  className={`card ${isEvent ? 'card-hero' : 'card-accent'} stack`}
+                  className="surface-panel stack-sm"
+                  style={isEvent ? { borderColor: 'var(--accent)' } : undefined}
                 >
-                  <div className="row-between">
-                    <div>
-                      <div className="row-wrap" style={{ marginBottom: 6 }}>
-                        <span className={`pill ${isEvent ? 'pill-accent' : ''}`}>
-                          {isEvent ? <Sparkles size={13} /> : <Calendar size={13} />}
-                          {isEvent ? 'Evento Especial' : 'Servicio Dominical'}
-                        </span>
+                  <div className="row-between" style={{ alignItems: 'flex-start' }}>
+                    <div style={{ flex: 1, minWidth: 180 }}>
+                      <div className="row-wrap" style={{ gap: 6, marginBottom: 6 }}>
+                        {isEvent && (
+                          <span className="pill pill-accent">
+                            <Sparkles size={12} /> Evento Especial
+                          </span>
+                        )}
                         <span className="pill">
-                          <Clock size={13} /> {plan.time || '10:00'} hs
+                          <Clock size={12} /> {plan.time || '10:00'} hs
                         </span>
                         {plan.autoNotifyEnabled !== false && (
-                          <span className={`pill ${plan.reminderSentAt ? 'pill-ok' : 'pill-soft'}`}>
-                            <Bell size={13} />
-                            {plan.reminderSentAt ? 'Recordatorio enviado' : 'Push auto 1h antes'}
+                          <span className={`pill ${plan.reminderSentAt ? 'pill-ok' : ''}`}>
+                            <Bell size={12} />
+                            {plan.reminderSentAt ? 'Enviado' : 'Push 1h antes'}
                           </span>
                         )}
                       </div>
-                      <h3 style={{ textTransform: 'capitalize' }}>{dateText}</h3>
-                      <span className="muted" style={{ fontSize: '0.9rem' }}>
+                      <h2 style={{ textTransform: 'capitalize', fontSize: '1.12rem' }}>
+                        {dateText}
+                      </h2>
+                      <div className="muted" style={{ fontSize: '0.86rem', marginTop: 2 }}>
                         {plan.title}
-                      </span>
+                        {plan.notes ? ` · ${plan.notes}` : ''}
+                      </div>
                     </div>
 
-                    <div className="row-wrap no-print">
-                      {plan.items.length > 0 && (
-                        <>
+                    {isAdmin && (
+                      <div className="row-wrap no-print" style={{ gap: 6 }}>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-soft"
+                          onClick={() => openPlanner(plan)}
+                        >
+                          <Edit3 size={14} /> Planificar
+                        </button>
+                        {plan.updatedAt && (
                           <button
                             type="button"
-                            className="btn btn-sm"
-                            onClick={() =>
-                              setExpandedIds((prev) => ({ ...prev, [plan.id]: !prev[plan.id] }))
-                            }
-                          >
-                            {expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-                            {expanded ? 'Ocultar letras' : 'Ver letras'}
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-ok"
+                            className="btn btn-sm btn-icon btn-danger"
+                            aria-label="Eliminar evento"
                             onClick={() => {
-                              const msg = buildWhatsAppSetlistMessage(plan, songs, activeGroup?.name);
-                              openWhatsAppWithMessage(msg);
+                              if (window.confirm(`¿Eliminar "${plan.title}"?`)) {
+                                void deleteServicePlan(plan.id);
+                              }
                             }}
                           >
-                            <MessageCircle size={15} /> WhatsApp
+                            <Trash2 size={14} />
                           </button>
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-icon"
-                            title="Copiar mensaje para WhatsApp"
-                            onClick={async () => {
-                              const msg = buildWhatsAppSetlistMessage(plan, songs, activeGroup?.name);
-                              const ok = await copyTextToClipboard(msg);
-                              showToast(
-                                ok ? 'Mensaje copiado para WhatsApp' : 'No se pudo copiar',
-                                ok ? 'ok' : 'err'
-                              );
-                            }}
-                          >
-                            <Copy size={14} />
-                          </button>
-                        </>
-                      )}
-                      <button type="button" className="btn btn-sm btn-soft" onClick={() => window.print()}>
-                        <Printer size={15} /> PDF
-                      </button>
-                      {isAdmin && plan.items.length > 0 && (
-                        <button
-                          type="button"
-                          className="btn btn-sm"
-                          title="Sumar +1 al historial de canciones tocadas"
-                          onClick={() => recordServicePlayed(plan.id)}
-                        >
-                          <CheckCircle2 size={15} /> Tocado
-                        </button>
-                      )}
-                      {isAdmin && (
-                        <button type="button" className="btn btn-sm btn-primary" onClick={() => openPlanner(plan)}>
-                          <Edit3 size={15} /> Planificar
-                        </button>
-                      )}
-                      {isAdmin && plan.updatedAt && (
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-danger btn-icon"
-                          title="Eliminar servicio / evento"
-                          onClick={() => {
-                            if (window.confirm(`¿Eliminar "${plan.title}"?`)) {
-                              void deleteServicePlan(plan.id);
-                            }
-                          }}
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      )}
-                    </div>
+                        )}
+                      </div>
+                    )}
                   </div>
 
-                  {plan.notes && (
-                    <div className="muted" style={{ fontSize: '0.88rem' }}>
-                      <strong>Nota:</strong> {plan.notes}
-                    </div>
-                  )}
-
-                  {/* Servidores con confirmación */}
-                  <div className="crew-box">
-                    <h4>Servidores · {isEvent ? 'Evento' : 'Domingo'}</h4>
-                    <div className="crew-chips">
-                      {CREW_ROLES.map((role) => {
-                        const person = plan.crew?.[role] || '—';
-                        const status = plan.crewConfirmations?.[role] || 'pending';
-                        const isAssigned = person !== '—' && person.trim().length > 0;
-                        const nextStatus =
-                          status === 'pending'
-                            ? 'confirmed'
-                            : status === 'confirmed'
-                              ? 'declined'
-                              : 'pending';
-                        return isAssigned && plan.updatedAt ? (
-                          <button
-                            key={role}
-                            type="button"
-                            className={`crew-chip-btn ${status}`}
-                            title="Clic para confirmar asistencia"
-                            onClick={() => toggleCrewConfirmation(plan.id, role, nextStatus)}
-                          >
-                            <span>
-                              {role}: <strong>{person}</strong>
-                            </span>
-                            <span>{status === 'confirmed' ? '✓' : status === 'declined' ? '✕' : '•'}</span>
-                          </button>
-                        ) : (
-                          <span key={role} className="crew-chip">
-                            {role}: <strong>{person}</strong>
-                          </span>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Setlist items */}
+                  {/* Setlist Items */}
                   {plan.items.length === 0 ? (
-                    <p className="muted" style={{ margin: 0 }}>
-                      Sin canciones asignadas aún. {isAdmin ? 'Toca "Planificar" para armar la setlist.' : ''}
+                    <p className="muted" style={{ margin: '4px 0', fontSize: '0.86rem' }}>
+                      Sin setlist cargada aún.
                     </p>
                   ) : (
-                    <ol style={{ margin: 0, paddingLeft: 20, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <div className="setlist-spine">
                       {plan.items.map((item, idx) => {
                         const song = songMap.get(item.songId);
                         if (!song) return null;
                         return (
-                          <li key={`${item.songId}-${idx}`}>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onOpenSong(song, item.key, {
+                          <button
+                            key={`${item.songId}-${idx}`}
+                            type="button"
+                            className="spine-row"
+                            onClick={() =>
+                              onOpenSong(
+                                song,
+                                item.key,
+                                {
                                   serviceId: plan.id,
                                   items: plan.items,
                                   index: idx,
-                                })
-                              }
-                              style={{
-                                background: 'none',
-                                border: 'none',
-                                color: 'var(--accent)',
-                                font: 'inherit',
-                                fontWeight: 700,
-                                cursor: 'pointer',
-                                padding: 0,
-                                textDecoration: 'underline',
-                              }}
-                            >
-                              {song.title}
-                            </button>{' '}
-                            <span className="muted">
-                              · tono <strong>{item.key}</strong> · {song.tempo}
-                              {item.notes ? ` · ${item.notes}` : ''}
-                            </span>
-                          </li>
+                                },
+                                true
+                              )
+                            }
+                          >
+                            <span className="spine-num">{idx + 1}</span>
+                            <div className="list-row-main">
+                              <div className="list-row-title">{song.title}</div>
+                              <div className="list-row-sub">
+                                {song.artist} · {song.tempo === 'rapida' ? 'Rápida' : 'Lenta'}
+                              </div>
+                            </div>
+                            <span className="key-badge">{item.key}</span>
+                          </button>
                         );
                       })}
-                    </ol>
+                    </div>
                   )}
 
-                  {expanded && plan.items.length > 0 && (
-                    <div className="stack">
+                  {/* Collapsible Crew Confirmation */}
+                  {assignedRoles.length > 0 && (
+                    <div className="surface-tinted stack-sm" style={{ padding: '10px 12px' }}>
+                      <button
+                        type="button"
+                        className="row-between"
+                        style={{
+                          width: '100%',
+                          background: 'none',
+                          border: 'none',
+                          color: 'inherit',
+                          font: 'inherit',
+                          padding: 0,
+                          cursor: 'pointer',
+                        }}
+                        onClick={() =>
+                          setExpandedCrew((prev) => ({ ...prev, [plan.id]: !prev[plan.id] }))
+                        }
+                      >
+                        <span className="row-wrap" style={{ fontSize: '0.84rem', fontWeight: 600 }}>
+                          <Users size={15} className="muted" />
+                          Servidores ({confirmedCount}/{assignedRoles.length} confirmados)
+                        </span>
+                        {crewOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                      </button>
+
+                      {crewOpen && (
+                        <div className="row-wrap" style={{ gap: 6, paddingTop: 4 }}>
+                          {assignedRoles.map((role) => {
+                            const person = plan.crew[role];
+                            const status = plan.crewConfirmations?.[role] || 'pending';
+                            const nextStatus =
+                              status === 'pending'
+                                ? 'confirmed'
+                                : status === 'confirmed'
+                                  ? 'declined'
+                                  : 'pending';
+                            return (
+                              <button
+                                key={role}
+                                type="button"
+                                className={`btn btn-sm ${
+                                  status === 'confirmed'
+                                    ? 'btn-ok'
+                                    : status === 'declined'
+                                      ? 'btn-danger'
+                                      : ''
+                                }`}
+                                disabled={!plan.updatedAt}
+                                onClick={() => toggleCrewConfirmation(plan.id, role, nextStatus)}
+                              >
+                                {role}: {person}{' '}
+                                {status === 'confirmed' ? '✓' : status === 'declined' ? '✕' : ''}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Compact Footer Actions */}
+                  {plan.items.length > 0 && (
+                    <div className="row-wrap no-print" style={{ paddingTop: 2 }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ok"
+                        onClick={() => {
+                          const msg = buildWhatsAppSetlistMessage(plan, songs, activeGroup?.name);
+                          openWhatsAppWithMessage(msg);
+                        }}
+                      >
+                        <MessageCircle size={14} /> WhatsApp
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-tinted"
+                        onClick={async () => {
+                          const msg = buildWhatsAppSetlistMessage(plan, songs, activeGroup?.name);
+                          const ok = await copyTextToClipboard(msg);
+                          showToast(ok ? 'Mensaje copiado' : 'Error al copiar', ok ? 'ok' : 'err');
+                        }}
+                      >
+                        <Copy size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-tinted"
+                        onClick={() =>
+                          setExpandedChords((prev) => ({ ...prev, [plan.id]: !prev[plan.id] }))
+                        }
+                      >
+                        {chordsOpen ? 'Ocultar letras' : 'Letras'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-tinted"
+                        onClick={() => window.print()}
+                      >
+                        <Printer size={14} /> PDF
+                      </button>
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-tinted"
+                          title="Sumar +1 al historial de uso"
+                          onClick={() => recordServicePlayed(plan.id)}
+                        >
+                          <CheckCircle2 size={14} /> Tocado
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {chordsOpen && plan.items.length > 0 && (
+                    <div className="stack-sm">
                       {plan.items.map((item, idx) => {
                         const song = songMap.get(item.songId);
                         if (!song) return null;
                         const diff = getSemitoneDiff(song.originalKey, item.key);
                         const parsed = parseAndTransposeLyrics(song.lyricsChords, diff, item.key);
                         return (
-                          <div key={`exp-${item.songId}-${idx}`} className="print-song-page">
-                            <hr className="song-divider no-print" />
-                            <div className="row-between" style={{ marginBottom: 8 }}>
+                          <div key={`exp-${item.songId}-${idx}`} className="print-song-page stack-sm">
+                            <hr className="divider no-print" />
+                            <div className="row-between">
                               <strong>
-                                {idx + 1}. {song.title} ({song.artist})
+                                {idx + 1}. {song.title}
                               </strong>
-                              <span className="pill pill-accent">Tono: {item.key}</span>
+                              <span className="key-badge">{item.key}</span>
                             </div>
-                            {song.rehearsalNotes?.trim() && (
-                              <div className="rehearsal-box" style={{ marginBottom: 8 }}>
-                                <strong>Notas:</strong> {song.rehearsalNotes}
-                              </div>
-                            )}
                             <ChordSheet lines={parsed} fontSize={14} />
                           </div>
                         );
@@ -461,16 +505,28 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
         ))
       )}
 
-      {/* Create Service / Special Event Modal */}
+      {/* Contextual Leader FAB */}
+      {isAdmin && (
+        <button
+          type="button"
+          className="fab no-print"
+          onClick={() => openCreateModal('event')}
+          aria-label="Crear evento o servicio"
+        >
+          <Plus size={18} strokeWidth={2.2} />
+          <span>Evento</span>
+        </button>
+      )}
+
+      {/* Bottom Sheet: Create Service / Multi-Day Special Event */}
       <dialog ref={createDialogRef} aria-labelledby="create-evt-title">
+        <div className="sheet-handle" />
         <form onSubmit={handleCreateSubmit} className="stack">
           <div className="row-between">
-            <h1 id="create-evt-title" style={{ fontSize: '1.3rem' }}>
-              {newType === 'event' ? 'Crear Evento Especial' : 'Crear Servicio Dominical'}
-            </h1>
+            <h2 id="create-evt-title">Nuevo servicio o evento</h2>
             <button
               type="button"
-              className="btn btn-sm btn-icon"
+              className="btn btn-sm btn-icon btn-tinted"
               aria-label="Cerrar"
               onClick={() => createDialogRef.current?.close()}
             >
@@ -478,35 +534,34 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
             </button>
           </div>
 
-          <div className="row-wrap">
+          <div className="segmented">
             <button
               type="button"
-              className={`btn btn-sm ${newType === 'sunday' ? 'btn-primary' : ''}`}
-              onClick={() => {
-                setNewType('sunday');
-                if (!newTitle) setNewTitle('Culto Dominical');
-                setNewTime('10:00');
-              }}
-            >
-              <Calendar size={14} /> Servicio Dominical
-            </button>
-            <button
-              type="button"
-              className={`btn btn-sm ${newType === 'event' ? 'btn-primary' : ''}`}
+              className={`segmented-btn ${newType === 'event' ? 'active' : ''}`}
               onClick={() => {
                 setNewType('event');
                 if (newTitle === 'Culto Dominical') setNewTitle('');
                 setNewTime('19:30');
               }}
             >
-              <Sparkles size={14} /> Evento Especial (1 o varios días)
+              Evento Especial
+            </button>
+            <button
+              type="button"
+              className={`segmented-btn ${newType === 'sunday' ? 'active' : ''}`}
+              onClick={() => {
+                setNewType('sunday');
+                if (!newTitle) setNewTitle('Culto Dominical');
+                setNewTime('10:00');
+              }}
+            >
+              Culto Dominical
             </button>
           </div>
 
           {newType === 'event' && (
-            <div className="row-wrap">
-              <span className="muted" style={{ fontSize: '0.78rem' }}>Ejemplos rápidos:</span>
-              {['Día de Pentecostés', 'Semana Santa', 'Congreso de Alabanza', 'Vigilia Especial'].map((preset) => (
+            <div className="row-wrap" style={{ gap: 6 }}>
+              {['Día de Pentecostés', 'Semana Santa', 'Congreso', 'Vigilia'].map((preset) => (
                 <button
                   key={preset}
                   type="button"
@@ -520,12 +575,12 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
           )}
 
           <div className="field">
-            <label htmlFor="ev-title">Nombre del servicio o evento *</label>
+            <label htmlFor="ev-title">Nombre</label>
             <input
               id="ev-title"
               type="text"
               required
-              placeholder="Ej. Semana Santa · Noche de Adoración"
+              placeholder="Ej. Semana Santa · Noches de Adoración"
               value={newTitle}
               onChange={(e) => setNewTitle(e.target.value)}
             />
@@ -533,7 +588,7 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
 
           <div className="grid-3">
             <div className="field">
-              <label htmlFor="ev-start">Fecha de inicio *</label>
+              <label htmlFor="ev-start">Inicio</label>
               <input
                 id="ev-start"
                 type="date"
@@ -545,7 +600,7 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
 
             {newType === 'event' && (
               <div className="field">
-                <label htmlFor="ev-end">Fecha de fin (si son varios días)</label>
+                <label htmlFor="ev-end">Fin (varios días)</label>
                 <input
                   id="ev-end"
                   type="date"
@@ -557,7 +612,7 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
             )}
 
             <div className="field">
-              <label htmlFor="ev-time">Horario del servicio *</label>
+              <label htmlFor="ev-time">Horario</label>
               <input
                 id="ev-time"
                 type="time"
@@ -569,64 +624,56 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
           </div>
 
           {newType === 'event' && newEndDate && newEndDate > newStartDate && (
-            <label className="row-wrap" style={{ cursor: 'pointer', fontSize: '0.9rem' }}>
+            <label className="row-wrap" style={{ cursor: 'pointer', fontSize: '0.88rem' }}>
               <input
                 type="checkbox"
                 checked={splitMultiDay}
                 onChange={(e) => setSplitMultiDay(e.target.checked)}
                 style={{ width: 20, height: 20, minHeight: 20 }}
               />
-              <span>
-                Crear una setlist independiente por cada día del evento (Día 1, Día 2, Día 3...)
-              </span>
+              <span>Crear 1 setlist independiente por día (Día 1, Día 2...)</span>
             </label>
           )}
 
-          <label className="row-wrap" style={{ cursor: 'pointer', fontSize: '0.9rem' }}>
+          <label className="row-wrap" style={{ cursor: 'pointer', fontSize: '0.88rem' }}>
             <input
               type="checkbox"
               checked={autoNotify}
               onChange={(e) => setAutoNotify(e.target.checked)}
               style={{ width: 20, height: 20, minHeight: 20 }}
             />
-            <span>
-              <strong>Notificación push automática 1 hora antes</strong> con el recordatorio de la setlist
-            </span>
+            <span>Enviar notificación push automática 1 hora antes</span>
           </label>
 
           <div className="field">
-            <label htmlFor="ev-notes">Notas / Horario de ensayo (opcional)</label>
+            <label htmlFor="ev-notes">Notas (opcional)</label>
             <input
               id="ev-notes"
               type="text"
-              placeholder="Ej. Prueba de sonido 1 hora antes · Vestimenta formal"
+              placeholder="Ej. Prueba de sonido 1h antes"
               value={newNotes}
               onChange={(e) => setNewNotes(e.target.value)}
             />
           </div>
 
-          <div className="row-between" style={{ justifyContent: 'flex-end' }}>
-            <button type="button" className="btn" onClick={() => createDialogRef.current?.close()}>
-              Cancelar
-            </button>
-            <button type="submit" className="btn btn-primary">
-              <CalendarPlus size={16} /> Crear y programar recordatorio
-            </button>
-          </div>
+          <button type="submit" className="btn btn-primary btn-block">
+            Guardar en la agenda
+          </button>
         </form>
       </dialog>
 
-      {/* Admin Planner Modal */}
+      {/* Bottom Sheet: Planificar Setlist & Servidores */}
       <dialog ref={plannerDialogRef} aria-labelledby="planner-title">
+        <div className="sheet-handle" />
         {editingPlan && (
           <form onSubmit={handleSavePlan} className="stack">
             <div className="row-between">
-              <h1 id="planner-title" style={{ fontSize: '1.3rem', textTransform: 'capitalize' }}>
-                Planificar · {formatSpanishDate(editingPlan.date)}
-              </h1>
+              <h2 id="planner-title" style={{ textTransform: 'capitalize' }}>
+                {formatSpanishDate(editingPlan.date)}
+              </h2>
               <button
                 type="button"
-                className="btn btn-sm btn-icon"
+                className="btn btn-sm btn-icon btn-tinted"
                 aria-label="Cerrar"
                 onClick={() => plannerDialogRef.current?.close()}
               >
@@ -634,9 +681,9 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
               </button>
             </div>
 
-            <div className="grid-3">
+            <div className="grid-2">
               <div className="field">
-                <label htmlFor="pl-title">Título del servicio</label>
+                <label htmlFor="pl-title">Título</label>
                 <input
                   id="pl-title"
                   type="text"
@@ -653,19 +700,20 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
                   onChange={(e) => setEditingPlan({ ...editingPlan, time: e.target.value })}
                 />
               </div>
-              <div className="field">
-                <label htmlFor="pl-notes">Notas / Ensayo</label>
-                <input
-                  id="pl-notes"
-                  type="text"
-                  placeholder="Ej. Ensayo sábado 18:30 hs"
-                  value={editingPlan.notes || ''}
-                  onChange={(e) => setEditingPlan({ ...editingPlan, notes: e.target.value })}
-                />
-              </div>
             </div>
 
-            <label className="row-wrap" style={{ cursor: 'pointer', fontSize: '0.88rem' }}>
+            <div className="field">
+              <label htmlFor="pl-notes">Notas / Horario de ensayo</label>
+              <input
+                id="pl-notes"
+                type="text"
+                placeholder="Ej. Ensayo sábado 18:30 hs"
+                value={editingPlan.notes || ''}
+                onChange={(e) => setEditingPlan({ ...editingPlan, notes: e.target.value })}
+              />
+            </div>
+
+            <label className="row-wrap" style={{ cursor: 'pointer', fontSize: '0.86rem' }}>
               <input
                 type="checkbox"
                 checked={editingPlan.autoNotifyEnabled !== false}
@@ -674,22 +722,22 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
                 }
                 style={{ width: 18, height: 18, minHeight: 18 }}
               />
-              <span>🔔 Enviar notificación push automática 1 hora antes ({editingPlan.time || '10:00'} hs)</span>
+              <span>Push automático 1 hora antes ({editingPlan.time || '10:00'} hs)</span>
             </label>
 
-            {/* Setlist editor */}
-            <div className="stack" style={{ gap: 8 }}>
-              <strong>Setlist ({editingPlan.items.length} canciones)</strong>
-              <div className="row-wrap">
+            {/* Setlist songs */}
+            <div className="stack-sm">
+              <strong>Canciones ({editingPlan.items.length})</strong>
+              <div className="row-wrap" style={{ flexWrap: 'nowrap' }}>
                 <select
-                  aria-label="Seleccionar canción para agregar"
+                  aria-label="Seleccionar canción"
                   value={addSongId}
                   onChange={(e) => setAddSongId(e.target.value)}
                   style={{ flex: 1 }}
                 >
                   {songs.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.title} ({s.originalKey}) — {s.artist}
+                      {s.title} ({s.originalKey})
                     </option>
                   ))}
                 </select>
@@ -698,78 +746,82 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
                 </button>
               </div>
 
-              {editingPlan.items.map((item, idx) => {
-                const song = songMap.get(item.songId);
-                return (
-                  <div key={`${item.songId}-${idx}`} className="song-row" style={{ cursor: 'default' }}>
-                    <div className="song-row-main">
-                      <strong>
-                        {idx + 1}. {song?.title || 'Canción'}
-                      </strong>
-                    </div>
-                    <div className="song-row-right">
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-icon"
-                        disabled={idx === 0}
-                        aria-label="Subir canción"
-                        onClick={() => {
-                          const next = [...editingPlan.items];
-                          [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
-                          setEditingPlan({ ...editingPlan, items: next });
-                        }}
-                      >
-                        <ArrowUp size={14} />
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-icon"
-                        disabled={idx === editingPlan.items.length - 1}
-                        aria-label="Bajar canción"
-                        onClick={() => {
-                          const next = [...editingPlan.items];
-                          [next[idx], next[idx + 1]] = [next[idx + 1], next[idx]];
-                          setEditingPlan({ ...editingPlan, items: next });
-                        }}
-                      >
-                        <ArrowDown size={14} />
-                      </button>
-                      <select
-                        aria-label="Tono para este servicio"
-                        value={item.key}
-                        onChange={(e) => {
-                          const next = [...editingPlan.items];
-                          next[idx] = { ...next[idx], key: e.target.value };
-                          setEditingPlan({ ...editingPlan, items: next });
-                        }}
-                        style={{ width: 88, minHeight: 36, padding: '4px 8px' }}
-                      >
-                        {MUSICAL_KEYS.map((k) => (
-                          <option key={k} value={k}>
-                            {k}
-                          </option>
-                        ))}
-                      </select>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-danger btn-icon"
-                        aria-label="Quitar canción"
-                        onClick={() => {
-                          const next = editingPlan.items.filter((_, i) => i !== idx);
-                          setEditingPlan({ ...editingPlan, items: next });
-                        }}
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
+              {editingPlan.items.length > 0 && (
+                <div className="list-group">
+                  {editingPlan.items.map((item, idx) => {
+                    const song = songMap.get(item.songId);
+                    return (
+                      <div key={`${item.songId}-${idx}`} className="list-row">
+                        <div className="list-row-main">
+                          <div className="list-row-title">
+                            {idx + 1}. {song?.title || 'Canción'}
+                          </div>
+                        </div>
+                        <div className="list-row-end">
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-icon btn-tinted"
+                            disabled={idx === 0}
+                            aria-label="Subir"
+                            onClick={() => {
+                              const next = [...editingPlan.items];
+                              [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                              setEditingPlan({ ...editingPlan, items: next });
+                            }}
+                          >
+                            <ArrowUp size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-icon btn-tinted"
+                            disabled={idx === editingPlan.items.length - 1}
+                            aria-label="Bajar"
+                            onClick={() => {
+                              const next = [...editingPlan.items];
+                              [next[idx], next[idx + 1]] = [next[idx + 1], next[idx]];
+                              setEditingPlan({ ...editingPlan, items: next });
+                            }}
+                          >
+                            <ArrowDown size={14} />
+                          </button>
+                          <select
+                            aria-label="Tono"
+                            value={item.key}
+                            onChange={(e) => {
+                              const next = [...editingPlan.items];
+                              next[idx] = { ...next[idx], key: e.target.value };
+                              setEditingPlan({ ...editingPlan, items: next });
+                            }}
+                            style={{ width: 78, minHeight: 36, padding: '4px 8px' }}
+                          >
+                            {MUSICAL_KEYS.map((k) => (
+                              <option key={k} value={k}>
+                                {k}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-icon btn-danger"
+                            aria-label="Quitar"
+                            onClick={() => {
+                              const next = editingPlan.items.filter((_, i) => i !== idx);
+                              setEditingPlan({ ...editingPlan, items: next });
+                            }}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
-            {/* Crew editor */}
-            <div className="stack" style={{ gap: 8 }}>
-              <strong>Servidores asignados</strong>
+            {/* Crew */}
+            <div className="stack-sm">
+              <strong>Servidores</strong>
               <div className="grid-2">
                 {CREW_ROLES.map((role) => (
                   <div key={role} className="field">
@@ -778,7 +830,7 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
                       id={`crew-${role}`}
                       type="text"
                       value={editingPlan.crew?.[role] || ''}
-                      placeholder="Nombre del servidor"
+                      placeholder="Nombre"
                       onChange={(e) =>
                         setEditingPlan({
                           ...editingPlan,
@@ -791,10 +843,7 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
               </div>
             </div>
 
-            <div className="row-between" style={{ justifyContent: 'flex-end' }}>
-              <button type="button" className="btn" onClick={() => plannerDialogRef.current?.close()}>
-                Cancelar
-              </button>
+            <div className="grid-2">
               <button
                 type="button"
                 className="btn btn-ok"
@@ -806,10 +855,10 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
                   plannerDialogRef.current?.close();
                 }}
               >
-                <MessageCircle size={16} /> Guardar y enviar a WhatsApp
+                <MessageCircle size={16} /> Guardar + WhatsApp
               </button>
               <button type="submit" className="btn btn-primary">
-                Guardar setlist
+                Guardar cambios
               </button>
             </div>
           </form>

@@ -6,3 +6,7 @@ dist
 .DS_Store
 *.log
 .netlify
+.firebase
+.impeccable/config.local.json
+.impeccable/review
+.impeccable/build

@@ -1,10 +1,20 @@
 import React, { useState } from 'react';
-import { Crown, Eye, EyeOff, LogIn, Music, ShieldCheck, UserPlus, Users } from 'lucide-react';
+import { ChevronRight, Crown, Eye, EyeOff, Music, ShieldCheck, Users } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { CREW_ROLES } from '../types';
 
 export function AuthGate() {
-  const { mode, groups, churchSettings, loginWithGoogle, loginWithEmail, registerWithEmail, resetPassword, loginDemoAs } = useApp();
+  const {
+    mode,
+    groups,
+    churchSettings,
+    loginWithGoogle,
+    loginWithEmail,
+    registerWithEmail,
+    resetPassword,
+    loginDemoAs,
+  } = useApp();
+
   const inviteGroupId =
     typeof window !== 'undefined'
       ? new URLSearchParams(window.location.search).get('invite') || ''
@@ -64,102 +74,106 @@ export function AuthGate() {
   return (
     <div className="auth-page">
       <div className="auth-card stack">
-        <div className="row-wrap" style={{ justifyContent: 'center', textAlign: 'center', flexDirection: 'column' }}>
+        <div className="stack-sm" style={{ alignItems: 'center', textAlign: 'center' }}>
           <img
             src={churchSettings.logoUrl || '/ipc-logo.jpg'}
             alt={`Logo ${churchSettings.churchName}`}
-            className="brand-logo"
-            style={{ width: 84, height: 84 }}
+            style={{
+              width: 72,
+              height: 72,
+              borderRadius: 18,
+              objectFit: 'cover',
+              border: '2px solid var(--accent)',
+              boxShadow: 'var(--shadow-sm)',
+            }}
           />
           <div>
-            <h1 style={{ fontSize: '1.75rem' }}>{churchSettings.churchName}</h1>
-            <p className="muted" style={{ margin: '4px 0 0' }}>
-              {churchSettings.subtitle || 'Gestor de Repertorio, Acordes y Setlists Dominicales'}
+            <h1>{churchSettings.churchName}</h1>
+            <p className="muted" style={{ margin: '4px 0 0', fontSize: '0.92rem' }}>
+              {churchSettings.subtitle || 'Repertorio, Atril en Vivo y Setlists'}
             </p>
           </div>
           {inviteGroupId && (
-            <span className="pill pill-ok">
-              Fuiste invitado a unirte al equipo de alabanza
-            </span>
-          )}
-          {mode === 'demo' && (
-            <span className="pill pill-accent">
-              Modo Demo activo · Listo para conectar Firebase
-            </span>
+            <span className="pill pill-ok">Invitación activa para unirte al equipo</span>
           )}
         </div>
 
         {!selectedRole ? (
           <div className="stack">
-            <div style={{ textAlign: 'center' }}>
-              <h2 style={{ border: 'none', padding: 0, fontSize: '1.2rem' }}>
-                ¿Cómo deseas ingresar?
-              </h2>
-              <p className="muted" style={{ margin: '4px 0 0', fontSize: '0.92rem' }}>
-                Elige tu perfil para continuar con el registro o inicio de sesión.
-              </p>
-            </div>
-
-            <div className="role-choice-grid">
+            <div className="list-group">
               <button
                 type="button"
-                className="role-choice-btn"
-                onClick={() => {
-                  setSelectedRole('admin');
-                  setAuthTab('register');
-                }}
-              >
-                <ShieldCheck size={28} color="var(--accent)" />
-                <strong style={{ fontSize: '1.05rem' }}>Soy Administrador / Líder</strong>
-                <span className="muted" style={{ fontSize: '0.84rem' }}>
-                  Crea hasta 3 grupos de alabanza, planifica domingos, aprueba propuestas y gestiona integrantes.
-                </span>
-              </button>
-
-              <button
-                type="button"
-                className="role-choice-btn"
+                className="list-row"
                 onClick={() => {
                   setSelectedRole('musician');
                   setAuthTab('register');
                 }}
               >
-                <Music size={28} color="var(--accent)" />
-                <strong style={{ fontSize: '1.05rem' }}>Soy Integrante del Grupo</strong>
-                <span className="muted" style={{ fontSize: '0.84rem' }}>
-                  Consulta las canciones del próximo domingo, cambia tonalidades y propón canciones al equipo.
-                </span>
+                <div className="row-wrap" style={{ flex: 1, flexWrap: 'nowrap', gap: 12 }}>
+                  <span className="spine-num" style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}>
+                    <Music size={18} strokeWidth={1.8} />
+                  </span>
+                  <div className="list-row-main">
+                    <div className="list-row-title">Soy Integrante del Grupo</div>
+                    <div className="list-row-sub">
+                      Ver setlist del domingo, abrir el atril de acordes y proponer canciones
+                    </div>
+                  </div>
+                </div>
+                <ChevronRight size={18} className="muted" />
+              </button>
+
+              <button
+                type="button"
+                className="list-row"
+                onClick={() => {
+                  setSelectedRole('admin');
+                  setAuthTab('register');
+                }}
+              >
+                <div className="row-wrap" style={{ flex: 1, flexWrap: 'nowrap', gap: 12 }}>
+                  <span className="spine-num" style={{ background: 'var(--surface-2)' }}>
+                    <ShieldCheck size={18} strokeWidth={1.8} />
+                  </span>
+                  <div className="list-row-main">
+                    <div className="list-row-title">Soy Líder / Administrador</div>
+                    <div className="list-row-sub">
+                      Dirigir en vivo, armar domingos y eventos, gestionar hasta 3 grupos y avisos push
+                    </div>
+                  </div>
+                </div>
+                <ChevronRight size={18} className="muted" />
               </button>
             </div>
 
             {mode === 'demo' && (
-              <div className="card" style={{ background: 'var(--surface-2)', padding: 14 }}>
-                <div className="muted" style={{ fontSize: '0.82rem', fontWeight: 700, marginBottom: 8 }}>
-                  ACCESO RÁPIDO DE PRUEBA (MODO DEMO)
+              <div className="surface-tinted stack-sm">
+                <div className="muted" style={{ fontSize: '0.78rem', fontWeight: 600 }}>
+                  Vista rápida de demostración
                 </div>
                 <div className="row-wrap">
                   <button type="button" className="btn btn-sm btn-primary" onClick={() => loginDemoAs('superadmin')}>
-                    <Crown size={15} /> Superadmin
+                    <Crown size={14} /> Superadmin
                   </button>
                   <button type="button" className="btn btn-sm btn-soft" onClick={() => loginDemoAs('admin')}>
-                    <ShieldCheck size={15} /> Admin / Líder
+                    <ShieldCheck size={14} /> Líder
                   </button>
                   <button type="button" className="btn btn-sm" onClick={() => loginDemoAs('musician')}>
-                    <Users size={15} /> Integrante (Músico)
+                    <Users size={14} /> Músico
                   </button>
                 </div>
               </div>
             )}
           </div>
         ) : (
-          <div className="stack">
+          <div className="surface-panel stack">
             <div className="row-between">
               <span className="pill pill-accent">
-                {selectedRole === 'admin' ? 'Perfil: Administrador / Líder' : 'Perfil: Integrante del grupo'}
+                {selectedRole === 'admin' ? 'Líder / Administrador' : 'Integrante del grupo'}
               </span>
               <button
                 type="button"
-                className="btn btn-sm"
+                className="btn btn-sm btn-tinted"
                 onClick={() => {
                   setSelectedRole(null);
                   setError('');
@@ -169,45 +183,43 @@ export function AuthGate() {
               </button>
             </div>
 
-            <div className="row-wrap">
+            <div className="segmented">
               <button
                 type="button"
-                className={`btn btn-sm ${authTab === 'register' ? 'btn-primary' : ''}`}
+                className={`segmented-btn ${authTab === 'register' ? 'active' : ''}`}
                 onClick={() => setAuthTab('register')}
               >
-                <UserPlus size={15} /> Registrarse / Solicitar acceso
+                Crear cuenta
               </button>
               <button
                 type="button"
-                className={`btn btn-sm ${authTab === 'login' ? 'btn-primary' : ''}`}
+                className={`segmented-btn ${authTab === 'login' ? 'active' : ''}`}
                 onClick={() => setAuthTab('login')}
               >
-                <LogIn size={15} /> Ya tengo cuenta
+                Ya tengo cuenta
               </button>
             </div>
 
             <button
               type="button"
-              className="btn"
+              className="btn btn-block"
               onClick={handleGoogle}
               disabled={busy}
-              style={{ width: '100%', fontWeight: 700 }}
             >
               <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
-                <path fill="#EA4335" d="M12 10.2v3.9h5.4c-.2 1.3-1.5 3.8-5.4 3.8-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.4 14.6 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.8 9.1-9.2 0-.6-.1-1.1-.2-1.6H12z" />
+                <path
+                  fill="#EA4335"
+                  d="M12 10.2v3.9h5.4c-.2 1.3-1.5 3.8-5.4 3.8-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.4 14.6 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.8 9.1-9.2 0-.6-.1-1.1-.2-1.6H12z"
+                />
               </svg>
-              Continuar con cuenta de Google
+              Continuar con Google
             </button>
 
-            <div style={{ textAlign: 'center', fontSize: '0.82rem' }} className="muted">
-              — o completa el formulario con correo —
-            </div>
-
-            <form onSubmit={handleSubmit} className="stack" noValidate={false}>
+            <form onSubmit={handleSubmit} className="stack-sm">
               {authTab === 'register' && (
                 <>
                   <div className="field">
-                    <label htmlFor="reg-name">Nombre completo *</label>
+                    <label htmlFor="reg-name">Nombre</label>
                     <input
                       id="reg-name"
                       name="displayName"
@@ -222,7 +234,7 @@ export function AuthGate() {
 
                   <div className="grid-2">
                     <div className="field">
-                      <label htmlFor="reg-instrument">Instrumento / Rol</label>
+                      <label htmlFor="reg-instrument">Instrumento o voz</label>
                       <select
                         id="reg-instrument"
                         name="instrument"
@@ -240,7 +252,7 @@ export function AuthGate() {
 
                     {selectedRole === 'musician' && groups.length > 0 && (
                       <div className="field">
-                        <label htmlFor="reg-group">Grupo al que solicitas acceso</label>
+                        <label htmlFor="reg-group">Grupo</label>
                         <select
                           id="reg-group"
                           name="requestedGroupId"
@@ -260,7 +272,7 @@ export function AuthGate() {
               )}
 
               <div className="field">
-                <label htmlFor="auth-email">Correo electrónico *</label>
+                <label htmlFor="auth-email">Correo electrónico</label>
                 <input
                   id="auth-email"
                   name="email"
@@ -277,7 +289,7 @@ export function AuthGate() {
               </div>
 
               <div className="field">
-                <label htmlFor="auth-password">Contraseña *</label>
+                <label htmlFor="auth-password">Contraseña</label>
                 <div style={{ position: 'relative' }}>
                   <input
                     id="auth-password"
@@ -289,7 +301,7 @@ export function AuthGate() {
                     placeholder="Mínimo 6 caracteres"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    style={{ paddingRight: 48 }}
+                    style={{ paddingRight: 46 }}
                   />
                   <button
                     type="button"
@@ -314,19 +326,19 @@ export function AuthGate() {
               </div>
 
               {error && (
-                <div role="alert" className="pill pill-danger" style={{ padding: '10px 12px', borderRadius: 8 }}>
+                <div role="alert" className="pill pill-danger" style={{ padding: '10px 12px', borderRadius: 12 }}>
                   {error}
                 </div>
               )}
 
-              <button type="submit" className="btn btn-primary" disabled={busy} style={{ width: '100%' }}>
+              <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
                 {busy
                   ? 'Procesando...'
                   : authTab === 'register'
                     ? selectedRole === 'admin'
-                      ? 'Registrarme como Administrador'
+                      ? 'Crear cuenta de Líder'
                       : 'Solicitar acceso al grupo'
-                    : 'Iniciar sesión'}
+                    : 'Entrar'}
               </button>
 
               {authTab === 'login' && (
@@ -339,11 +351,11 @@ export function AuthGate() {
                     try {
                       await resetPassword(email);
                     } catch (err) {
-                      setError(err instanceof Error ? err.message : 'Error enviando correo de recuperación.');
+                      setError(err instanceof Error ? err.message : 'Error enviando enlace.');
                     }
                   }}
                 >
-                  ¿Olvidaste tu contraseña? Enviar enlace de recuperación
+                  ¿Olvidaste tu contraseña?
                 </button>
               )}
             </form>
