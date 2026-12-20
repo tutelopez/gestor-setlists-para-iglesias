@@ -70,15 +70,23 @@ export interface ServiceSongItem {
   notes?: string;
 }
 
+export type ServiceType = 'sunday' | 'event';
+
 export interface ServicePlan {
   id: string;
   groupId: string;
-  date: string; // YYYY-MM-DD (Sunday)
+  type?: ServiceType;
+  date: string; // YYYY-MM-DD (start date)
+  endDate?: string; // Optional YYYY-MM-DD for multi-day special events
+  time?: string; // HH:mm e.g. "10:00" or "19:30"
+  eventName?: string; // e.g. "Día de Pentecostés", "Semana Santa"
   title: string;
   notes?: string;
   items: ServiceSongItem[];
   crew: Record<string, string>;
   crewConfirmations?: Record<string, CrewConfirmationStatus>;
+  autoNotifyEnabled?: boolean;
+  reminderSentAt?: string;
   updatedAt: string;
 }
 

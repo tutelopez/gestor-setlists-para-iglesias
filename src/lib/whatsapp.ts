@@ -11,9 +11,13 @@ export function buildWhatsAppSetlistMessage(
   const capitalizedDate = dateLabel.charAt(0).toUpperCase() + dateLabel.slice(1);
   const appUrl = typeof window !== 'undefined' ? window.location.origin : 'https://ipc-setlists-iglesia.netlify.app';
 
+  const timeLabel = service.time ? ` · ${service.time} hs` : '';
+  const typePrefix = service.type === 'event' ? '✨ *Evento Especial*' : '🎵 *Iglesia Puerta del Cielo*';
+
   const lines: string[] = [
-    `🎵 *Iglesia Puerta del Cielo*`,
-    `📅 *${capitalizedDate}*`,
+    typePrefix,
+    `📌 *${service.title}*`,
+    `📅 *${capitalizedDate}${timeLabel}*`,
     `🙌 Grupo: _${groupName}_`,
   ];
 

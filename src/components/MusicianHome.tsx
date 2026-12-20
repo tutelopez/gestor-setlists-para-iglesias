@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Calendar, ChevronDown, ChevronUp, Copy, ExternalLink, Lightbulb, Maximize2, MessageCircle, Music, Printer } from 'lucide-react';
+import { Bell, Calendar, ChevronDown, ChevronUp, Clock, Copy, ExternalLink, Lightbulb, Maximize2, MessageCircle, Music, Printer, Sparkles } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { daysUntilDate, formatSpanishDate } from '../lib/dates';
 import { getSemitoneDiff, parseAndTransposeLyrics } from '../lib/chords';
@@ -18,11 +18,18 @@ export function MusicianHome({ onOpenSong, onGoProposals, onGoSchedule }: Musici
   const { activeGroup, activeGroupId, nextSundayISO, services, songs, proposals, churchSettings, toggleCrewConfirmation, showToast } = useApp();
   const [showAllChords, setShowAllChords] = useState(false);
 
-  const nextService = services.find(
-    (s) => s.groupId === activeGroupId && s.date === nextSundayISO
-  );
+  const todayISO = new Date().toISOString().slice(0, 10);
+  const upcomingGroupServices = services
+    .filter((s) => s.groupId === activeGroupId && s.date >= todayISO)
+    .sort((a, b) => a.date.localeCompare(b.date) || (a.time || '10:00').localeCompare(b.time || '10:00'));
 
-  const daysLeft = daysUntilDate(nextSundayISO);
+  const nextService =
+    upcomingGroupServices[0] ||
+    services.find((s) => s.groupId === activeGroupId && s.date === nextSundayISO);
+
+  const displayDate = nextService?.date || nextSundayISO;
+  const daysLeft = daysUntilDate(displayDate);
+  const upcomingEvents = upcomingGroupServices.filter((s) => s.type === 'event' && s.id !== nextService?.id);
   const pendingProposals = proposals.filter(
     (p) => p.groupId === activeGroupId && p.status === 'pending'
   );
@@ -34,12 +41,23 @@ export function MusicianHome({ onOpenSong, onGoProposals, onGoSchedule }: Musici
       <section className="card-hero stack">
         <div className="row-between">
           <div>
-            <span className="pill pill-accent" style={{ marginBottom: 8 }}>
-              <Calendar size={14} /> Todos los domingos hay servicio ·{' '}
-              {daysLeft === 0 ? '¡Hoy!' : daysLeft === 1 ? 'Mañana' : `En ${daysLeft} días`}
-            </span>
+            <div className="row-wrap" style={{ marginBottom: 8 }}>
+              <span className="pill pill-accent">
+                {nextService?.type === 'event' ? <Sparkles size={14} /> : <Calendar size={14} />}
+                {nextService?.type === 'event' ? 'Próximo Evento Especial' : 'Próximo Servicio'} ·{' '}
+                {daysLeft === 0 ? '¡Hoy!' : daysLeft === 1 ? 'Mañana' : `En ${daysLeft} días`}
+              </span>
+              <span className="pill">
+                <Clock size={14} /> {nextService?.time || '10:00'} hs
+              </span>
+              {nextService?.autoNotifyEnabled !== false && (
+                <span className="pill pill-ok">
+                  <Bell size={13} /> Aviso auto 1h antes
+                </span>
+              )}
+            </div>
             <h2 style={{ border: 'none', padding: 0, fontSize: '1.6rem', textTransform: 'capitalize' }}>
-              {formatSpanishDate(nextSundayISO)}
+              {formatSpanishDate(displayDate)}
             </h2>
             <p className="muted" style={{ margin: '4px 0 0' }}>
               {activeGroup?.name || 'Alabanza Domingos'} · {nextService?.title || 'Culto Dominical · Iglesia Puerta del Cielo'}
@@ -254,6 +272,31 @@ export function MusicianHome({ onOpenSong, onGoProposals, onGoSchedule }: Musici
           </div>
         )}
       </section>
+
+      {upcomingEvents.length > 0 && (
+        <section className="card stack" style={{ gap: 8 }}>
+          <div className="row-between">
+            <h3>
+              <Sparkles size={17} style={{ verticalAlign: 'middle', marginRight: 6 }} />
+              Próximos Eventos Especiales ({upcomingEvents.length})
+            </h3>
+            <button type="button" className="btn btn-sm" onClick={onGoSchedule}>
+              Ver todos →
+            </button>
+          </div>
+          {upcomingEvents.slice(0, 3).map((ev) => (
+            <div key={ev.id} className="song-row" onClick={onGoSchedule}>
+              <div className="song-row-main">
+                <div className="song-row-title">{ev.title}</div>
+                <div className="song-row-meta" style={{ textTransform: 'capitalize' }}>
+                  {formatSpanishDate(ev.date)} · {ev.time || '19:30'} hs · {ev.items.length} canción(es)
+                </div>
+              </div>
+              <span className="pill pill-accent">Evento</span>
+            </div>
+          ))}
+        </section>
+      )}
 
       <div className="row-between no-print">
         <span className="muted" style={{ fontSize: '0.9rem' }}>

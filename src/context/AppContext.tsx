@@ -29,6 +29,7 @@ import {
   type LiveSession,
   type PushTokenRecord,
   type ServicePlan,
+  type ServiceType,
   type Song,
   type SongProposal,
   type SongTempo,
@@ -136,8 +137,20 @@ export interface AppContextValue {
   updateSongKey: (songId: string, newKey: string) => Promise<void>;
   importSongsBatch: (items: Array<{ title: string; artist: string; originalKey: string; tempo: SongTempo; lyricsChords: string }>) => Promise<number>;
 
-  // Services / Setlists
+  // Services / Setlists & Special Events
   saveServicePlan: (plan: ServicePlan) => Promise<void>;
+  deleteServicePlan: (serviceId: string) => Promise<void>;
+  createEventPlans: (payload: {
+    type: ServiceType;
+    title: string;
+    eventName?: string;
+    startDate: string;
+    endDate?: string;
+    time: string;
+    notes?: string;
+    autoNotifyEnabled: boolean;
+    splitMultiDay: boolean;
+  }) => Promise<number>;
   recordServicePlayed: (serviceId: string) => Promise<void>;
   toggleCrewConfirmation: (
     serviceId: string,
@@ -542,6 +555,49 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     return () => unsubLive();
   }, [mode, activeGroupId, currentUserUid, currentUser?.status]);
+
+  // 5) Automatic client-side 1-hour-before reminder watcher (supplements server FCM cron)
+  useEffect(() => {
+    if (!currentUser || currentUser.status !== 'approved') return;
+    const checkReminders = () => {
+      const now = Date.now();
+      const songMap = new Map(store.songs.map((s) => [s.id, s]));
+      for (const svc of store.services) {
+        if (svc.groupId !== activeGroupId) continue;
+        if (svc.autoNotifyEnabled === false) continue;
+        const [y, m, d] = svc.date.split('-').map(Number);
+        if (!y || !m || !d) continue;
+        const [hh, mm] = (svc.time || '10:00').split(':').map(Number);
+        const startMs = new Date(y, m - 1, d, hh || 10, mm || 0, 0).getTime();
+        const minsUntil = (startMs - now) / 60000;
+        if (minsUntil >= 0 && minsUntil <= 60) {
+          const sentKey = `ipc_local_1h_sent_${svc.id}_${svc.date}_${svc.time || '10:00'}`;
+          try {
+            if (localStorage.getItem(sentKey)) continue;
+            localStorage.setItem(sentKey, new Date().toISOString());
+          } catch {
+            // ignore
+          }
+          const preview = svc.items
+            .map((i) => {
+              const s = songMap.get(i.songId);
+              return s ? `${s.title} (${i.key})` : null;
+            })
+            .filter(Boolean)
+            .slice(0, 5)
+            .join(' · ');
+          const title = `⏰ En menos de 1 hora: ${svc.title} (${svc.time || '10:00'} hs)`;
+          const body = preview
+            ? `Setlist: ${preview}`
+            : 'Abre la app para revisar la setlist y tus acordes.';
+          void showDeviceNotification(title, body);
+        }
+      }
+    };
+    checkReminders();
+    const id = window.setInterval(checkReminders, 60_000);
+    return () => window.clearInterval(id);
+  }, [currentUser, activeGroupId, store.services, store.songs]);
 
   // Pick a sensible default active group whenever groups or user change
   useEffect(() => {
@@ -972,7 +1028,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return created.length;
   };
 
-  // --- SERVICES ---
+  // --- SERVICES & SPECIAL EVENTS ---
   const saveServicePlan = async (plan: ServicePlan) => {
     const updated: ServicePlan = { ...plan, updatedAt: new Date().toISOString() };
     if (mode === 'firebase' && db) {
@@ -989,6 +1045,86 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       });
     }
     showToast('Setlist del servicio guardada');
+  };
+
+  const deleteServicePlan = async (serviceId: string) => {
+    if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'superadmin')) return;
+    if (mode === 'firebase' && db) {
+      await deleteDoc(doc(db, 'services', serviceId));
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        services: prev.services.filter((s) => s.id !== serviceId),
+      }));
+    }
+    showToast('Servicio / evento eliminado', 'info');
+  };
+
+  const createEventPlans: AppContextValue['createEventPlans'] = async (payload) => {
+    if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'superadmin')) {
+      showToast('Solo administradores pueden crear servicios o eventos.', 'err');
+      return 0;
+    }
+    const gid = activeGroupId || store.groups[0]?.id || 'grp-domingo';
+    const now = new Date().toISOString();
+
+    const start = new Date(`${payload.startDate}T12:00:00`);
+    const end = payload.endDate ? new Date(`${payload.endDate}T12:00:00`) : start;
+    const dayCount =
+      payload.splitMultiDay && end > start
+        ? Math.min(14, Math.round((end.getTime() - start.getTime()) / 86400000) + 1)
+        : 1;
+
+    const plansToCreate: ServicePlan[] = [];
+    for (let i = 0; i < dayCount; i++) {
+      const d = new Date(start);
+      d.setDate(start.getDate() + i);
+      const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+        d.getDate()
+      ).padStart(2, '0')}`;
+      const daySuffix = dayCount > 1 ? ` · Día ${i + 1}` : '';
+      const id =
+        payload.type === 'sunday' && dayCount === 1
+          ? `${gid}_${iso}_${payload.time.replace(':', '')}`
+          : makeId(`evt-${iso}`);
+      plansToCreate.push(
+        stripUndefined<ServicePlan>({
+          id,
+          groupId: gid,
+          type: payload.type,
+          date: iso,
+          endDate: !payload.splitMultiDay && payload.endDate ? payload.endDate : undefined,
+          time: payload.time || '10:00',
+          eventName: payload.eventName?.trim() || undefined,
+          title: `${payload.title.trim()}${daySuffix}`,
+          notes: payload.notes?.trim() || undefined,
+          items: [],
+          crew: emptyCrew(),
+          autoNotifyEnabled: payload.autoNotifyEnabled,
+          updatedAt: now,
+        })
+      );
+    }
+
+    if (mode === 'firebase' && db) {
+      await Promise.all(
+        plansToCreate.map((p) =>
+          setDoc(doc(db!, 'services', p.id), stripUndefined(p as unknown as Record<string, unknown>))
+        )
+      );
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        services: [...prev.services, ...plansToCreate],
+      }));
+    }
+
+    showToast(
+      plansToCreate.length > 1
+        ? `Evento creado con ${plansToCreate.length} días y recordatorio automático 1h antes`
+        : `${payload.type === 'event' ? 'Evento especial' : 'Servicio'} creado (${payload.time} hs)`
+    );
+    return plansToCreate.length;
   };
 
   const recordServicePlayed = async (serviceId: string) => {
@@ -1586,6 +1722,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updateSongKey,
         importSongsBatch,
         saveServicePlan,
+        deleteServicePlan,
+        createEventPlans,
         recordServicePlayed,
         toggleCrewConfirmation,
         liveSession,

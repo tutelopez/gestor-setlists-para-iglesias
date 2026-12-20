@@ -68,6 +68,12 @@ service cloud.firestore {
     //   - items: list (required, <= 100 items)
     //   - crew: map (required, <= 50 entries)
     //   - crewConfirmations: map | null (optional, <= 50 entries)
+    //   - type: string | null (optional, enum: 'sunday' | 'event')
+    //   - time: string | null (optional, <= 16 chars, e.g. '10:00' or '19:30')
+    //   - endDate: string | null (optional, ISO 8601 / YYYY-MM-DD or empty, <= 64 chars)
+    //   - eventName: string | null (optional, <= 150 chars)
+    //   - autoNotifyEnabled: bool | null (optional)
+    //   - reminderSentAt: string | null (optional, ISO 8601 / YYYY-MM-DD or empty, <= 64 chars)
     //   - updatedAt: string (required, ISO 8601 / YYYY-MM-DD, <= 64 chars)
     //
     // Collection: proposals
@@ -375,7 +381,10 @@ service cloud.firestore {
     function isValidService(data, docId) {
       return hasOnlyAllowedFields(data, [
                'id', 'groupId', 'date', 'title', 'notes',
-               'items', 'crew', 'crewConfirmations', 'updatedAt'
+               'items', 'crew', 'crewConfirmations',
+               'type', 'time', 'endDate', 'eventName',
+               'autoNotifyEnabled', 'reminderSentAt',
+               'updatedAt'
              ]) &&
              hasRequiredFields(data, [
                'id', 'groupId', 'date', 'title', 'items', 'crew', 'updatedAt'
@@ -390,6 +399,14 @@ service cloud.firestore {
              data.crew is map &&
              data.crew.size() <= 50 &&
              isValidOptionalMap(data, 'crewConfirmations', 50) &&
+             (!('type' in data) || data.type == null ||
+              (data.type is string && data.type in ['sunday', 'event'])) &&
+             isValidOptionalString(data, 'time', 16) &&
+             isValidOptionalDateString(data, 'endDate') &&
+             isValidOptionalString(data, 'eventName', 150) &&
+             (!('autoNotifyEnabled' in data) || data.autoNotifyEnabled == null ||
+              data.autoNotifyEnabled is bool) &&
+             isValidOptionalDateString(data, 'reminderSentAt') &&
              isValidDateOrIsoString(data.updatedAt);
     }
 
@@ -597,7 +614,9 @@ service cloud.firestore {
                           request.resource.data.diff(resource.data).affectedKeys()
                             .hasOnly(['crewConfirmations', 'updatedAt']) &&
                           areImmutableFieldsUnchanged([
-                            'groupId', 'date', 'title', 'notes', 'items', 'crew'
+                            'groupId', 'date', 'title', 'notes', 'items', 'crew',
+                            'type', 'time', 'endDate', 'eventName',
+                            'autoNotifyEnabled', 'reminderSentAt'
                           ]))
                        );
 
