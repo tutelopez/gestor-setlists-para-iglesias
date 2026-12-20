@@ -59,3 +59,82 @@ export function daysUntilDate(iso: string): number {
   const target = parseISODate(iso);
   return Math.round((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
 }
+
+export interface ComputedNextRehearsal {
+  date: string; // Effective YYYY-MM-DD
+  time: string; // Effective HH:mm
+  regularDate: string; // What the fixed weekly date would have been
+  followingRehearsalDate: string; // Next week's regular rehearsal YYYY-MM-DD (for postponing)
+  isOverridden: boolean;
+  overrideReason?: string;
+}
+
+/**
+ * Computes the next upcoming rehearsal from a fixed weekly weekday + time,
+ * honoring a one-time date/time override and automatically reverting to the
+ * fixed weekly schedule once that occurrence has passed.
+ */
+export function getNextRehearsalOccurrence(
+  config: {
+    weekday: number;
+    time: string;
+    overrideOriginalDate?: string;
+    overrideNewDate?: string;
+    overrideNewTime?: string;
+    overrideReason?: string;
+  },
+  from = new Date()
+): ComputedNextRehearsal {
+  const today = new Date(from.getFullYear(), from.getMonth(), from.getDate());
+  const todayISO = toISODate(today);
+
+  // Find next occurrence of `config.weekday` (including today if rehearsal time hasn't passed by >2h)
+  const currentDay = today.getDay();
+  let diff = (config.weekday - currentDay + 7) % 7;
+  if (diff === 0) {
+    const [hh, mm] = (config.time || '18:30').split(':').map(Number);
+    const rehearsalEndToday = new Date(
+      from.getFullYear(),
+      from.getMonth(),
+      from.getDate(),
+      (hh || 18) + 2,
+      mm || 30
+    );
+    if (from > rehearsalEndToday) {
+      diff = 7;
+    }
+  }
+
+  const regularTarget = new Date(today);
+  regularTarget.setDate(today.getDate() + diff);
+  const regularISO = toISODate(regularTarget);
+
+  const followingTarget = new Date(regularTarget);
+  followingTarget.setDate(regularTarget.getDate() + 7);
+  const followingISO = toISODate(followingTarget);
+
+  // Check if there is an active one-time override for this cycle (or an upcoming overrideNewDate >= today)
+  if (
+    config.overrideNewDate &&
+    config.overrideNewDate >= todayISO &&
+    (!config.overrideOriginalDate || config.overrideOriginalDate === regularISO || config.overrideOriginalDate >= todayISO)
+  ) {
+    return {
+      date: config.overrideNewDate,
+      time: config.overrideNewTime || config.time || '18:30',
+      regularDate: regularISO,
+      followingRehearsalDate: followingISO,
+      isOverridden: config.overrideNewDate !== regularISO || Boolean(config.overrideNewTime && config.overrideNewTime !== config.time),
+      overrideReason: config.overrideReason,
+    };
+  }
+
+  return {
+    date: regularISO,
+    time: config.time || '18:30',
+    regularDate: regularISO,
+    followingRehearsalDate: followingISO,
+    isOverridden: false,
+  };
+}
+

@@ -29,6 +29,7 @@ export function Header({ activeTab, onSelectTab }: HeaderProps) {
     activeGroupId,
     setActiveGroupId,
     proposals,
+    rehearsalSongs,
     users,
     churchSettings,
     notifications,
@@ -43,9 +44,13 @@ export function Header({ activeTab, onSelectTab }: HeaderProps) {
 
   const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'superadmin';
 
-  const pendingProposalsCount = proposals.filter(
-    (p) => p.status === 'pending' && (!activeGroupId || p.groupId === activeGroupId)
-  ).length;
+  const pendingProposalsCount =
+    proposals.filter(
+      (p) => p.status === 'pending' && (!activeGroupId || p.groupId === activeGroupId)
+    ).length +
+    rehearsalSongs.filter(
+      (s) => s.status === 'studying' && (!activeGroupId || s.groupId === activeGroupId)
+    ).length;
   const pendingUsersCount = isAdmin ? users.filter((u) => u.status === 'pending').length : 0;
 
   const visibleGroups =

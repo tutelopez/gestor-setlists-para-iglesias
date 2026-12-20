@@ -20,8 +20,13 @@ import {
 import { useApp } from '../context/AppContext';
 import { daysUntilDate, formatSpanishDate } from '../lib/dates';
 import { getSemitoneDiff, parseAndTransposeLyrics } from '../lib/chords';
-import { buildWhatsAppSetlistMessage, copyTextToClipboard, openWhatsAppWithMessage } from '../lib/whatsapp';
-import { CREW_ROLES, type Song } from '../types';
+import {
+  buildWhatsAppRehearsalMessage,
+  buildWhatsAppSetlistMessage,
+  copyTextToClipboard,
+  openWhatsAppWithMessage,
+} from '../lib/whatsapp';
+import { CREW_ROLES, WEEKDAY_NAMES, type RehearsalSong, type Song } from '../types';
 import type { StageQueueContext } from './SongDetail';
 import { ChordSheet } from './ChordSheet';
 
@@ -52,6 +57,9 @@ export function MusicianHome({
     services,
     songs,
     proposals,
+    rehearsalConfig,
+    nextRehearsal,
+    rehearsalSongs,
     churchSettings,
     toggleCrewConfirmation,
     seedInitialChurchData,
@@ -83,6 +91,46 @@ export function MusicianHome({
     (p) => p.groupId === activeGroupId && p.status === 'pending'
   ).length;
   const pendingUsersCount = isAdmin ? users.filter((u) => u.status === 'pending').length : 0;
+
+  const activeStudyNewSongs = rehearsalSongs.filter(
+    (rs) =>
+      (!activeGroupId || rs.groupId === activeGroupId) &&
+      rs.status === 'studying' &&
+      rs.kind === 'new_song'
+  );
+  const activePracticeSongs = rehearsalSongs.filter(
+    (rs) =>
+      (!activeGroupId || rs.groupId === activeGroupId) &&
+      rs.status === 'studying' &&
+      rs.kind === 'repertoire_practice'
+  );
+  const rehearsalDaysLeft = daysUntilDate(nextRehearsal.date);
+
+  const openRehearsalDraftInAtril = (rs: RehearsalSong) => {
+    if (rs.songId) {
+      const repoSong = songs.find((s) => s.id === rs.songId);
+      if (repoSong) {
+        onOpenSong(repoSong, rs.suggestedKey, null, true);
+        return;
+      }
+    }
+    const draftAsSong: Song = {
+      id: rs.id,
+      groupId: rs.groupId,
+      title: rs.title,
+      artist: rs.artist,
+      originalKey: rs.suggestedKey,
+      tempo: rs.tempo,
+      bpm: rs.bpm,
+      youtubeUrl: rs.youtubeUrl,
+      rehearsalNotes: rs.rehearsalNotes || rs.note,
+      lyricsChords: rs.lyricsChords,
+      timesPlayed: 0,
+      createdBy: rs.proposedByUid,
+      updatedAt: rs.updatedAt,
+    };
+    onOpenSong(draftAsSong, rs.suggestedKey, null, true);
+  };
 
   const songMap = new Map(songs.map((s) => [s.id, s]));
 
@@ -442,6 +490,120 @@ export function MusicianHome({
           <Lightbulb size={14} /> Proponer
         </button>
       </div>
+
+      {/* Study Before Rehearsal Block (Visible on Hoy to ALL Musicians + Leader!) */}
+      <section className="surface-panel stack-sm no-print">
+        <div className="row-between" style={{ alignItems: 'flex-start' }}>
+          <div>
+            <h2 style={{ fontSize: '1.08rem', textTransform: 'capitalize' }}>
+              Ensayo · {formatSpanishDate(nextRehearsal.date)} · {nextRehearsal.time} hs
+            </h2>
+            <div className="muted" style={{ fontSize: '0.82rem', marginTop: 2 }}>
+              {nextRehearsal.isOverridden
+                ? `Cambio por única vez${
+                    nextRehearsal.overrideReason ? ` (${nextRehearsal.overrideReason})` : ''
+                  } · Fijo: ${WEEKDAY_NAMES[rehearsalConfig.weekday]}s`
+                : `Día fijo: todos los ${WEEKDAY_NAMES[rehearsalConfig.weekday]}s · ${
+                    rehearsalDaysLeft === 0
+                      ? 'Hoy'
+                      : rehearsalDaysLeft === 1
+                        ? 'Mañana'
+                        : `En ${rehearsalDaysLeft} días`
+                  } · Push 2h antes`}
+            </div>
+          </div>
+
+          <div className="row-wrap" style={{ gap: 6 }}>
+            <button
+              type="button"
+              className="btn btn-sm btn-ok"
+              title="Enviar recordatorio de ensayo por WhatsApp"
+              onClick={() => {
+                const msg = buildWhatsAppRehearsalMessage(
+                  nextRehearsal.date,
+                  nextRehearsal.time,
+                  [...activeStudyNewSongs, ...activePracticeSongs],
+                  activeGroup?.name,
+                  rehearsalConfig.notes
+                );
+                openWhatsAppWithMessage(msg);
+              }}
+            >
+              <MessageCircle size={14} /> Aviso ensayo
+            </button>
+            <button type="button" className="btn btn-sm btn-tinted" onClick={onGoProposals}>
+              {isAdmin ? 'Gestionar' : 'Ver ensayo'}
+            </button>
+          </div>
+        </div>
+
+        {activeStudyNewSongs.length > 0 ? (
+          <div className="stack-sm" style={{ paddingTop: 4 }}>
+            <div className="row-between">
+              <strong style={{ fontSize: '0.88rem', color: 'var(--accent)' }}>
+                Canciones nuevas para estudiar en casa ({activeStudyNewSongs.length})
+              </strong>
+              <span className="muted" style={{ fontSize: '0.76rem' }}>
+                Llevar aprendidas al ensayo
+              </span>
+            </div>
+
+            <div className="list-group">
+              {activeStudyNewSongs.map((rs) => (
+                <div
+                  key={rs.id}
+                  className="list-row clickable"
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => openRehearsalDraftInAtril(rs)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      openRehearsalDraftInAtril(rs);
+                    }
+                  }}
+                >
+                  <div className="list-row-main">
+                    <div className="list-row-title">
+                      {rs.title}{' '}
+                      {rs.postponedCount > 0 && (
+                        <span className="pill pill-warn">Repaso #{rs.postponedCount + 1}</span>
+                      )}
+                    </div>
+                    <div className="list-row-sub">
+                      {rs.artist} · {rs.tempo === 'rapida' ? 'Rápida' : 'Lenta'}
+                      {rs.note ? ` · ${rs.note}` : ''}
+                    </div>
+                  </div>
+                  <div className="list-row-end">
+                    {rs.youtubeUrl && (
+                      <a
+                        href={rs.youtubeUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="icon-circle-btn"
+                        style={{ width: 34, height: 34 }}
+                        aria-label={`Escuchar ${rs.title}`}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <ExternalLink size={14} />
+                      </a>
+                    )}
+                    <span className="key-badge">{rs.suggestedKey}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="muted" style={{ fontSize: '0.84rem' }}>
+            Sin canciones nuevas pendientes de estudio para este ensayo.
+            {activePracticeSongs.length > 0
+              ? ` (${activePracticeSongs.length} del repertorio para repasar)`
+              : ''}
+          </div>
+        )}
+      </section>
 
       {/* Upcoming Special Events Group */}
       {upcomingEvents.length > 0 && (

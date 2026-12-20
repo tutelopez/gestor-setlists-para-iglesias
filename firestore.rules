@@ -140,6 +140,46 @@ service cloud.firestore {
     //   - platform: string | null (optional, <= 64 chars)
     //   - updatedAt: string (required, ISO 8601 / YYYY-MM-DD, <= 64 chars)
     //
+    // Collection: rehearsalConfigs
+    // Document ID: {groupId}
+    // Fields:
+    //   - groupId: string (required, immutable, matches doc ID, 1..128 chars)
+    //   - weekday: number (required, 0..6 where 0=Sunday .. 6=Saturday)
+    //   - time: string (required, 1..16 chars, e.g. '18:30')
+    //   - notes: string | null (optional, <= 500 chars)
+    //   - overrideOriginalDate: string | null (optional, ISO 8601 / YYYY-MM-DD or empty, <= 64 chars)
+    //   - overrideNewDate: string | null (optional, ISO 8601 / YYYY-MM-DD or empty, <= 64 chars)
+    //   - overrideNewTime: string | null (optional, <= 16 chars)
+    //   - overrideReason: string | null (optional, <= 300 chars)
+    //   - autoNotifyEnabled: bool (required)
+    //   - lastReminderForDate: string | null (optional, ISO 8601 / YYYY-MM-DD or empty, <= 64 chars)
+    //   - updatedAt: string (required, ISO 8601 / YYYY-MM-DD, <= 64 chars)
+    //
+    // Collection: rehearsalSongs
+    // Document ID: {itemId}
+    // Fields:
+    //   - id: string (required, immutable, matches doc ID, 1..128 chars)
+    //   - groupId: string (required, immutable, 1..128 chars)
+    //   - kind: string (required, enum: 'new_song' | 'repertoire_practice')
+    //   - songId: string | null (optional, <= 128 chars)
+    //   - title: string (required, 1..150 chars)
+    //   - artist: string (required, 1..150 chars)
+    //   - suggestedKey: string (required, 1..20 chars)
+    //   - tempo: string (required, enum: 'lenta' | 'rapida')
+    //   - bpm: number | null (optional, 0..400)
+    //   - youtubeUrl: string | null (optional, valid http(s) URL or empty, <= 2048 chars)
+    //   - rehearsalNotes: string | null (optional, <= 2000 chars)
+    //   - lyricsChords: string (required, 0..50000 chars)
+    //   - note: string | null (optional, <= 1000 chars)
+    //   - rehearsalDate: string (required, ISO 8601 / YYYY-MM-DD, <= 64 chars)
+    //   - postponedCount: number (required, 0..100)
+    //   - status: string (required, enum: 'studying' | 'promoted' | 'practiced')
+    //   - votes: list<string> | null (optional, <= 200 items)
+    //   - proposedByUid: string (required, immutable, 1..128 chars)
+    //   - proposedByName: string (required, immutable, 1..100 chars)
+    //   - createdAt: string (required, immutable, ISO 8601 / YYYY-MM-DD, <= 64 chars)
+    //   - updatedAt: string (required, ISO 8601 / YYYY-MM-DD, <= 64 chars)
+    //
     // ===============================================================
 
     // ===============================================================
@@ -514,6 +554,71 @@ service cloud.firestore {
              isValidDateOrIsoString(data.updatedAt);
     }
 
+    function isValidRehearsalConfig(data, docId) {
+      return hasOnlyAllowedFields(data, [
+               'groupId', 'weekday', 'time', 'notes',
+               'overrideOriginalDate', 'overrideNewDate', 'overrideNewTime', 'overrideReason',
+               'autoNotifyEnabled', 'lastReminderForDate', 'updatedAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'groupId', 'weekday', 'time', 'autoNotifyEnabled', 'updatedAt'
+             ]) &&
+             isNonEmptyString(data.groupId, 128) &&
+             data.groupId == docId &&
+             data.weekday is number &&
+             data.weekday >= 0 &&
+             data.weekday <= 6 &&
+             isNonEmptyString(data.time, 16) &&
+             isValidOptionalString(data, 'notes', 500) &&
+             isValidOptionalDateString(data, 'overrideOriginalDate') &&
+             isValidOptionalDateString(data, 'overrideNewDate') &&
+             isValidOptionalString(data, 'overrideNewTime', 16) &&
+             isValidOptionalString(data, 'overrideReason', 300) &&
+             data.autoNotifyEnabled is bool &&
+             isValidOptionalDateString(data, 'lastReminderForDate') &&
+             isValidDateOrIsoString(data.updatedAt);
+    }
+
+    function isValidRehearsalSong(data, docId) {
+      return hasOnlyAllowedFields(data, [
+               'id', 'groupId', 'kind', 'songId', 'title', 'artist',
+               'suggestedKey', 'tempo', 'bpm', 'youtubeUrl', 'rehearsalNotes',
+               'lyricsChords', 'note', 'rehearsalDate', 'postponedCount',
+               'status', 'votes', 'proposedByUid', 'proposedByName',
+               'createdAt', 'updatedAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'id', 'groupId', 'kind', 'title', 'artist', 'suggestedKey',
+               'tempo', 'lyricsChords', 'rehearsalDate', 'postponedCount',
+               'status', 'proposedByUid', 'proposedByName', 'createdAt', 'updatedAt'
+             ]) &&
+             isNonEmptyString(data.id, 128) &&
+             data.id == docId &&
+             isNonEmptyString(data.groupId, 128) &&
+             data.kind in ['new_song', 'repertoire_practice'] &&
+             isValidOptionalString(data, 'songId', 128) &&
+             isNonEmptyString(data.title, 150) &&
+             isNonEmptyString(data.artist, 150) &&
+             isNonEmptyString(data.suggestedKey, 20) &&
+             data.tempo in ['lenta', 'rapida'] &&
+             (!('bpm' in data) || data.bpm == null ||
+              (data.bpm is number && data.bpm >= 0 && data.bpm <= 400)) &&
+             isValidOptionalUrl(data, 'youtubeUrl') &&
+             isValidOptionalString(data, 'rehearsalNotes', 2000) &&
+             isBoundedString(data.lyricsChords, 0, 50000) &&
+             isValidOptionalString(data, 'note', 1000) &&
+             isValidDateOrIsoString(data.rehearsalDate) &&
+             data.postponedCount is number &&
+             data.postponedCount >= 0 &&
+             data.postponedCount <= 100 &&
+             data.status in ['studying', 'promoted', 'practiced'] &&
+             isValidOptionalList(data, 'votes', 200) &&
+             isNonEmptyString(data.proposedByUid, 128) &&
+             isNonEmptyString(data.proposedByName, 100) &&
+             isValidDateOrIsoString(data.createdAt) &&
+             isValidDateOrIsoString(data.updatedAt);
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -739,6 +844,53 @@ service cloud.firestore {
       // Authenticated owner or approved admin/superadmin can delete push tokens.
       allow delete: if isAuthenticated() &&
                        (resource.data.uid == request.auth.uid || isApprovedAdmin());
+    }
+
+    // 10. Rehearsal Configs (Weekly rehearsal schedule & one-time overrides per group)
+    match /rehearsalConfigs/{groupId} {
+      // All approved users can read rehearsal schedules.
+      allow read: if isApprovedUser();
+
+      // Only approved admin/superadmin can create, update, or delete rehearsal configs.
+      allow create: if isApprovedAdmin() &&
+                       isValidRehearsalConfig(request.resource.data, groupId);
+
+      allow update: if isApprovedAdmin() &&
+                       isValidRehearsalConfig(request.resource.data, groupId) &&
+                       areImmutableFieldsUnchanged(['groupId']);
+
+      allow delete: if isApprovedAdmin();
+    }
+
+    // 11. Rehearsal Songs (Weekly Rehearsal & New-Song Study Pipeline)
+    match /rehearsalSongs/{itemId} {
+      // All approved users can read rehearsal & study songs.
+      allow read: if isApprovedUser();
+
+      // Any approved user can propose/add a rehearsal song in 'studying' status under their own UID.
+      allow create: if isApprovedUser() &&
+                       isValidRehearsalSong(request.resource.data, itemId) &&
+                       request.resource.data.proposedByUid == request.auth.uid &&
+                       request.resource.data.status == 'studying';
+
+      // Approved admin/superadmin can perform full validated updates (preserving immutable fields);
+      // any approved user can cast/toggle votes on a 'studying' item (modifying ONLY votes and updatedAt).
+      allow update: if isValidRehearsalSong(request.resource.data, itemId) &&
+                       areImmutableFieldsUnchanged([
+                         'id', 'groupId', 'proposedByUid', 'proposedByName', 'createdAt'
+                       ]) && (
+                         isApprovedAdmin() ||
+                         (isApprovedUser() &&
+                          resource.data.status == 'studying' &&
+                          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['votes', 'updatedAt']))
+                       );
+
+      // Approved admin/superadmin can delete any rehearsal song;
+      // proposer can delete their own item while still in 'studying' status.
+      allow delete: if isApprovedAdmin() ||
+                       (isApprovedUser() &&
+                        resource.data.proposedByUid == request.auth.uid &&
+                        resource.data.status == 'studying');
     }
 
     // Default deny all other paths

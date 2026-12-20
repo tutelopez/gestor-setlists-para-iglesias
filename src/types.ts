@@ -160,4 +160,56 @@ export interface PushTokenRecord {
   updatedAt: string;
 }
 
+export const WEEKDAY_NAMES = [
+  'Domingo',
+  'Lunes',
+  'Martes',
+  'Miércoles',
+  'Jueves',
+  'Viernes',
+  'Sábado',
+] as const;
+
+export interface RehearsalConfig {
+  groupId: string;
+  weekday: number; // 0 = Domingo .. 6 = Sábado (default 6 = Sábado)
+  time: string; // HH:mm e.g. "18:30"
+  notes?: string;
+  overrideOriginalDate?: string; // YYYY-MM-DD of regular day being moved once
+  overrideNewDate?: string; // YYYY-MM-DD of one-time replacement rehearsal
+  overrideNewTime?: string; // Optional HH:mm for the one-time override
+  overrideReason?: string;
+  autoNotifyEnabled: boolean; // 2 hours before rehearsal
+  lastReminderForDate?: string;
+  updatedAt: string;
+}
+
+export type RehearsalSongKind = 'new_song' | 'repertoire_practice';
+export type RehearsalSongStatus = 'studying' | 'promoted' | 'practiced';
+
+export interface RehearsalSong {
+  id: string;
+  groupId: string;
+  kind: RehearsalSongKind;
+  songId?: string;
+  title: string;
+  artist: string;
+  suggestedKey: string;
+  tempo: SongTempo;
+  bpm?: number;
+  youtubeUrl?: string;
+  rehearsalNotes?: string;
+  lyricsChords: string;
+  note?: string;
+  rehearsalDate: string; // YYYY-MM-DD
+  postponedCount: number;
+  status: RehearsalSongStatus;
+  votes?: string[];
+  proposedByUid: string;
+  proposedByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+
 

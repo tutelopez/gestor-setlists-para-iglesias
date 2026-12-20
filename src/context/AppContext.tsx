@@ -19,7 +19,7 @@ import {
 } from 'firebase/firestore';
 import { auth, db, googleProvider, isFirebaseConfigured } from '../lib/firebase';
 import { buildSeedData, SUPERADMIN_EMAIL } from '../lib/seed';
-import { getNextSundayISO } from '../lib/dates';
+import { getNextRehearsalOccurrence, getNextSundayISO, parseISODate, toISODate, type ComputedNextRehearsal } from '../lib/dates';
 import {
   CREW_ROLES,
   MAX_GROUPS_PER_ADMIN,
@@ -28,6 +28,9 @@ import {
   type LeaderNotification,
   type LiveSession,
   type PushTokenRecord,
+  type RehearsalConfig,
+  type RehearsalSong,
+  type RehearsalSongKind,
   type ServicePlan,
   type ServiceType,
   type Song,
@@ -62,6 +65,8 @@ interface LocalStore {
   songs: Song[];
   services: ServicePlan[];
   proposals: SongProposal[];
+  rehearsalConfigs?: RehearsalConfig[];
+  rehearsalSongs?: RehearsalSong[];
 }
 
 function loadLocalStore(): LocalStore {
@@ -201,6 +206,52 @@ export interface AppContextValue {
   }) => Promise<{ dispatched: number; mode: string }>;
   deleteNotification: (id: string) => Promise<void>;
   markNotificationsRead: () => void;
+
+  // Weekly Rehearsal & New-Song Study Pipeline
+  rehearsalConfig: RehearsalConfig;
+  nextRehearsal: ComputedNextRehearsal;
+  rehearsalSongs: RehearsalSong[];
+  saveRehearsalConfig: (patch: {
+    weekday: number;
+    time: string;
+    notes?: string;
+    autoNotifyEnabled: boolean;
+    overrideOriginalDate?: string;
+    overrideNewDate?: string;
+    overrideNewTime?: string;
+    overrideReason?: string;
+  }) => Promise<void>;
+  proposeRehearsalSong: (payload: {
+    kind: RehearsalSongKind;
+    songId?: string;
+    title: string;
+    artist: string;
+    suggestedKey: string;
+    tempo: SongTempo;
+    bpm?: number;
+    youtubeUrl?: string;
+    lyricsChords?: string;
+    note?: string;
+  }) => Promise<void>;
+  updateRehearsalSongDraft: (
+    id: string,
+    patch: {
+      title: string;
+      artist: string;
+      suggestedKey: string;
+      tempo: SongTempo;
+      bpm?: number;
+      youtubeUrl?: string;
+      rehearsalNotes?: string;
+      lyricsChords: string;
+      note?: string;
+    }
+  ) => Promise<void>;
+  toggleRehearsalSongVote: (id: string) => Promise<void>;
+  promoteRehearsalSongToRepertoire: (id: string) => Promise<void>;
+  markRehearsalPracticeDone: (id: string) => Promise<void>;
+  postponeRehearsalSong: (id: string) => Promise<void>;
+  deleteRehearsalSong: (id: string) => Promise<void>;
 
   // Backup & Seed
   exportBackupJSON: () => string;
@@ -495,6 +546,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       },
       (err) => console.warn('PushTokens listener:', err.message)
     );
+    const unsubRehearsalConfigs = onSnapshot(
+      collection(db, 'rehearsalConfigs'),
+      (snap) => {
+        const list = snap.docs.map((d) => d.data() as RehearsalConfig);
+        setStore((prev) => ({ ...prev, rehearsalConfigs: list }));
+      },
+      (err) => console.warn('RehearsalConfigs listener:', err.message)
+    );
+    const unsubRehearsalSongs = onSnapshot(
+      collection(db, 'rehearsalSongs'),
+      (snap) => {
+        const list = snap.docs.map((d) => d.data() as RehearsalSong);
+        setStore((prev) => ({ ...prev, rehearsalSongs: list }));
+      },
+      (err) => console.warn('RehearsalSongs listener:', err.message)
+    );
 
     let unsubFcm: (() => void) | undefined;
     void subscribeForegroundFcm((title, body) => {
@@ -511,6 +578,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       unsubProposals();
       unsubNotifications();
       unsubTokens();
+      unsubRehearsalConfigs();
+      unsubRehearsalSongs();
       unsubFcm?.();
     };
   }, [mode, currentUserUid, currentUser?.status]);
@@ -556,6 +625,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => unsubLive();
   }, [mode, activeGroupId, currentUserUid, currentUser?.status]);
 
+  const rehearsalConfig = useMemo<RehearsalConfig>(() => {
+    const gid = activeGroupId || store.groups[0]?.id || 'grp-domingo';
+    const found = (store.rehearsalConfigs || []).find((c) => c.groupId === gid);
+    return (
+      found || {
+        groupId: gid,
+        weekday: 6, // Sábado por defecto
+        time: '18:30',
+        autoNotifyEnabled: true,
+        updatedAt: '',
+      }
+    );
+  }, [store.rehearsalConfigs, store.groups, activeGroupId]);
+
+  const nextRehearsal = useMemo<ComputedNextRehearsal>(
+    () => getNextRehearsalOccurrence(rehearsalConfig),
+    [rehearsalConfig]
+  );
+
+  const rehearsalSongs = useMemo<RehearsalSong[]>(
+    () => store.rehearsalSongs || [],
+    [store.rehearsalSongs]
+  );
+
   // 5) Automatic client-side 1-hour-before reminder watcher (supplements server FCM cron)
   useEffect(() => {
     if (!currentUser || currentUser.status !== 'approved') return;
@@ -593,11 +686,47 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           void showDeviceNotification(title, body);
         }
       }
+
+      // Check 2-hour-before rehearsal reminder (applies to ALL musicians + leader!)
+      if (rehearsalConfig.autoNotifyEnabled !== false) {
+        const [ry, rm, rd] = nextRehearsal.date.split('-').map(Number);
+        const [rhh, rmm] = (nextRehearsal.time || '18:30').split(':').map(Number);
+        if (ry && rm && rd) {
+          const rehStartMs = new Date(ry, rm - 1, rd, rhh || 18, rmm || 30, 0).getTime();
+          const minsUntilReh = (rehStartMs - now) / 60000;
+          if (minsUntilReh >= 0 && minsUntilReh <= 125) {
+            const rehKey = `ipc_local_2h_reh_${rehearsalConfig.groupId}_${nextRehearsal.date}_${nextRehearsal.time}`;
+            let alreadySent = false;
+            try {
+              alreadySent = Boolean(localStorage.getItem(rehKey));
+              if (!alreadySent) localStorage.setItem(rehKey, new Date().toISOString());
+            } catch {
+              // ignore
+            }
+            if (!alreadySent) {
+              const newStudyTitles = rehearsalSongs
+                .filter(
+                  (rs) =>
+                    rs.groupId === rehearsalConfig.groupId &&
+                    rs.status === 'studying' &&
+                    rs.kind === 'new_song'
+                )
+                .map((rs) => `${rs.title} (${rs.suggestedKey})`);
+              const rTitle = `Hoy tenemos ensayo (${nextRehearsal.time} hs) — ¡No faltes!`;
+              const rBody =
+                newStudyTitles.length > 0
+                  ? `Recuerda no faltar hoy. Canción nueva para estudiar en casa y traer aprendida: ${newStudyTitles.join(', ')}.`
+                  : `Hoy tenemos ensayo de alabanza a las ${nextRehearsal.time} hs. ¡No faltes, te esperamos puntual!`;
+              void showDeviceNotification(rTitle, rBody);
+            }
+          }
+        }
+      }
     };
     checkReminders();
     const id = window.setInterval(checkReminders, 60_000);
     return () => window.clearInterval(id);
-  }, [currentUser, activeGroupId, store.services, store.songs]);
+  }, [currentUser, activeGroupId, store.services, store.songs, rehearsalConfig, nextRehearsal, rehearsalSongs]);
 
   // Pick a sensible default active group whenever groups or user change
   useEffect(() => {
@@ -1620,6 +1749,236 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     showToast(`Repertorio inicial cargado (${seededSongs.length} canciones + próximo domingo)`);
   };
 
+  // --- WEEKLY REHEARSAL & NEW-SONG STUDY PIPELINE ---
+  const saveRehearsalConfig: AppContextValue['saveRehearsalConfig'] = async (patch) => {
+    if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'superadmin')) {
+      showToast('Solo el líder puede configurar el día de ensayo.', 'err');
+      return;
+    }
+    const gid = activeGroupId || store.groups[0]?.id || 'grp-domingo';
+    const nextCfg = stripUndefined<RehearsalConfig>({
+      groupId: gid,
+      weekday: patch.weekday,
+      time: patch.time || '18:30',
+      notes: patch.notes?.trim() || undefined,
+      overrideOriginalDate: patch.overrideOriginalDate || undefined,
+      overrideNewDate: patch.overrideNewDate || undefined,
+      overrideNewTime: patch.overrideNewTime || undefined,
+      overrideReason: patch.overrideReason?.trim() || undefined,
+      autoNotifyEnabled: patch.autoNotifyEnabled,
+      lastReminderForDate: rehearsalConfig.lastReminderForDate || undefined,
+      updatedAt: new Date().toISOString(),
+    });
+
+    if (mode === 'firebase' && db) {
+      await setDoc(doc(db, 'rehearsalConfigs', gid), nextCfg);
+    } else {
+      setStore((prev) => {
+        const list = prev.rehearsalConfigs || [];
+        const exists = list.some((c) => c.groupId === gid);
+        return {
+          ...prev,
+          rehearsalConfigs: exists
+            ? list.map((c) => (c.groupId === gid ? nextCfg : c))
+            : [...list, nextCfg],
+        };
+      });
+    }
+    showToast(
+      patch.overrideNewDate
+        ? 'Cambio excepcional de ensayo guardado'
+        : 'Día de ensayo semanal actualizado'
+    );
+  };
+
+  const proposeRehearsalSong: AppContextValue['proposeRehearsalSong'] = async (payload) => {
+    if (!currentUser) return;
+    const gid = activeGroupId || store.groups[0]?.id || 'grp-domingo';
+    const now = new Date().toISOString();
+    const item = stripUndefined<RehearsalSong>({
+      id: makeId('reh'),
+      groupId: gid,
+      kind: payload.kind,
+      songId: payload.songId || undefined,
+      title: payload.title.trim(),
+      artist: payload.artist.trim() || 'Desconocido',
+      suggestedKey: payload.suggestedKey || 'C',
+      tempo: payload.tempo,
+      bpm: payload.bpm,
+      youtubeUrl: payload.youtubeUrl?.trim() || undefined,
+      lyricsChords: payload.lyricsChords ?? '',
+      note: payload.note?.trim() || undefined,
+      rehearsalDate: nextRehearsal.date,
+      postponedCount: 0,
+      status: 'studying',
+      votes: [currentUser.uid],
+      proposedByUid: currentUser.uid,
+      proposedByName: currentUser.displayName,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    if (mode === 'firebase' && db) {
+      await setDoc(doc(db, 'rehearsalSongs', item.id), item);
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        rehearsalSongs: [item, ...(prev.rehearsalSongs || [])],
+      }));
+    }
+    showToast(
+      payload.kind === 'new_song'
+        ? 'Canción nueva agregada para estudiar antes del ensayo'
+        : 'Canción del repertorio propuesta para el ensayo'
+    );
+  };
+
+  const updateRehearsalSongDraft: AppContextValue['updateRehearsalSongDraft'] = async (
+    id,
+    patch
+  ) => {
+    if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'superadmin')) return;
+    const target = (store.rehearsalSongs || []).find((s) => s.id === id);
+    if (!target) return;
+    const updated = stripUndefined<RehearsalSong>({
+      ...target,
+      title: patch.title.trim(),
+      artist: patch.artist.trim() || 'Desconocido',
+      suggestedKey: patch.suggestedKey || 'C',
+      tempo: patch.tempo,
+      bpm: patch.bpm,
+      youtubeUrl: patch.youtubeUrl?.trim() || undefined,
+      rehearsalNotes: patch.rehearsalNotes?.trim() || undefined,
+      lyricsChords: patch.lyricsChords,
+      note: patch.note?.trim() || undefined,
+      updatedAt: new Date().toISOString(),
+    });
+
+    if (mode === 'firebase' && db) {
+      await setDoc(doc(db, 'rehearsalSongs', id), updated);
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        rehearsalSongs: (prev.rehearsalSongs || []).map((s) => (s.id === id ? updated : s)),
+      }));
+    }
+    showToast('Acordes y letra en ensayo actualizados');
+  };
+
+  const toggleRehearsalSongVote = async (id: string) => {
+    if (!currentUser) return;
+    const target = (store.rehearsalSongs || []).find((s) => s.id === id);
+    if (!target || target.status !== 'studying') return;
+    const cur = target.votes || [];
+    const nextVotes = cur.includes(currentUser.uid)
+      ? cur.filter((u) => u !== currentUser.uid)
+      : [...cur, currentUser.uid];
+    const now = new Date().toISOString();
+
+    if (mode === 'firebase' && db) {
+      await updateDoc(doc(db, 'rehearsalSongs', id), { votes: nextVotes, updatedAt: now });
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        rehearsalSongs: (prev.rehearsalSongs || []).map((s) =>
+          s.id === id ? { ...s, votes: nextVotes, updatedAt: now } : s
+        ),
+      }));
+    }
+  };
+
+  const promoteRehearsalSongToRepertoire = async (id: string) => {
+    if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'superadmin')) return;
+    const target = (store.rehearsalSongs || []).find((s) => s.id === id);
+    if (!target) return;
+
+    await saveSong({
+      groupId: target.groupId,
+      title: target.title,
+      artist: target.artist,
+      originalKey: target.suggestedKey,
+      tempo: target.tempo,
+      bpm: target.bpm,
+      youtubeUrl: target.youtubeUrl,
+      rehearsalNotes: target.rehearsalNotes,
+      lyricsChords: target.lyricsChords,
+    });
+
+    const now = new Date().toISOString();
+    if (mode === 'firebase' && db) {
+      await updateDoc(doc(db, 'rehearsalSongs', id), { status: 'promoted', updatedAt: now });
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        rehearsalSongs: (prev.rehearsalSongs || []).map((s) =>
+          s.id === id ? { ...s, status: 'promoted', updatedAt: now } : s
+        ),
+      }));
+    }
+    showToast(`"${target.title}" aprobada e incorporada al repertorio oficial`);
+  };
+
+  const markRehearsalPracticeDone = async (id: string) => {
+    if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'superadmin')) return;
+    const now = new Date().toISOString();
+    if (mode === 'firebase' && db) {
+      await updateDoc(doc(db, 'rehearsalSongs', id), { status: 'practiced', updatedAt: now });
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        rehearsalSongs: (prev.rehearsalSongs || []).map((s) =>
+          s.id === id ? { ...s, status: 'practiced', updatedAt: now } : s
+        ),
+      }));
+    }
+    showToast('Marcada como ensayada');
+  };
+
+  const postponeRehearsalSong = async (id: string) => {
+    if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'superadmin')) return;
+    const target = (store.rehearsalSongs || []).find((s) => s.id === id);
+    if (!target) return;
+
+    // Advance by 7 days from whichever is later: target.rehearsalDate or nextRehearsal.date
+    const baseISO =
+      target.rehearsalDate >= nextRehearsal.date ? target.rehearsalDate : nextRehearsal.date;
+    const d = parseISODate(baseISO);
+    d.setDate(d.getDate() + 7);
+    const nextDateISO = toISODate(d);
+    const nextCount = (target.postponedCount || 0) + 1;
+    const now = new Date().toISOString();
+
+    if (mode === 'firebase' && db) {
+      await updateDoc(doc(db, 'rehearsalSongs', id), {
+        rehearsalDate: nextDateISO,
+        postponedCount: nextCount,
+        updatedAt: now,
+      });
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        rehearsalSongs: (prev.rehearsalSongs || []).map((s) =>
+          s.id === id
+            ? { ...s, rehearsalDate: nextDateISO, postponedCount: nextCount, updatedAt: now }
+            : s
+        ),
+      }));
+    }
+    showToast(`Pospuesta para el siguiente ensayo (${nextDateISO})`, 'info');
+  };
+
+  const deleteRehearsalSong = async (id: string) => {
+    if (mode === 'firebase' && db) {
+      await deleteDoc(doc(db, 'rehearsalSongs', id));
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        rehearsalSongs: (prev.rehearsalSongs || []).filter((s) => s.id !== id),
+      }));
+    }
+    showToast('Canción retirada de ensayo', 'info');
+  };
+
   // --- BACKUP ---
   const exportBackupJSON = () => {
     return JSON.stringify(
@@ -1640,6 +1999,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         songs: store.songs,
         services: store.services,
         proposals: store.proposals,
+        rehearsalConfigs: store.rehearsalConfigs || [],
+        rehearsalSongs: store.rehearsalSongs || [],
       },
       null,
       2
@@ -1747,6 +2108,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         sendLeaderNotification,
         deleteNotification,
         markNotificationsRead,
+        rehearsalConfig,
+        nextRehearsal,
+        rehearsalSongs,
+        saveRehearsalConfig,
+        proposeRehearsalSong,
+        updateRehearsalSongDraft,
+        toggleRehearsalSongVote,
+        promoteRehearsalSongToRepertoire,
+        markRehearsalPracticeDone,
+        postponeRehearsalSong,
+        deleteRehearsalSong,
         exportBackupJSON,
         importBackupJSON,
         seedInitialChurchData,

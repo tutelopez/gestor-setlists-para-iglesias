@@ -1,5 +1,60 @@
 import { formatSpanishDate } from './dates';
-import { CREW_ROLES, type ServicePlan, type Song } from '../types';
+import { CREW_ROLES, type RehearsalSong, type ServicePlan, type Song } from '../types';
+
+export function buildWhatsAppRehearsalMessage(
+  rehearsalDate: string,
+  rehearsalTime: string,
+  studySongs: RehearsalSong[],
+  groupName = 'Alabanza Domingos',
+  notes?: string
+): string {
+  const dateLabel = formatSpanishDate(rehearsalDate);
+  const capDate = dateLabel.charAt(0).toUpperCase() + dateLabel.slice(1);
+  const appUrl =
+    typeof window !== 'undefined'
+      ? window.location.origin
+      : 'https://ipc-ministerio-alabanza.web.app';
+
+  const newSongs = studySongs.filter((s) => s.kind === 'new_song' && s.status === 'studying');
+  const repSongs = studySongs.filter(
+    (s) => s.kind === 'repertoire_practice' && s.status === 'studying'
+  );
+
+  const lines: string[] = [
+    `🎸 *Recordatorio de Ensayo · Iglesia Puerta del Cielo*`,
+    `📅 *${capDate} · ${rehearsalTime} hs*`,
+    `🙌 Grupo: _${groupName}_`,
+    `⚠️ _¡Importante no faltar y llegar puntuales!_`,
+  ];
+
+  if (notes?.trim()) {
+    lines.push(`📝 _${notes.trim()}_`);
+  }
+
+  if (newSongs.length > 0) {
+    lines.push(
+      '',
+      `📚 *Canciones NUEVAS para estudiar en casa y traer aprendidas (${newSongs.length}):*`
+    );
+    newSongs.forEach((s, idx) => {
+      lines.push(
+        `${idx + 1}. *${s.title}* (${s.artist}) · Tono *${s.suggestedKey}*${
+          s.postponedCount > 0 ? ' _(repaso pendiente)_' : ''
+        }`
+      );
+    });
+  }
+
+  if (repSongs.length > 0) {
+    lines.push('', `🎶 *Del repertorio para repasar en el ensayo (${repSongs.length}):*`);
+    repSongs.forEach((s, idx) => {
+      lines.push(`${idx + 1}. *${s.title}* · Tono *${s.suggestedKey}*`);
+    });
+  }
+
+  lines.push('', `🔗 *Estudiar acordes y letras en la app:*`, appUrl);
+  return lines.join('\n');
+}
 
 export function buildWhatsAppSetlistMessage(
   service: ServicePlan,

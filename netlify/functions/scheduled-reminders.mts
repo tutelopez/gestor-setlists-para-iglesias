@@ -100,10 +100,12 @@ export default async () => {
   const baseFs = `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/(default)/documents`;
   const authHeader = { Authorization: `Bearer ${accessToken}` };
 
-  const [svcRes, songsRes, tokensRes] = await Promise.all([
+  const [svcRes, songsRes, tokensRes, rehCfgRes, rehSongsRes] = await Promise.all([
     fetch(`${baseFs}/services?pageSize=200`, { headers: authHeader }),
     fetch(`${baseFs}/songs?pageSize=300`, { headers: authHeader }),
     fetch(`${baseFs}/pushTokens?pageSize=300`, { headers: authHeader }),
+    fetch(`${baseFs}/rehearsalConfigs?pageSize=50`, { headers: authHeader }),
+    fetch(`${baseFs}/rehearsalSongs?pageSize=200`, { headers: authHeader }),
   ]);
 
   if (!svcRes.ok) {
@@ -225,6 +227,141 @@ export default async () => {
       body: JSON.stringify({
         fields: {
           reminderSentAt: { stringValue: nowIso },
+        },
+      }),
+    });
+  }
+
+  // =========================================================================
+  // PART 2: Automatic 2-hour-before Weekly Rehearsal Reminder (All Musicians + Leader)
+  // =========================================================================
+  const rehCfgDocs = rehCfgRes.ok
+    ? ((await rehCfgRes.json()) as { documents?: Array<{ name: string; fields?: Record<string, any> }> })
+        .documents || []
+    : [];
+  const rehSongDocs = rehSongsRes.ok
+    ? ((await rehSongsRes.json()) as { documents?: Array<{ fields?: Record<string, any> }> })
+        .documents || []
+    : [];
+
+  // Compute today's local date in church timezone
+  const localNow = new Date(nowMs + tzOffsetHours * 3600_000);
+  const localY = localNow.getUTCFullYear();
+  const localM = localNow.getUTCMonth() + 1;
+  const localD = localNow.getUTCDate();
+  const localDow = localNow.getUTCDay();
+  const todayLocalISO = `${localY}-${String(localM).padStart(2, '0')}-${String(localD).padStart(2, '0')}`;
+
+  for (const cfgDoc of rehCfgDocs) {
+    const f = cfgDoc.fields;
+    if (!f) continue;
+    const autoEnabled = boolVal(f, 'autoNotifyEnabled', true);
+    if (!autoEnabled) continue;
+
+    const groupId = strVal(f, 'groupId');
+    const weekday = Number(f.weekday?.integerValue ?? f.weekday?.doubleValue ?? 6);
+    const fixedTime = strVal(f, 'time') || '18:30';
+    const overrideNewDate = strVal(f, 'overrideNewDate');
+    const overrideNewTime = strVal(f, 'overrideNewTime');
+    const overrideOrigDate = strVal(f, 'overrideOriginalDate');
+    const lastSentDate = strVal(f, 'lastReminderForDate');
+
+    // Determine if today is the effective rehearsal date
+    let effectiveDate = '';
+    let effectiveTime = fixedTime;
+
+    if (overrideNewDate && overrideNewDate >= todayLocalISO) {
+      effectiveDate = overrideNewDate;
+      effectiveTime = overrideNewTime || fixedTime;
+    } else if (weekday === localDow && overrideOrigDate !== todayLocalISO) {
+      effectiveDate = todayLocalISO;
+      effectiveTime = fixedTime;
+    }
+
+    if (!effectiveDate || effectiveDate !== todayLocalISO || lastSentDate === effectiveDate) {
+      continue;
+    }
+
+    const startMs = getServiceStartTimestamp(effectiveDate, effectiveTime, tzOffsetHours);
+    if (!startMs) continue;
+
+    const minsUntil = (startMs - nowMs) / 60000;
+    // Trigger ~2 hours before rehearsal (window: 0 to 135 minutes before start)
+    if (minsUntil < 0 || minsUntil > 135) continue;
+
+    // Check active new songs to study for this group
+    const newSongsToStudy = rehSongDocs
+      .filter(
+        (rs) =>
+          strVal(rs.fields, 'groupId') === groupId &&
+          strVal(rs.fields, 'status') === 'studying' &&
+          strVal(rs.fields, 'kind') === 'new_song'
+      )
+      .map((rs) => `${strVal(rs.fields, 'title')} (${strVal(rs.fields, 'suggestedKey')})`)
+      .filter(Boolean);
+
+    const notifTitle = `Hoy tenemos ensayo (${effectiveTime} hs) — ¡No faltes!`;
+    const notifBody =
+      newSongsToStudy.length > 0
+        ? `Recuerda no faltar hoy. Canción nueva para estudiar en casa y traer aprendida: ${newSongsToStudy.join(', ')}.`
+        : `Hoy tenemos ensayo de alabanza a las ${effectiveTime} hs. ¡No faltes, te esperamos puntual!`;
+
+    const allGroupTokens = tokenDocs
+      .map((t) => ({
+        token: strVal(t.fields, 'token'),
+        gId: strVal(t.fields, 'groupId'),
+      }))
+      .filter((t) => t.token.length > 20 && (!t.gId || t.gId === groupId))
+      .map((t) => t.token);
+
+    await Promise.allSettled(
+      allGroupTokens.map((token) =>
+        fetch(fcmEndpoint, {
+          method: 'POST',
+          headers: { ...authHeader, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            message: {
+              token,
+              notification: { title: notifTitle, body: notifBody },
+              webpush: {
+                notification: {
+                  title: notifTitle,
+                  body: notifBody,
+                  icon: 'https://ipc-ministerio-alabanza.web.app/ipc-logo.jpg',
+                  badge: 'https://ipc-ministerio-alabanza.web.app/ipc-logo.jpg',
+                },
+                fcm_options: { link: 'https://ipc-ministerio-alabanza.web.app/' },
+              },
+            },
+          }),
+        })
+      )
+    );
+
+    const nowIso = new Date().toISOString();
+    const notifId = `reh-${Date.now().toString(36)}`;
+    await fetch(`${baseFs}/notifications?documentId=${notifId}`, {
+      method: 'POST',
+      headers: { ...authHeader, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fields: {
+          id: { stringValue: notifId },
+          groupId: { stringValue: groupId || 'all' },
+          title: { stringValue: notifTitle },
+          body: { stringValue: notifBody },
+          senderUid: { stringValue: 'system-scheduler' },
+          senderName: { stringValue: 'Recordatorio de Ensayo (2h antes)' },
+          createdAt: { stringValue: nowIso },
+        },
+      }),
+    });
+
+    await fetch(`${cfgDoc.name}?updateMask.fieldPaths=lastReminderForDate`, {
+      method: 'PATCH',
+      headers: { ...authHeader, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fields: {
+          lastReminderForDate: { stringValue: effectiveDate },
         },
       }),
     });

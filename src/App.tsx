@@ -17,6 +17,7 @@ function MainShell() {
   const [activeTab, setActiveTab] = useState<AppTab>('home');
   const [openSongState, setOpenSongState] = useState<{
     songId: string;
+    adHocSong?: Song;
     key?: string;
     queue?: StageQueueContext | null;
     stageMode?: boolean;
@@ -82,7 +83,9 @@ function MainShell() {
     );
   }
 
-  const openSong = openSongState ? songs.find((s) => s.id === openSongState.songId) || null : null;
+  const openSong = openSongState
+    ? songs.find((s) => s.id === openSongState.songId) || openSongState.adHocSong || null
+    : null;
 
   const handleOpenSong = (
     song: Song,
@@ -90,7 +93,14 @@ function MainShell() {
     queue?: StageQueueContext | null,
     stageMode = true
   ) => {
-    setOpenSongState({ songId: song.id, key: overrideKey, queue: queue || null, stageMode });
+    const existsInRepo = songs.some((s) => s.id === song.id);
+    setOpenSongState({
+      songId: song.id,
+      adHocSong: existsInRepo ? undefined : song,
+      key: overrideKey,
+      queue: queue || null,
+      stageMode,
+    });
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
@@ -196,7 +206,7 @@ function MainShell() {
         ) : activeTab === 'schedule' ? (
           <ScheduleView onOpenSong={handleOpenSong} />
         ) : activeTab === 'proposals' ? (
-          <ProposalsView />
+          <ProposalsView onOpenSong={handleOpenSong} />
         ) : (
           <AdminDashboard />
         )}
