@@ -1394,14 +1394,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     let dispatchResult = { dispatched: 0, mode: 'in-app-only' };
     try {
-      const res = await fetch('/.netlify/functions/send-push', {
+      const pushEndpoint =
+        (import.meta.env.VITE_PUSH_API_URL as string | undefined)?.trim() ||
+        'https://ipc-setlists-iglesia.netlify.app/.netlify/functions/send-push';
+      const res = await fetch(pushEndpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           title: notif.title,
           body: notif.body,
           tokens: targetTokens,
-          url: '/',
+          url: window.location.origin,
         }),
       });
       if (res.ok) {

@@ -71,35 +71,61 @@ async function getGoogleAccessToken(sa: ServiceAccount): Promise<string> {
   return data.access_token;
 }
 
+const ALLOWED_ORIGINS = new Set([
+  'https://ipc-ministerio-alabanza.web.app',
+  'https://ipc-ministerio-alabanza.firebaseapp.com',
+  'https://ipc-setlists-iglesia.netlify.app',
+  'http://localhost:5173',
+]);
+
+function corsHeaders(req: Request): Record<string, string> {
+  const origin = req.headers.get('origin') || '';
+  const allowOrigin = ALLOWED_ORIGINS.has(origin) ? origin : 'https://ipc-ministerio-alabanza.web.app';
+  return {
+    'Access-Control-Allow-Origin': allowOrigin,
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+  };
+}
+
 export default async (req: Request) => {
+  const headers = corsHeaders(req);
+
+  if (req.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers });
+  }
+
   if (req.method !== 'POST') {
-    return new Response('Method Not Allowed', { status: 405 });
+    return new Response('Method Not Allowed', { status: 405, headers });
   }
 
   let body: { title?: string; body?: string; tokens?: string[]; url?: string };
   try {
     body = (await req.json()) as { title?: string; body?: string; tokens?: string[]; url?: string };
   } catch {
-    return Response.json({ error: 'Invalid JSON' }, { status: 400 });
+    return Response.json({ error: 'Invalid JSON' }, { status: 400, headers });
   }
 
   const title = (body.title || '').trim();
   const message = (body.body || '').trim();
   const tokens = Array.isArray(body.tokens) ? body.tokens.filter((t) => typeof t === 'string' && t.length > 20) : [];
-  const url = body.url || '/';
+  const url = body.url || 'https://ipc-ministerio-alabanza.web.app/';
 
   if (!title || !message) {
-    return Response.json({ error: 'Missing title or body' }, { status: 400 });
+    return Response.json({ error: 'Missing title or body' }, { status: 400, headers });
   }
 
   const saRaw = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
   if (!saRaw || tokens.length === 0) {
-    return Response.json({
-      ok: true,
-      mode: 'in-app-only',
-      dispatched: 0,
-      reason: !saRaw ? 'FIREBASE_SERVICE_ACCOUNT_JSON not configured' : 'No FCM device tokens registered yet',
-    });
+    return Response.json(
+      {
+        ok: true,
+        mode: 'in-app-only',
+        dispatched: 0,
+        reason: !saRaw ? 'FIREBASE_SERVICE_ACCOUNT_JSON not configured' : 'No FCM device tokens registered yet',
+      },
+      { headers }
+    );
   }
 
   try {
@@ -123,8 +149,8 @@ export default async (req: Request) => {
                 notification: {
                   title,
                   body: message,
-                  icon: '/ipc-logo.jpg',
-                  badge: '/ipc-logo.jpg',
+                  icon: 'https://ipc-ministerio-alabanza.web.app/ipc-logo.jpg',
+                  badge: 'https://ipc-ministerio-alabanza.web.app/ipc-logo.jpg',
                 },
                 fcm_options: { link: url },
               },
@@ -135,11 +161,11 @@ export default async (req: Request) => {
     );
 
     const dispatched = results.filter((r) => r.status === 'fulfilled' && r.value.ok).length;
-    return Response.json({ ok: true, mode: 'fcm', dispatched, total: tokens.length });
+    return Response.json({ ok: true, mode: 'fcm', dispatched, total: tokens.length }, { headers });
   } catch (err) {
     return Response.json(
       { ok: false, error: err instanceof Error ? err.message : 'FCM dispatch failed' },
-      { status: 500 }
+      { status: 500, headers }
     );
   }
 };

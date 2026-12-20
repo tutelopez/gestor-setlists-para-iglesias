@@ -188,10 +188,10 @@ export default async () => {
                 notification: {
                   title: notifTitle,
                   body: notifBody,
-                  icon: '/ipc-logo.jpg',
-                  badge: '/ipc-logo.jpg',
+                  icon: 'https://ipc-ministerio-alabanza.web.app/ipc-logo.jpg',
+                  badge: 'https://ipc-ministerio-alabanza.web.app/ipc-logo.jpg',
                 },
-                fcm_options: { link: '/' },
+                fcm_options: { link: 'https://ipc-ministerio-alabanza.web.app/' },
               },
             },
           }),
