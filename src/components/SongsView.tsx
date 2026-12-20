@@ -1,7 +1,24 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { ExternalLink, Plus, Search, Sparkles, X } from 'lucide-react';
+import {
+  ExternalLink,
+  FileUp,
+  Flame,
+  Heart,
+  Plus,
+  Search,
+  Sparkles,
+  Wand2,
+  X,
+} from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { analyzeSong, searchFreeLyricsApi, type ExternalLyricsResult } from '../lib/chords';
+import {
+  analyzeSong,
+  cleanPastedChordSheet,
+  searchFreeLyricsApi,
+  searchFreeMetadataApi,
+  type ExternalLyricsResult,
+  type ExternalMetadataResult,
+} from '../lib/chords';
 import { MUSICAL_KEYS, type Song, type SongTempo } from '../types';
 
 interface SongsViewProps {
@@ -11,7 +28,7 @@ interface SongsViewProps {
 }
 
 export function SongsView({ onOpenSong, editingSongExternal, onClearEditingExternal }: SongsViewProps) {
-  const { currentUser, songs, saveSong } = useApp();
+  const { currentUser, songs, saveSong, showToast } = useApp();
   const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'superadmin';
 
   const [query, setQuery] = useState('');
@@ -29,13 +46,15 @@ export function SongsView({ onOpenSong, editingSongExternal, onClearEditingExter
   const [youtubeUrl, setYoutubeUrl] = useState('');
   const [lyricsChords, setLyricsChords] = useState('');
 
-  // Free Lyrics API search (LRCLIB)
+  // Free APIs search (LRCLIB + iTunes)
   const [apiQuery, setApiQuery] = useState('');
-  const [apiResults, setApiResults] = useState<ExternalLyricsResult[]>([]);
+  const [apiMode, setApiMode] = useState<'lyrics' | 'metadata'>('lyrics');
+  const [lyricsResults, setLyricsResults] = useState<ExternalLyricsResult[]>([]);
+  const [metaResults, setMetaResults] = useState<ExternalMetadataResult[]>([]);
   const [apiLoading, setApiLoading] = useState(false);
   const [apiError, setApiError] = useState('');
 
-  const openModal = (song?: Song) => {
+  const openModal = (song?: Song, defaultTempo?: SongTempo) => {
     if (song) {
       setEditId(song.id);
       setTitle(song.title);
@@ -50,12 +69,13 @@ export function SongsView({ onOpenSong, editingSongExternal, onClearEditingExter
       setTitle('');
       setArtist('');
       setOriginalKey('G');
-      setTempo('lenta');
+      setTempo(defaultTempo || 'lenta');
       setBpm('');
       setYoutubeUrl('');
       setLyricsChords('');
     }
-    setApiResults([]);
+    setLyricsResults([]);
+    setMetaResults([]);
     setApiError('');
     dialogRef.current?.showModal();
   };
@@ -93,6 +113,9 @@ export function SongsView({ onOpenSong, editingSongExternal, onClearEditingExter
       });
   }, [songs, query, tempoFilter, sortBy]);
 
+  const fastSongs = useMemo(() => filteredSongs.filter((s) => s.tempo === 'rapida'), [filteredSongs]);
+  const slowSongs = useMemo(() => filteredSongs.filter((s) => s.tempo === 'lenta'), [filteredSongs]);
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
@@ -109,22 +132,98 @@ export function SongsView({ onOpenSong, editingSongExternal, onClearEditingExter
     closeModal();
   };
 
-  const handleSearchLyrics = async () => {
-    if (!apiQuery.trim()) return;
+  const handleSearchExternal = async () => {
+    const q = (apiQuery || `${title} ${artist}`).trim();
+    if (!q) return;
     setApiLoading(true);
     setApiError('');
+    setLyricsResults([]);
+    setMetaResults([]);
     try {
-      const results = await searchFreeLyricsApi(apiQuery);
-      setApiResults(results);
-      if (results.length === 0) {
-        setApiError('No se encontraron letras para esa búsqueda. Prueba con otro título o artista.');
+      if (apiMode === 'lyrics') {
+        const results = await searchFreeLyricsApi(q);
+        setLyricsResults(results);
+        if (results.length === 0) {
+          setApiError('No se encontraron letras en LRCLIB. Prueba con otro título o usa los accesos a CifraClub / LaCuerda.');
+        }
+      } else {
+        const results = await searchFreeMetadataApi(q);
+        setMetaResults(results);
+        if (results.length === 0) {
+          setApiError('No se encontraron resultados en iTunes Search.');
+        }
       }
     } catch (err) {
-      setApiError(err instanceof Error ? err.message : 'Error buscando letras.');
+      setApiError(err instanceof Error ? err.message : 'Error consultando la API.');
     } finally {
       setApiLoading(false);
     }
   };
+
+  const handleCleanChords = () => {
+    if (!lyricsChords.trim()) return;
+    const { cleaned, detectedTitle, detectedArtist, detectedKey } = cleanPastedChordSheet(lyricsChords);
+    setLyricsChords(cleaned);
+    if (detectedTitle && !title.trim()) setTitle(detectedTitle);
+    if (detectedArtist && !artist.trim()) setArtist(detectedArtist);
+    if (detectedKey && (MUSICAL_KEYS as readonly string[]).includes(detectedKey)) {
+      setOriginalKey(detectedKey);
+    }
+    showToast('Formato de acordes limpiado y normalizado', 'info');
+  };
+
+  const handleImportChordProFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const { cleaned, detectedTitle, detectedArtist, detectedKey } = cleanPastedChordSheet(text);
+      setLyricsChords(cleaned);
+      if (detectedTitle) setTitle(detectedTitle);
+      else if (!title.trim()) setTitle(file.name.replace(/\.(cho|chopro|crd|txt)$/i, ''));
+      if (detectedArtist) setArtist(detectedArtist);
+      if (detectedKey && (MUSICAL_KEYS as readonly string[]).includes(detectedKey)) {
+        setOriginalKey(detectedKey);
+      }
+      showToast(`Archivo "${file.name}" importado`, 'ok');
+    } catch {
+      showToast('No se pudo leer el archivo.', 'err');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const searchTermEncoded = encodeURIComponent(`${title} ${artist}`.trim() || apiQuery.trim() || 'alabanza');
+
+  const renderSongRow = (song: Song) => (
+    <div key={song.id} className="song-row" onClick={() => onOpenSong(song)}>
+      <div className="song-row-main">
+        <div className="song-row-title">{song.title}</div>
+        <div className="song-row-meta">
+          {song.artist}
+          {song.bpm ? ` · ${song.bpm} BPM` : ''}
+          {!song.lyricsChords?.trim() && ' · sin letra aún'}
+        </div>
+      </div>
+      <div className="song-row-right">
+        <span className="pill pill-accent">{song.originalKey}</span>
+        {song.youtubeUrl && (
+          <a
+            href={song.youtubeUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="btn btn-sm"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <ExternalLink size={14} /> Escuchar
+          </a>
+        )}
+        <span className={`pill ${song.timesPlayed === 0 ? 'pill-ok' : ''}`}>
+          {song.timesPlayed === 0 ? 'Nunca' : `${song.timesPlayed}×`}
+        </span>
+      </div>
+    </div>
+  );
 
   return (
     <div className="stack">
@@ -154,15 +253,15 @@ export function SongsView({ onOpenSong, editingSongExternal, onClearEditingExter
           </div>
 
           <div className="field">
-            <label htmlFor="tempo-filter">Tipo</label>
+            <label htmlFor="tempo-filter">Vista por sección</label>
             <select
               id="tempo-filter"
               value={tempoFilter}
               onChange={(e) => setTempoFilter(e.target.value as 'all' | SongTempo)}
             >
-              <option value="all">Todas ({songs.length})</option>
-              <option value="lenta">Lentas ({songs.filter((s) => s.tempo === 'lenta').length})</option>
-              <option value="rapida">Rápidas ({songs.filter((s) => s.tempo === 'rapida').length})</option>
+              <option value="all">Ambas secciones ({songs.length})</option>
+              <option value="rapida">Solo Rápidas ({songs.filter((s) => s.tempo === 'rapida').length})</option>
+              <option value="lenta">Solo Lentas ({songs.filter((s) => s.tempo === 'lenta').length})</option>
             </select>
           </div>
 
@@ -180,48 +279,76 @@ export function SongsView({ onOpenSong, editingSongExternal, onClearEditingExter
         </div>
       </search>
 
-      {/* Song Rows */}
-      <div className="stack" style={{ gap: 8 }}>
-        {filteredSongs.length === 0 ? (
-          <div className="card" style={{ textAlign: 'center', padding: 28 }}>
-            <p className="muted" style={{ margin: 0 }}>
-              No hay canciones que coincidan con tu búsqueda.
-            </p>
-          </div>
-        ) : (
-          filteredSongs.map((song) => (
-            <div key={song.id} className="song-row" onClick={() => onOpenSong(song)}>
-              <div className="song-row-main">
-                <div className="song-row-title">{song.title}</div>
-                <div className="song-row-meta">
-                  {song.artist}
-                  {!song.lyricsChords?.trim() && ' · sin letra aún'}
+      {/* Two-Section Split Repertoire: Canciones Rápidas & Canciones Lentas */}
+      {filteredSongs.length === 0 ? (
+        <div className="card" style={{ textAlign: 'center', padding: 28 }}>
+          <p className="muted" style={{ margin: 0 }}>
+            No hay canciones que coincidan con tu búsqueda.
+          </p>
+        </div>
+      ) : (
+        <div className="stack" style={{ gap: 22 }}>
+          {(tempoFilter === 'all' || tempoFilter === 'rapida') && (
+            <section className="card card-accent stack" style={{ gap: 10 }}>
+              <div className="row-between">
+                <div className="row-wrap">
+                  <Flame size={20} color="var(--accent)" />
+                  <h3>Canciones Rápidas / Alabanza ({fastSongs.length})</h3>
                 </div>
-              </div>
-              <div className="song-row-right">
-                <span className="pill">{song.tempo === 'rapida' ? 'Rápida' : 'Lenta'}</span>
-                <span className="pill pill-accent">{song.originalKey}</span>
-                {song.youtubeUrl && (
-                  <a
-                    href={song.youtubeUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="btn btn-sm"
-                    onClick={(e) => e.stopPropagation()}
+                {isAdmin && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-soft"
+                    onClick={() => openModal(undefined, 'rapida')}
                   >
-                    <ExternalLink size={14} /> Escuchar
-                  </a>
+                    <Plus size={14} /> Agregar rápida
+                  </button>
                 )}
-                <span className={`pill ${song.timesPlayed === 0 ? 'pill-ok' : ''}`}>
-                  {song.timesPlayed === 0 ? 'Nunca' : `${song.timesPlayed}×`}
-                </span>
               </div>
-            </div>
-          ))
-        )}
-      </div>
+              {fastSongs.length === 0 ? (
+                <p className="muted" style={{ margin: 0, fontSize: '0.9rem' }}>
+                  No hay canciones rápidas en esta búsqueda.
+                </p>
+              ) : (
+                <div className="stack" style={{ gap: 8 }}>
+                  {fastSongs.map(renderSongRow)}
+                </div>
+              )}
+            </section>
+          )}
 
-      {/* Native <dialog> for Create / Edit Song with Live Analyzer & Free Lyrics API */}
+          {(tempoFilter === 'all' || tempoFilter === 'lenta') && (
+            <section className="card card-accent stack" style={{ gap: 10 }}>
+              <div className="row-between">
+                <div className="row-wrap">
+                  <Heart size={20} color="var(--accent)" />
+                  <h3>Canciones Lentas / Adoración ({slowSongs.length})</h3>
+                </div>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-soft"
+                    onClick={() => openModal(undefined, 'lenta')}
+                  >
+                    <Plus size={14} /> Agregar lenta
+                  </button>
+                )}
+              </div>
+              {slowSongs.length === 0 ? (
+                <p className="muted" style={{ margin: 0, fontSize: '0.9rem' }}>
+                  No hay canciones lentas en esta búsqueda.
+                </p>
+              ) : (
+                <div className="stack" style={{ gap: 8 }}>
+                  {slowSongs.map(renderSongRow)}
+                </div>
+              )}
+            </section>
+          )}
+        </div>
+      )}
+
+      {/* Native <dialog> for Create / Edit Song with Free APIs, Smart Shortcuts & Chord Cleaner */}
       <dialog ref={dialogRef} aria-labelledby="song-modal-title">
         <div className="stack">
           <div className="row-between">
@@ -233,16 +360,35 @@ export function SongsView({ onOpenSong, editingSongExternal, onClearEditingExter
             </button>
           </div>
 
-          {/* Free external lyrics search (LRCLIB) */}
-          <div className="card" style={{ background: 'var(--surface-2)', padding: 12 }}>
-            <div style={{ fontSize: '0.84rem', fontWeight: 700, marginBottom: 6 }}>
-              <Search size={14} style={{ verticalAlign: 'middle', marginRight: 5 }} />
-              Buscador gratis de letras (API abierta LRCLIB)
+          {/* Free API Search (LRCLIB + iTunes) + Smart CifraClub/LaCuerda Shortcuts */}
+          <div className="card stack" style={{ background: 'var(--surface-2)', padding: 12, gap: 10 }}>
+            <div className="row-between">
+              <div style={{ fontSize: '0.84rem', fontWeight: 700 }}>
+                <Search size={14} style={{ verticalAlign: 'middle', marginRight: 5 }} />
+                Buscador gratis (LRCLIB Letras + iTunes Metadatos)
+              </div>
+              <div className="row-wrap" style={{ gap: 6 }}>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${apiMode === 'lyrics' ? 'btn-primary' : ''}`}
+                  onClick={() => setApiMode('lyrics')}
+                >
+                  Letras (LRCLIB)
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${apiMode === 'metadata' ? 'btn-primary' : ''}`}
+                  onClick={() => setApiMode('metadata')}
+                >
+                  Artista / YouTube (iTunes)
+                </button>
+              </div>
             </div>
+
             <div className="row-wrap">
               <input
                 type="search"
-                placeholder="Buscar letra por título o artista..."
+                placeholder="Buscar canción o artista..."
                 value={apiQuery}
                 onChange={(e) => setApiQuery(e.target.value)}
                 style={{ flex: 1, minHeight: 40 }}
@@ -251,15 +397,55 @@ export function SongsView({ onOpenSong, editingSongExternal, onClearEditingExter
                 type="button"
                 className="btn btn-sm btn-soft"
                 disabled={apiLoading}
-                onClick={handleSearchLyrics}
+                onClick={handleSearchExternal}
               >
-                {apiLoading ? 'Buscando...' : 'Buscar letra'}
+                {apiLoading ? 'Buscando...' : 'Buscar'}
               </button>
             </div>
-            {apiError && <p className="muted" style={{ margin: '6px 0 0', fontSize: '0.82rem' }}>{apiError}</p>}
-            {apiResults.length > 0 && (
-              <div className="stack" style={{ gap: 6, marginTop: 8, maxHeight: 160, overflowY: 'auto' }}>
-                {apiResults.map((res) => (
+
+            {/* Smart shortcuts to open chords on CifraClub / LaCuerda / YouTube */}
+            <div className="row-wrap" style={{ gap: 6 }}>
+              <span className="muted" style={{ fontSize: '0.78rem' }}>Buscar acordes rápido en:</span>
+              <a
+                href={`https://www.cifraclub.com/?q=${searchTermEncoded}`}
+                target="_blank"
+                rel="noreferrer"
+                className="btn btn-sm"
+              >
+                <ExternalLink size={13} /> CifraClub
+              </a>
+              <a
+                href={`https://acordes.lacuerda.net/busca.php?canc=1&exp=${searchTermEncoded}`}
+                target="_blank"
+                rel="noreferrer"
+                className="btn btn-sm"
+              >
+                <ExternalLink size={13} /> LaCuerda.net
+              </a>
+              <a
+                href={`https://www.youtube.com/results?search_query=${searchTermEncoded}`}
+                target="_blank"
+                rel="noreferrer"
+                className="btn btn-sm"
+              >
+                <ExternalLink size={13} /> YouTube
+              </a>
+              <label className="btn btn-sm btn-soft" style={{ cursor: 'pointer' }}>
+                <FileUp size={13} /> Archivo .cho / .txt
+                <input
+                  type="file"
+                  accept=".cho,.chopro,.crd,.txt"
+                  onChange={handleImportChordProFile}
+                  style={{ display: 'none' }}
+                />
+              </label>
+            </div>
+
+            {apiError && <p className="muted" style={{ margin: 0, fontSize: '0.82rem' }}>{apiError}</p>}
+
+            {lyricsResults.length > 0 && (
+              <div className="stack" style={{ gap: 6, maxHeight: 160, overflowY: 'auto' }}>
+                {lyricsResults.map((res) => (
                   <button
                     key={res.id}
                     type="button"
@@ -269,13 +455,42 @@ export function SongsView({ onOpenSong, editingSongExternal, onClearEditingExter
                       setTitle(res.trackName);
                       setArtist(res.artistName);
                       setLyricsChords(res.plainLyrics || '');
-                      setApiResults([]);
+                      setYoutubeUrl(
+                        `https://www.youtube.com/results?search_query=${encodeURIComponent(
+                          `${res.trackName} ${res.artistName}`
+                        )}`
+                      );
+                      setLyricsResults([]);
                     }}
                   >
                     <span>
                       <strong>{res.trackName}</strong> · {res.artistName}
                     </span>
                     <span className="pill pill-accent">Importar letra</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {metaResults.length > 0 && (
+              <div className="stack" style={{ gap: 6, maxHeight: 160, overflowY: 'auto' }}>
+                {metaResults.map((res) => (
+                  <button
+                    key={res.trackId}
+                    type="button"
+                    className="btn btn-sm"
+                    style={{ justifyContent: 'space-between', textAlign: 'left' }}
+                    onClick={() => {
+                      setTitle(res.trackName);
+                      setArtist(res.artistName);
+                      setYoutubeUrl(res.youtubeSearchUrl);
+                      setMetaResults([]);
+                    }}
+                  >
+                    <span>
+                      <strong>{res.trackName}</strong> · {res.artistName}
+                    </span>
+                    <span className="pill pill-accent">Autocompletar</span>
                   </button>
                 ))}
               </div>
@@ -319,10 +534,10 @@ export function SongsView({ onOpenSong, editingSongExternal, onClearEditingExter
                 </select>
               </div>
               <div className="field">
-                <label htmlFor="s-tempo">Ritmo</label>
+                <label htmlFor="s-tempo">Sección / Ritmo</label>
                 <select id="s-tempo" value={tempo} onChange={(e) => setTempo(e.target.value as SongTempo)}>
-                  <option value="lenta">Lenta</option>
-                  <option value="rapida">Rápida</option>
+                  <option value="rapida">Rápida (Alabanza)</option>
+                  <option value="lenta">Lenta (Adoración)</option>
                 </select>
               </div>
               <div className="field">
@@ -351,7 +566,17 @@ export function SongsView({ onOpenSong, editingSongExternal, onClearEditingExter
             </div>
 
             <div className="field">
-              <label htmlFor="s-lyrics">Letra y acordes (formato CifraClub o ChordPro)</label>
+              <div className="row-between">
+                <label htmlFor="s-lyrics">Letra y acordes (CifraClub, LaCuerda o ChordPro)</label>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-soft"
+                  disabled={!lyricsChords.trim()}
+                  onClick={handleCleanChords}
+                >
+                  <Wand2 size={14} /> Limpiar formato CifraClub / LaCuerda
+                </button>
+              </div>
               <textarea
                 id="s-lyrics"
                 className="mono-input"

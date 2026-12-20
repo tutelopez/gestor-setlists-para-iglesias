@@ -2,9 +2,13 @@ import React, { useState } from 'react';
 import {
   Check,
   Crown,
+  Database,
+  Download,
+  FileUp,
   FolderPlus,
   Lightbulb,
   ShieldCheck,
+  Sparkles,
   Trash2,
   UserCheck,
   UserPlus,
@@ -19,6 +23,7 @@ export function AdminDashboard() {
     users,
     groups,
     songs,
+    services,
     proposals,
     activeGroupId,
     createGroup,
@@ -29,6 +34,10 @@ export function AdminDashboard() {
     preAuthorizeUser,
     approveProposal,
     rejectProposal,
+    exportBackupJSON,
+    importBackupJSON,
+    seedInitialChurchData,
+    showToast,
   } = useApp();
 
   const [groupName, setGroupName] = useState('');
@@ -39,6 +48,7 @@ export function AdminDashboard() {
   const [newRole, setNewRole] = useState<'admin' | 'musician'>('musician');
   const [newInstrument, setNewInstrument] = useState<string>(CREW_ROLES[0]);
   const [newGroupId, setNewGroupId] = useState<string>(activeGroupId || groups[0]?.id || '');
+  const [seeding, setSeeding] = useState(false);
 
   const isSuperadmin = currentUser?.role === 'superadmin';
   const ownedGroups = groups.filter((g) => g.adminId === currentUser?.uid);
@@ -47,6 +57,8 @@ export function AdminDashboard() {
   const pendingUsers = users.filter((u) => u.status === 'pending');
   const approvedUsers = users.filter((u) => u.status === 'approved');
   const pendingProposals = proposals.filter((p) => p.status === 'pending');
+  const fastCount = songs.filter((s) => s.tempo === 'rapida').length;
+  const slowCount = songs.filter((s) => s.tempo === 'lenta').length;
 
   const handleCreateGroup = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -64,6 +76,42 @@ export function AdminDashboard() {
     await preAuthorizeUser(newEmail, newName, newRole, newInstrument, newGroupId || activeGroupId);
     setNewEmail('');
     setNewName('');
+  };
+
+  const handleDownloadFullBackup = () => {
+    const json = exportBackupJSON();
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `respaldo-total-ipc-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Respaldo total del repertorio descargado');
+  };
+
+  const handleRestoreBackup = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      await importBackupJSON(text);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Error al restaurar respaldo', 'err');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleSeedInitial = async () => {
+    setSeeding(true);
+    try {
+      await seedInitialChurchData();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'No se pudo cargar el repertorio inicial.', 'err');
+    } finally {
+      setSeeding(false);
+    }
   };
 
   return (
@@ -88,7 +136,9 @@ export function AdminDashboard() {
         </div>
         <div className="stat-card">
           <div className="stat-value">{songs.length}</div>
-          <div className="stat-label">Canciones en Repertorio</div>
+          <div className="stat-label">
+            Canciones ({fastCount} rápidas · {slowCount} lentas)
+          </div>
         </div>
         <div className="stat-card">
           <div className="stat-value">{pendingProposals.length}</div>
@@ -99,6 +149,58 @@ export function AdminDashboard() {
           <div className="stat-label">Solicitudes de Acceso</div>
         </div>
       </div>
+
+      {/* Quick Initial Repertoire Seed when DB is empty */}
+      {songs.length === 0 && (
+        <section className="card-hero row-between">
+          <div>
+            <h3>
+              <Sparkles size={18} style={{ verticalAlign: 'middle', marginRight: 6 }} />
+              Tu repertorio en Firebase está listo para comenzar
+            </h3>
+            <p className="muted" style={{ margin: '4px 0 0', fontSize: '0.9rem' }}>
+              Puedes cargar en 1 clic el grupo base <strong>Alabanza Domingos</strong> + 5 canciones cristianas con acordes (rápidas y lentas) y el setlist del próximo domingo.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={seeding}
+            onClick={handleSeedInitial}
+          >
+            <Sparkles size={16} /> {seeding ? 'Cargando...' : 'Cargar repertorio inicial'}
+          </button>
+        </section>
+      )}
+
+      {/* Respaldo Total del Repertorio (Superadmin & Admin) */}
+      <section className="card card-accent stack">
+        <div className="row-between">
+          <div>
+            <h3>
+              <Database size={18} style={{ verticalAlign: 'middle', marginRight: 6 }} />
+              Respaldo Total del Repertorio
+            </h3>
+            <p className="muted" style={{ margin: '4px 0 0', fontSize: '0.88rem' }}>
+              Descarga o restaura una copia completa en JSON con todas las canciones ({songs.length}), grupos ({groups.length}), cronogramas ({services.length}) y propuestas ({proposals.length}).
+            </p>
+          </div>
+          <div className="row-wrap">
+            <button type="button" className="btn btn-primary" onClick={handleDownloadFullBackup}>
+              <Download size={16} /> Descargar Respaldo Total (.json)
+            </button>
+            <label className="btn" style={{ cursor: 'pointer' }}>
+              <FileUp size={16} /> Restaurar Respaldo
+              <input
+                type="file"
+                accept="application/json"
+                onChange={handleRestoreBackup}
+                style={{ display: 'none' }}
+              />
+            </label>
+          </div>
+        </div>
+      </section>
 
       {/* Grupos de Alabanza (Límite 3 por admin) */}
       <section className="card stack">

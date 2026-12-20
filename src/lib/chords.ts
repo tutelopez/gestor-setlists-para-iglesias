@@ -247,9 +247,17 @@ export interface ExternalLyricsResult {
   plainLyrics?: string;
 }
 
+export interface ExternalMetadataResult {
+  trackId: number;
+  trackName: string;
+  artistName: string;
+  collectionName?: string;
+  artworkUrl60?: string;
+  youtubeSearchUrl: string;
+}
+
 /**
  * Free, open, no-API-key lyrics search via LRCLIB (https://lrclib.net).
- * Provides a clean foundation for future chord-provider integrations.
  */
 export async function searchFreeLyricsApi(query: string): Promise<ExternalLyricsResult[]> {
   const q = query.trim();
@@ -261,3 +269,89 @@ export async function searchFreeLyricsApi(query: string): Promise<ExternalLyrics
   const data = (await res.json()) as ExternalLyricsResult[];
   return data.filter((item) => Boolean(item.plainLyrics)).slice(0, 8);
 }
+
+/**
+ * Free, open, no-API-key song metadata search via iTunes Search API.
+ */
+export async function searchFreeMetadataApi(query: string): Promise<ExternalMetadataResult[]> {
+  const q = query.trim();
+  if (!q) return [];
+  const res = await fetch(
+    `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&entity=song&limit=6`
+  );
+  if (!res.ok) throw new Error('No se pudo consultar el buscador de metadatos.');
+  const json = (await res.json()) as {
+    results?: Array<{
+      trackId: number;
+      trackName: string;
+      artistName: string;
+      collectionName?: string;
+      artworkUrl60?: string;
+    }>;
+  };
+  return (json.results || []).map((r) => ({
+    ...r,
+    youtubeSearchUrl: `https://www.youtube.com/results?search_query=${encodeURIComponent(
+      `${r.trackName} ${r.artistName}`
+    )}`,
+  }));
+}
+
+/**
+ * Cleans text pasted from CifraClub, LaCuerda.net, or ChordPro files:
+ * - Removes guitar tab lines (e|---, B|---) and CifraClub header noise (Tom:, Afinação:, Capotraste)
+ * - Normalizes ChordPro inline `[G]Letra` to standard two-line chord sheets
+ * - Collapses excessive blank lines
+ */
+export function cleanPastedChordSheet(raw: string): {
+  cleaned: string;
+  detectedTitle?: string;
+  detectedArtist?: string;
+  detectedKey?: string;
+} {
+  let detectedTitle: string | undefined;
+  let detectedArtist: string | undefined;
+  let detectedKey: string | undefined;
+
+  const lines = raw.replace(/\r\n/g, '\n').split('\n');
+  const filtered: string[] = [];
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+
+    // ChordPro metadata directives: {title: ...}, {artist: ...}, {key: ...}
+    const dirMatch = trimmed.match(/^\{(title|t|subtitle|st|artist|key|c|comment):\s*(.+)\}$/i);
+    if (dirMatch) {
+      const key = dirMatch[1].toLowerCase();
+      const val = dirMatch[2].trim();
+      if (key === 'title' || key === 't') detectedTitle = val;
+      else if (key === 'artist' || key === 'subtitle' || key === 'st') detectedArtist = val;
+      else if (key === 'key') detectedKey = val;
+      else if (key === 'c' || key === 'comment') filtered.push(`[${val}]`);
+      continue;
+    }
+
+    // CifraClub / LaCuerda header noise
+    const tomMatch = trimmed.match(/^(?:tom|tono|key)\s*:\s*([A-G](?:#|b)?m?)/i);
+    if (tomMatch) {
+      detectedKey = tomMatch[1];
+      continue;
+    }
+    if (/^(afina[cç][aã]o|capotraste|capo|cifra club|lacuerda\.net|enviado por|revis[aã]o)/i.test(trimmed)) {
+      continue;
+    }
+    // Strip ASCII guitar tab lines like `E|---3--5---|`
+    if (/^[eBGDAE]\|[-0-9hbp/\\~x|\s]+$/i.test(trimmed)) {
+      continue;
+    }
+
+    filtered.push(line.replace(/\s+$/, ''));
+  }
+
+  const normalized = normalizeChordPro(filtered.join('\n'))
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
+  return { cleaned: normalized, detectedTitle, detectedArtist, detectedKey };
+}
+

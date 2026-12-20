@@ -134,9 +134,10 @@ export interface AppContextValue {
   rejectProposal: (proposalId: string) => Promise<void>;
   deleteProposal: (proposalId: string) => Promise<void>;
 
-  // Backup
+  // Backup & Seed
   exportBackupJSON: () => string;
   importBackupJSON: (json: string) => Promise<void>;
+  seedInitialChurchData: () => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -935,12 +936,77 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     showToast('Propuesta eliminada', 'info');
   };
 
+  const seedInitialChurchData = async () => {
+    if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'superadmin')) {
+      showToast('Solo administradores pueden cargar el repertorio inicial.', 'err');
+      return;
+    }
+    const seed = buildSeedData();
+    const targetGroup =
+      store.groups.find((g) => g.id === activeGroupId) ||
+      store.groups[0] || {
+        ...seed.groups[0],
+        adminId: currentUser.uid,
+        memberIds: [currentUser.uid],
+      };
+
+    const seededSongs: Song[] = seed.songs.map((s) => ({
+      ...s,
+      groupId: targetGroup.id,
+      createdBy: currentUser.uid,
+    }));
+
+    const seededService: ServicePlan = {
+      ...seed.services[0],
+      id: `${targetGroup.id}_${nextSundayISO}`,
+      groupId: targetGroup.id,
+      date: nextSundayISO,
+    };
+
+    if (mode === 'firebase' && db) {
+      if (store.groups.length === 0) {
+        await setDoc(doc(db, 'groups', targetGroup.id), stripUndefined(targetGroup as unknown as Record<string, unknown>));
+        await updateDoc(doc(db, 'users', currentUser.uid), {
+          groupIds: Array.from(new Set([...currentUser.groupIds, targetGroup.id])),
+        });
+      }
+      await Promise.all(
+        seededSongs.map((s) =>
+          setDoc(doc(db!, 'songs', s.id), stripUndefined(s as unknown as Record<string, unknown>))
+        )
+      );
+      await setDoc(
+        doc(db, 'services', seededService.id),
+        stripUndefined(seededService as unknown as Record<string, unknown>)
+      );
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        groups: prev.groups.length ? prev.groups : [targetGroup],
+        songs: prev.songs.length ? prev.songs : seededSongs,
+        services: prev.services.length ? prev.services : [seededService],
+      }));
+    }
+    setActiveGroupId(targetGroup.id);
+    showToast(`Repertorio inicial cargado (${seededSongs.length} canciones + próximo domingo)`);
+  };
+
   // --- BACKUP ---
   const exportBackupJSON = () => {
     return JSON.stringify(
       {
+        version: '1.1',
         exportedAt: new Date().toISOString(),
+        exportedBy: currentUser?.email || 'admin',
         church: 'Iglesia Puerta del Cielo',
+        summary: {
+          groups: store.groups.length,
+          songs: store.songs.length,
+          fastSongs: store.songs.filter((s) => s.tempo === 'rapida').length,
+          slowSongs: store.songs.filter((s) => s.tempo === 'lenta').length,
+          services: store.services.length,
+          proposals: store.proposals.length,
+        },
         groups: store.groups,
         songs: store.songs,
         services: store.services,
@@ -957,9 +1023,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       throw new Error('Archivo JSON inválido: falta la lista de canciones.');
     }
     if (mode === 'firebase' && db) {
-      await Promise.all(parsed.songs.map((s) => setDoc(doc(db!, 'songs', s.id), s)));
+      if (Array.isArray(parsed.groups)) {
+        await Promise.all(
+          parsed.groups.map((g) =>
+            setDoc(doc(db!, 'groups', g.id), stripUndefined(g as unknown as Record<string, unknown>))
+          )
+        );
+      }
+      await Promise.all(
+        parsed.songs.map((s) =>
+          setDoc(doc(db!, 'songs', s.id), stripUndefined(s as unknown as Record<string, unknown>))
+        )
+      );
       if (Array.isArray(parsed.services)) {
-        await Promise.all(parsed.services.map((s) => setDoc(doc(db!, 'services', s.id), s)));
+        await Promise.all(
+          parsed.services.map((s) =>
+            setDoc(doc(db!, 'services', s.id), stripUndefined(s as unknown as Record<string, unknown>))
+          )
+        );
+      }
+      if (Array.isArray(parsed.proposals)) {
+        await Promise.all(
+          parsed.proposals.map((p) =>
+            setDoc(doc(db!, 'proposals', p.id), stripUndefined(p as unknown as Record<string, unknown>))
+          )
+        );
       }
     } else {
       setStore((prev) => ({
@@ -970,7 +1058,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         proposals: Array.isArray(parsed.proposals) ? parsed.proposals : prev.proposals,
       }));
     }
-    showToast('Respaldo restaurado correctamente');
+    showToast(`Respaldo restaurado (${parsed.songs.length} canciones)`);
   };
 
   return (
@@ -1014,6 +1102,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         deleteProposal,
         exportBackupJSON,
         importBackupJSON,
+        seedInitialChurchData,
       }}
     >
       {children}
