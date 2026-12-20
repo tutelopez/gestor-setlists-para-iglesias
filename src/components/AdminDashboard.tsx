@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Bell,
@@ -13,10 +13,14 @@ import {
   Link2,
   LogOut,
   Moon,
+  MoreVertical,
   Music,
   Palette,
+  PlusSquare,
   Send,
+  Share,
   ShieldCheck,
+  Smartphone,
   Sparkles,
   Sun,
   Trash2,
@@ -28,6 +32,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { analyzeSong } from '../lib/chords';
 import { isIOSDevice, isStandalonePWA } from '../lib/push';
+import { usePwaInstall } from '../lib/pwa';
 import { copyTextToClipboard } from '../lib/whatsapp';
 import { CREW_ROLES, MAX_GROUPS_PER_ADMIN, type SongTempo, type UserRole } from '../types';
 
@@ -66,6 +71,11 @@ export function AdminDashboard() {
   } = useApp();
 
   const [subView, setSubView] = useState<SubView>('menu');
+  const installSheetRef = useRef<HTMLDialogElement>(null);
+  const { platform, isInstalled, canPromptNative, triggerNativeInstall } = usePwaInstall();
+  const [guideTab, setGuideTab] = useState<'android' | 'ios'>(() =>
+    platform === 'ios' ? 'ios' : 'android'
+  );
 
   // Theme control synced with <meta name="color-scheme">
   const [scheme, setScheme] = useState<'light dark' | 'light' | 'dark'>(() => {
@@ -922,6 +932,49 @@ export function AdminDashboard() {
         <div className="list-group">
           <div className="list-row">
             <div className="row-wrap" style={{ flex: 1, flexWrap: 'nowrap', gap: 12 }}>
+              <Smartphone size={18} color="var(--accent)" />
+              <div className="list-row-main">
+                <div className="list-row-title">Instalar App (Android / iOS)</div>
+                <div className="list-row-sub">
+                  {isInstalled
+                    ? 'App instalada en tu pantalla de inicio'
+                    : platform === 'ios'
+                      ? 'Instálala en tu iPhone o iPad como app nativa'
+                      : 'Acceso directo a pantalla completa y uso sin conexión'}
+                </div>
+              </div>
+            </div>
+            {isInstalled ? (
+              <button
+                type="button"
+                className="btn btn-sm btn-ok"
+                onClick={() => installSheetRef.current?.showModal()}
+              >
+                <Check size={14} /> Instalada
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                onClick={async () => {
+                  if (canPromptNative) {
+                    const outcome = await triggerNativeInstall();
+                    if (outcome === 'accepted') {
+                      showToast('Instalando app en tu dispositivo');
+                      return;
+                    }
+                  }
+                  setGuideTab(platform === 'ios' ? 'ios' : 'android');
+                  installSheetRef.current?.showModal();
+                }}
+              >
+                <Download size={14} /> Instalar
+              </button>
+            )}
+          </div>
+
+          <div className="list-row">
+            <div className="row-wrap" style={{ flex: 1, flexWrap: 'nowrap', gap: 12 }}>
               <BellRing size={18} className="muted" />
               <div className="list-row-main">
                 <div className="list-row-title">Notificaciones Push</div>
@@ -981,6 +1034,127 @@ export function AdminDashboard() {
           </button>
         </div>
       </section>
+
+      {/* Install App Bottom Sheet (Android & iOS Guide) */}
+      <dialog ref={installSheetRef} aria-labelledby="install-sheet-title">
+        <div className="sheet-handle" />
+        <div className="stack">
+          <div className="row-between">
+            <h2 id="install-sheet-title">Instalar App</h2>
+            <button
+              type="button"
+              className="btn btn-sm btn-icon btn-tinted"
+              aria-label="Cerrar"
+              onClick={() => installSheetRef.current?.close()}
+            >
+              <X size={16} />
+            </button>
+          </div>
+
+          <div className="segmented" role="tablist" aria-label="Elegir sistema del teléfono">
+            <button
+              type="button"
+              className={`segmented-btn ${guideTab === 'android' ? 'active' : ''}`}
+              onClick={() => setGuideTab('android')}
+            >
+              Android
+            </button>
+            <button
+              type="button"
+              className={`segmented-btn ${guideTab === 'ios' ? 'active' : ''}`}
+              onClick={() => setGuideTab('ios')}
+            >
+              iPhone / iPad (iOS)
+            </button>
+          </div>
+
+          {guideTab === 'android' ? (
+            <div className="stack-sm">
+              {canPromptNative && (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-block"
+                  onClick={async () => {
+                    const outcome = await triggerNativeInstall();
+                    if (outcome === 'accepted') installSheetRef.current?.close();
+                  }}
+                >
+                  <Download size={16} /> Instalar ahora en 1 toque
+                </button>
+              )}
+
+              <div className="list-group">
+                <div className="list-row">
+                  <div className="row-wrap" style={{ gap: 12, flexWrap: 'nowrap' }}>
+                    <span className="spine-num">1</span>
+                    <div className="list-row-main">
+                      <div className="list-row-title">Abre el menú de Chrome</div>
+                      <div className="list-row-sub">
+                        Toca los tres puntos en la esquina superior derecha del navegador
+                      </div>
+                    </div>
+                  </div>
+                  <MoreVertical size={18} className="muted" />
+                </div>
+
+                <div className="list-row">
+                  <div className="row-wrap" style={{ gap: 12, flexWrap: 'nowrap' }}>
+                    <span className="spine-num">2</span>
+                    <div className="list-row-main">
+                      <div className="list-row-title">Toca “Instalar aplicación”</div>
+                      <div className="list-row-sub">
+                        O “Agregar a la pantalla principal” y confirma en Instalar
+                      </div>
+                    </div>
+                  </div>
+                  <Download size={18} color="var(--accent)" />
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="list-group">
+              <div className="list-row">
+                <div className="row-wrap" style={{ gap: 12, flexWrap: 'nowrap' }}>
+                  <span className="spine-num">1</span>
+                  <div className="list-row-main">
+                    <div className="list-row-title">Toca el botón Compartir</div>
+                    <div className="list-row-sub">
+                      En la barra inferior de Safari (o superior en Chrome de iOS)
+                    </div>
+                  </div>
+                </div>
+                <Share size={18} color="var(--accent)" />
+              </div>
+
+              <div className="list-row">
+                <div className="row-wrap" style={{ gap: 12, flexWrap: 'nowrap' }}>
+                  <span className="spine-num">2</span>
+                  <div className="list-row-main">
+                    <div className="list-row-title">Elige “Agregar a inicio”</div>
+                    <div className="list-row-sub">
+                      Desliza la hoja de opciones hacia arriba hasta encontrarlo
+                    </div>
+                  </div>
+                </div>
+                <PlusSquare size={18} color="var(--accent)" />
+              </div>
+
+              <div className="list-row">
+                <div className="row-wrap" style={{ gap: 12, flexWrap: 'nowrap' }}>
+                  <span className="spine-num">3</span>
+                  <div className="list-row-main">
+                    <div className="list-row-title">Confirma en “Agregar”</div>
+                    <div className="list-row-sub">
+                      Quedará en tu pantalla con el logo de {churchSettings.churchName} y activará las notificaciones push
+                    </div>
+                  </div>
+                </div>
+                <Check size={18} color="var(--ok)" />
+              </div>
+            </div>
+          )}
+        </div>
+      </dialog>
     </div>
   );
 }
