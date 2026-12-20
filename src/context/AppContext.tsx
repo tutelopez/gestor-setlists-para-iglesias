@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useMemo, useState } from '
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
@@ -94,6 +95,7 @@ export interface AppContextValue {
   loginWithGoogle: (intendedRole: 'admin' | 'musician', requestedGroupId?: string) => Promise<void>;
   loginWithEmail: (email: string, password: string) => Promise<void>;
   registerWithEmail: (payload: RegisterPayload) => Promise<void>;
+  resetPassword: (email: string) => Promise<void>;
   loginDemoAs: (role: UserRole) => void;
   logout: () => Promise<void>;
 
@@ -143,6 +145,34 @@ function makeId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
+function stripUndefined<T extends object>(obj: T): T {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (v !== undefined) out[k] = v;
+  }
+  return out as T;
+}
+
+function formatAuthError(err: unknown): string {
+  const code = (err as { code?: string })?.code || '';
+  switch (code) {
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      return 'Correo o contraseña incorrectos. Si te registraste con Google, usa el botón "Continuar con cuenta de Google".';
+    case 'auth/email-already-in-use':
+      return 'Ese correo ya está registrado. Cambia a "Ya tengo cuenta" o entra con Google.';
+    case 'auth/weak-password':
+      return 'La contraseña debe tener al menos 6 caracteres.';
+    case 'auth/unauthorized-domain':
+      return 'Dominio no autorizado en Firebase Auth. Agrégalo en Authentication → Settings → Authorized domains.';
+    case 'auth/popup-closed-by-user':
+      return 'Se cerró la ventana de Google antes de completar el ingreso.';
+    default:
+      return err instanceof Error ? err.message : 'Ocurrió un error al autenticar.';
+  }
+}
+
 function emptyCrew(): Record<string, string> {
   const crew: Record<string, string> = {};
   for (const role of CREW_ROLES) crew[role] = '—';
@@ -152,7 +182,11 @@ function emptyCrew(): Record<string, string> {
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const mode = isFirebaseConfigured ? 'firebase' : 'demo';
   const [loading, setLoading] = useState(true);
-  const [store, setStore] = useState<LocalStore>(() => loadLocalStore());
+  const [store, setStore] = useState<LocalStore>(() =>
+    isFirebaseConfigured
+      ? { users: [], groups: [], songs: [], services: [], proposals: [] }
+      : loadLocalStore()
+  );
   const [currentUserUid, setCurrentUserUid] = useState<string | null>(() => {
     if (isFirebaseConfigured) return null;
     try {
@@ -183,7 +217,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, [mode, store]);
 
-  // Firebase Auth & Firestore real-time listeners
+  // 1) Firebase Auth listener
   useEffect(() => {
     if (mode !== 'firebase' || !auth || !db) {
       setLoading(false);
@@ -193,65 +227,129 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const unsubAuth = onAuthStateChanged(auth, async (fbUser) => {
       if (!fbUser) {
         setCurrentUserUid(null);
+        setStore({ users: [], groups: [], songs: [], services: [], proposals: [] });
         setLoading(false);
         return;
       }
 
-      const userRef = doc(db!, 'users', fbUser.uid);
-      const snap = await getDoc(userRef);
-      if (!snap.exists()) {
-        const isSuper = (fbUser.email || '').toLowerCase() === SUPERADMIN_EMAIL;
-        const profile: UserProfile = {
-          uid: fbUser.uid,
-          email: fbUser.email || '',
-          displayName: fbUser.displayName || fbUser.email?.split('@')[0] || 'Usuario',
-          photoURL: fbUser.photoURL || undefined,
-          role: isSuper ? 'superadmin' : 'musician',
-          status: isSuper ? 'approved' : 'pending',
-          groupIds: [],
-          createdAt: new Date().toISOString(),
-        };
-        await setDoc(userRef, profile);
+      try {
+        const userRef = doc(db!, 'users', fbUser.uid);
+        const snap = await getDoc(userRef);
+        if (!snap.exists()) {
+          const profile = stripUndefined<UserProfile>({
+            uid: fbUser.uid,
+            email: fbUser.email || '',
+            displayName: fbUser.displayName || fbUser.email?.split('@')[0] || 'Usuario',
+            photoURL: fbUser.photoURL || undefined,
+            role: 'musician',
+            status: 'pending',
+            groupIds: [],
+            createdAt: new Date().toISOString(),
+          });
+          await setDoc(userRef, profile);
+          setStore((prev) => ({
+            ...prev,
+            users: [...prev.users.filter((u) => u.uid !== profile.uid), profile],
+          }));
+        } else {
+          const existing = snap.data() as UserProfile;
+          setStore((prev) => ({
+            ...prev,
+            users: [...prev.users.filter((u) => u.uid !== existing.uid), existing],
+          }));
+        }
+      } catch (err) {
+        console.error('Error sincronizando perfil de usuario:', err);
       }
+
       setCurrentUserUid(fbUser.uid);
       setLoading(false);
     });
 
-    const unsubUsers = onSnapshot(collection(db, 'users'), (snap) => {
-      const list = snap.docs.map((d) => d.data() as UserProfile);
-      setStore((prev) => ({ ...prev, users: list }));
-    });
-    const unsubGroups = onSnapshot(collection(db, 'groups'), (snap) => {
-      const list = snap.docs.map((d) => d.data() as WorshipGroup);
-      setStore((prev) => ({ ...prev, groups: list }));
-    });
-    const unsubSongs = onSnapshot(collection(db, 'songs'), (snap) => {
-      const list = snap.docs.map((d) => d.data() as Song);
-      setStore((prev) => ({ ...prev, songs: list }));
-    });
-    const unsubServices = onSnapshot(collection(db, 'services'), (snap) => {
-      const list = snap.docs.map((d) => d.data() as ServicePlan);
-      setStore((prev) => ({ ...prev, services: list }));
-    });
-    const unsubProposals = onSnapshot(collection(db, 'proposals'), (snap) => {
-      const list = snap.docs.map((d) => d.data() as SongProposal);
-      setStore((prev) => ({ ...prev, proposals: list }));
-    });
-
-    return () => {
-      unsubAuth();
-      unsubUsers();
-      unsubGroups();
-      unsubSongs();
-      unsubServices();
-      unsubProposals();
-    };
+    return () => unsubAuth();
   }, [mode]);
 
   const currentUser = useMemo(
     () => store.users.find((u) => u.uid === currentUserUid) || null,
     [store.users, currentUserUid]
   );
+
+  // 2) Firestore real-time listeners (only attached once authenticated)
+  useEffect(() => {
+    if (mode !== 'firebase' || !db || !currentUserUid) return;
+
+    const unsubSelf = onSnapshot(
+      doc(db, 'users', currentUserUid),
+      (snap) => {
+        if (!snap.exists()) return;
+        const selfProfile = snap.data() as UserProfile;
+        setStore((prev) => ({
+          ...prev,
+          users: [...prev.users.filter((u) => u.uid !== selfProfile.uid), selfProfile],
+        }));
+      },
+      (err) => console.warn('Self user listener:', err.message)
+    );
+
+    const unsubGroups = onSnapshot(
+      collection(db, 'groups'),
+      (snap) => {
+        const list = snap.docs.map((d) => d.data() as WorshipGroup);
+        setStore((prev) => ({ ...prev, groups: list }));
+      },
+      (err) => console.warn('Groups listener:', err.message)
+    );
+
+    return () => {
+      unsubSelf();
+      unsubGroups();
+    };
+  }, [mode, currentUserUid]);
+
+  // 3) Approved-only collection listeners (songs, services, proposals, all users)
+  useEffect(() => {
+    if (mode !== 'firebase' || !db || !currentUserUid || currentUser?.status !== 'approved') return;
+
+    const unsubUsers = onSnapshot(
+      collection(db, 'users'),
+      (snap) => {
+        const list = snap.docs.map((d) => d.data() as UserProfile);
+        setStore((prev) => ({ ...prev, users: list }));
+      },
+      (err) => console.warn('Users listener:', err.message)
+    );
+    const unsubSongs = onSnapshot(
+      collection(db, 'songs'),
+      (snap) => {
+        const list = snap.docs.map((d) => d.data() as Song);
+        setStore((prev) => ({ ...prev, songs: list }));
+      },
+      (err) => console.warn('Songs listener:', err.message)
+    );
+    const unsubServices = onSnapshot(
+      collection(db, 'services'),
+      (snap) => {
+        const list = snap.docs.map((d) => d.data() as ServicePlan);
+        setStore((prev) => ({ ...prev, services: list }));
+      },
+      (err) => console.warn('Services listener:', err.message)
+    );
+    const unsubProposals = onSnapshot(
+      collection(db, 'proposals'),
+      (snap) => {
+        const list = snap.docs.map((d) => d.data() as SongProposal);
+        setStore((prev) => ({ ...prev, proposals: list }));
+      },
+      (err) => console.warn('Proposals listener:', err.message)
+    );
+
+    return () => {
+      unsubUsers();
+      unsubSongs();
+      unsubServices();
+      unsubProposals();
+    };
+  }, [mode, currentUserUid, currentUser?.status]);
 
   // Pick a sensible default active group whenever groups or user change
   useEffect(() => {
@@ -305,26 +403,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     if (!auth || !db || !googleProvider) return;
-    const cred = await signInWithPopup(auth, googleProvider);
-    const fbUser = cred.user;
-    const userRef = doc(db, 'users', fbUser.uid);
-    const snap = await getDoc(userRef);
-    if (!snap.exists()) {
-      const isSuper = (fbUser.email || '').toLowerCase() === SUPERADMIN_EMAIL;
-      const profile: UserProfile = {
-        uid: fbUser.uid,
-        email: fbUser.email || '',
-        displayName: fbUser.displayName || fbUser.email?.split('@')[0] || 'Usuario',
-        photoURL: fbUser.photoURL || undefined,
-        role: isSuper ? 'superadmin' : intendedRole,
-        status: isSuper ? 'approved' : 'pending',
-        groupIds: [],
-        requestedGroupId: requestedGroupId || undefined,
-        createdAt: new Date().toISOString(),
-      };
-      await setDoc(userRef, profile);
+    try {
+      const cred = await signInWithPopup(auth, googleProvider);
+      const fbUser = cred.user;
+      const userRef = doc(db, 'users', fbUser.uid);
+      const snap = await getDoc(userRef);
+      if (!snap.exists()) {
+        const profile = stripUndefined<UserProfile>({
+          uid: fbUser.uid,
+          email: fbUser.email || '',
+          displayName: fbUser.displayName || fbUser.email?.split('@')[0] || 'Usuario',
+          photoURL: fbUser.photoURL || undefined,
+          role: intendedRole,
+          status: 'pending',
+          groupIds: [],
+          requestedGroupId: requestedGroupId || undefined,
+          createdAt: new Date().toISOString(),
+        });
+        await setDoc(userRef, profile);
+      }
+      showToast('Sesión iniciada con Google');
+    } catch (err) {
+      throw new Error(formatAuthError(err));
     }
-    showToast('Sesión iniciada con Google');
   };
 
   const loginWithEmail = async (email: string, password: string) => {
@@ -340,8 +441,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       throw new Error('Usuario no encontrado en modo demo. Regístrate o usa los botones de acceso rápido.');
     }
     if (!auth) return;
-    await signInWithEmailAndPassword(auth, cleanEmail, password);
-    showToast('Sesión iniciada correctamente');
+    try {
+      await signInWithEmailAndPassword(auth, cleanEmail, password);
+      showToast('Sesión iniciada correctamente');
+    } catch (err) {
+      throw new Error(formatAuthError(err));
+    }
+  };
+
+  const resetPassword = async (email: string) => {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail) throw new Error('Ingresa tu correo electrónico primero.');
+    if (mode === 'demo') {
+      showToast('En modo demo no se envían correos de recuperación.', 'info');
+      return;
+    }
+    if (!auth) return;
+    try {
+      await sendPasswordResetEmail(auth, cleanEmail);
+      showToast('Te enviamos un correo para restablecer tu contraseña.', 'info');
+    } catch (err) {
+      throw new Error(formatAuthError(err));
+    }
   };
 
   const registerWithEmail = async (payload: RegisterPayload) => {
@@ -377,21 +498,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
 
     if (!auth || !db) return;
-    const cred = await createUserWithEmailAndPassword(auth, cleanEmail, payload.password);
-    await updateProfile(cred.user, { displayName: payload.displayName.trim() });
-    const profile: UserProfile = {
-      uid: cred.user.uid,
-      email: cleanEmail,
-      displayName: payload.displayName.trim(),
-      role: isSuper ? 'superadmin' : payload.role,
-      status: isSuper ? 'approved' : 'pending',
-      instrument: payload.instrument?.trim() || undefined,
-      groupIds: [],
-      requestedGroupId: payload.requestedGroupId || undefined,
-      createdAt: new Date().toISOString(),
-    };
-    await setDoc(doc(db, 'users', cred.user.uid), profile);
-    showToast('Registro completado. Tu solicitud quedó pendiente de aprobación.', 'info');
+    try {
+      const cred = await createUserWithEmailAndPassword(auth, cleanEmail, payload.password);
+      await updateProfile(cred.user, { displayName: payload.displayName.trim() });
+      const profile = stripUndefined<UserProfile>({
+        uid: cred.user.uid,
+        email: cleanEmail,
+        displayName: payload.displayName.trim(),
+        role: payload.role,
+        status: 'pending',
+        instrument: payload.instrument?.trim() || undefined,
+        groupIds: [],
+        requestedGroupId: payload.requestedGroupId || undefined,
+        createdAt: new Date().toISOString(),
+      });
+      await setDoc(doc(db, 'users', cred.user.uid), profile);
+      showToast('Registro completado. Tu solicitud quedó pendiente de aprobación.', 'info');
+    } catch (err) {
+      throw new Error(formatAuthError(err));
+    }
   };
 
   const logout = async () => {
@@ -429,7 +554,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
 
     if (mode === 'firebase' && db) {
-      await setDoc(doc(db, 'groups', newGroup.id), newGroup);
+      await setDoc(doc(db, 'groups', newGroup.id), stripUndefined(newGroup as unknown as Record<string, unknown>));
       await updateDoc(doc(db, 'users', currentUser.uid), {
         groupIds: Array.from(new Set([...currentUser.groupIds, newGroup.id])),
       });
@@ -587,7 +712,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
 
     if (mode === 'firebase' && db) {
-      await setDoc(doc(db, 'songs', song.id), song);
+      await setDoc(doc(db, 'songs', song.id), stripUndefined(song as unknown as Record<string, unknown>));
     } else {
       setStore((prev) => ({
         ...prev,
@@ -693,7 +818,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       createdAt: new Date().toISOString(),
     };
     if (mode === 'firebase' && db) {
-      await setDoc(doc(db, 'proposals', prop.id), prop);
+      await setDoc(doc(db, 'proposals', prop.id), stripUndefined(prop as unknown as Record<string, unknown>));
     } else {
       setStore((prev) => ({ ...prev, proposals: [prop, ...prev.proposals] }));
     }
@@ -868,6 +993,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         loginWithGoogle,
         loginWithEmail,
         registerWithEmail,
+        resetPassword,
         loginDemoAs,
         logout,
         createGroup,

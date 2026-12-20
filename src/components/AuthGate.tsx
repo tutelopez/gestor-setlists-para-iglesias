@@ -4,7 +4,7 @@ import { useApp } from '../context/AppContext';
 import { CREW_ROLES } from '../types';
 
 export function AuthGate() {
-  const { mode, groups, loginWithGoogle, loginWithEmail, registerWithEmail, loginDemoAs } = useApp();
+  const { mode, groups, loginWithGoogle, loginWithEmail, registerWithEmail, resetPassword, loginDemoAs } = useApp();
   const [selectedRole, setSelectedRole] = useState<'admin' | 'musician' | null>(null);
   const [authTab, setAuthTab] = useState<'login' | 'register'>('register');
   const [email, setEmail] = useState('');
@@ -309,6 +309,24 @@ export function AuthGate() {
                       : 'Solicitar acceso al grupo'
                     : 'Iniciar sesión'}
               </button>
+
+              {authTab === 'login' && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ border: 'none', background: 'transparent', color: 'var(--accent)' }}
+                  onClick={async () => {
+                    setError('');
+                    try {
+                      await resetPassword(email);
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : 'Error enviando correo de recuperación.');
+                    }
+                  }}
+                >
+                  ¿Olvidaste tu contraseña? Enviar enlace de recuperación
+                </button>
+              )}
             </form>
           </div>
         )}
