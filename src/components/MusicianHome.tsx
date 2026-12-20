@@ -15,7 +15,7 @@ interface MusicianHomeProps {
 }
 
 export function MusicianHome({ onOpenSong, onGoProposals, onGoSchedule }: MusicianHomeProps) {
-  const { activeGroup, activeGroupId, nextSundayISO, services, songs, proposals, showToast } = useApp();
+  const { activeGroup, activeGroupId, nextSundayISO, services, songs, proposals, churchSettings, toggleCrewConfirmation, showToast } = useApp();
   const [showAllChords, setShowAllChords] = useState(false);
 
   const nextService = services.find(
@@ -108,15 +108,46 @@ export function MusicianHome({ onOpenSong, onGoProposals, onGoSchedule }: Musici
           </div>
         )}
 
-        {/* Servidores del domingo */}
+        {/* Print-only clean cover header */}
+        <div className="print-only" style={{ textAlign: 'center', marginBottom: 12 }}>
+          <strong style={{ fontSize: '1.2rem' }}>{churchSettings.churchName}</strong>
+          <div className="muted">{activeGroup?.name || 'Alabanza Domingos'}</div>
+        </div>
+
+        {/* Servidores del domingo con confirmación interactiva */}
         <div className="crew-box">
-          <h4>Servidores · Próximo Domingo</h4>
+          <div className="row-between" style={{ marginBottom: 8 }}>
+            <h4 style={{ margin: 0 }}>Servidores · Próximo Domingo</h4>
+            <span className="muted no-print" style={{ fontSize: '0.78rem' }}>
+              Toca tu rol para confirmar asistencia (✓ / ✕)
+            </span>
+          </div>
           <div className="crew-chips">
-            {CREW_ROLES.map((role) => (
-              <span key={role} className="crew-chip">
-                {role}: <strong>{nextService?.crew?.[role] || '—'}</strong>
-              </span>
-            ))}
+            {CREW_ROLES.map((role) => {
+              const person = nextService?.crew?.[role] || '—';
+              const status = nextService?.crewConfirmations?.[role] || 'pending';
+              const isAssigned = person !== '—' && person.trim().length > 0;
+              const nextStatus =
+                status === 'pending' ? 'confirmed' : status === 'confirmed' ? 'declined' : 'pending';
+              return isAssigned && nextService ? (
+                <button
+                  key={role}
+                  type="button"
+                  className={`crew-chip-btn ${status}`}
+                  title="Clic para cambiar estado: Confirmado / No puedo / Pendiente"
+                  onClick={() => toggleCrewConfirmation(nextService.id, role, nextStatus)}
+                >
+                  <span>
+                    {role}: <strong>{person}</strong>
+                  </span>
+                  <span>{status === 'confirmed' ? '✓' : status === 'declined' ? '✕' : '•'}</span>
+                </button>
+              ) : (
+                <span key={role} className="crew-chip">
+                  {role}: <strong>{person}</strong>
+                </span>
+              );
+            })}
           </div>
         </div>
 
@@ -203,14 +234,19 @@ export function MusicianHome({ onOpenSong, onGoProposals, onGoSchedule }: Musici
               const diff = getSemitoneDiff(song.originalKey, item.key);
               const parsed = parseAndTransposeLyrics(song.lyricsChords, diff, item.key);
               return (
-                <div key={`chart-${item.songId}-${idx}`}>
-                  {idx > 0 && <hr className="song-divider" />}
+                <div key={`chart-${item.songId}-${idx}`} className="print-song-page">
+                  {idx > 0 && <hr className="song-divider no-print" />}
                   <div className="row-between" style={{ marginBottom: 8 }}>
                     <h4>
                       {idx + 1}. {song.title} — <span className="muted">{song.artist}</span>
                     </h4>
                     <span className="pill pill-accent">Tono: {item.key}</span>
                   </div>
+                  {song.rehearsalNotes?.trim() && (
+                    <div className="rehearsal-box" style={{ marginBottom: 8 }}>
+                      <strong>Notas:</strong> {song.rehearsalNotes}
+                    </div>
+                  )}
                   <ChordSheet lines={parsed} fontSize={14} />
                 </div>
               );

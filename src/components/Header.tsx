@@ -22,7 +22,7 @@ interface HeaderProps {
 }
 
 export function Header({ activeTab, onSelectTab }: HeaderProps) {
-  const { currentUser, groups, activeGroupId, setActiveGroupId, proposals, users, logout, mode } = useApp();
+  const { currentUser, groups, activeGroupId, setActiveGroupId, proposals, users, churchSettings, logout, mode } = useApp();
   const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'superadmin';
   const [scheme, setScheme] = useState<'light dark' | 'light' | 'dark'>(() => {
     try {
@@ -70,11 +70,15 @@ export function Header({ activeTab, onSelectTab }: HeaderProps) {
     <header className="site-header no-print">
       <div className="header-top">
         <div className="brand">
-          <img src="/ipc-logo.jpg" alt="Logo Iglesia Puerta del Cielo" className="brand-logo" />
+          <img
+            src={churchSettings.logoUrl || '/ipc-logo.jpg'}
+            alt={`Logo ${churchSettings.churchName}`}
+            className="brand-logo"
+          />
           <div className="brand-title">
-            <h1>Iglesia Puerta del Cielo</h1>
+            <h1>{churchSettings.churchName}</h1>
             <small>
-              Alabanza y Adoración · Gestor de Setlists
+              {churchSettings.subtitle || 'Alabanza y Adoración · Gestor de Setlists'}
               {mode === 'demo' ? ' · Modo Demo' : ' · Firebase en vivo'}
             </small>
           </div>

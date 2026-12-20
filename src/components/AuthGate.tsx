@@ -4,15 +4,24 @@ import { useApp } from '../context/AppContext';
 import { CREW_ROLES } from '../types';
 
 export function AuthGate() {
-  const { mode, groups, loginWithGoogle, loginWithEmail, registerWithEmail, resetPassword, loginDemoAs } = useApp();
-  const [selectedRole, setSelectedRole] = useState<'admin' | 'musician' | null>(null);
+  const { mode, groups, churchSettings, loginWithGoogle, loginWithEmail, registerWithEmail, resetPassword, loginDemoAs } = useApp();
+  const inviteGroupId =
+    typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search).get('invite') || ''
+      : '';
+
+  const [selectedRole, setSelectedRole] = useState<'admin' | 'musician' | null>(
+    inviteGroupId ? 'musician' : null
+  );
   const [authTab, setAuthTab] = useState<'login' | 'register'>('register');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [displayName, setDisplayName] = useState('');
   const [instrument, setInstrument] = useState<string>(CREW_ROLES[0]);
-  const [requestedGroupId, setRequestedGroupId] = useState<string>(groups[0]?.id || '');
+  const [requestedGroupId, setRequestedGroupId] = useState<string>(
+    inviteGroupId || groups[0]?.id || ''
+  );
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -56,13 +65,23 @@ export function AuthGate() {
     <div className="auth-page">
       <div className="auth-card stack">
         <div className="row-wrap" style={{ justifyContent: 'center', textAlign: 'center', flexDirection: 'column' }}>
-          <img src="/ipc-logo.jpg" alt="Logo Iglesia Puerta del Cielo" className="brand-logo" style={{ width: 84, height: 84 }} />
+          <img
+            src={churchSettings.logoUrl || '/ipc-logo.jpg'}
+            alt={`Logo ${churchSettings.churchName}`}
+            className="brand-logo"
+            style={{ width: 84, height: 84 }}
+          />
           <div>
-            <h1 style={{ fontSize: '1.75rem' }}>Iglesia Puerta del Cielo</h1>
+            <h1 style={{ fontSize: '1.75rem' }}>{churchSettings.churchName}</h1>
             <p className="muted" style={{ margin: '4px 0 0' }}>
-              Gestor de Repertorio, Acordes y Setlists Dominicales
+              {churchSettings.subtitle || 'Gestor de Repertorio, Acordes y Setlists Dominicales'}
             </p>
           </div>
+          {inviteGroupId && (
+            <span className="pill pill-ok">
+              Fuiste invitado a unirte al equipo de alabanza
+            </span>
+          )}
           {mode === 'demo' && (
             <span className="pill pill-accent">
               Modo Demo activo · Listo para conectar Firebase

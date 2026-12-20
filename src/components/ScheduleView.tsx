@@ -13,7 +13,7 @@ interface ScheduleViewProps {
 }
 
 export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
-  const { currentUser, activeGroup, activeGroupId, services, songs, saveServicePlan, recordServicePlayed, showToast } = useApp();
+  const { currentUser, activeGroup, activeGroupId, services, songs, saveServicePlan, recordServicePlayed, toggleCrewConfirmation, showToast } = useApp();
   const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'superadmin';
   const [expandedDates, setExpandedDates] = useState<Record<string, boolean>>({});
 
@@ -157,15 +157,35 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
                   </div>
                 </div>
 
-                {/* Servidores */}
+                {/* Servidores con confirmación */}
                 <div className="crew-box">
                   <h4>Servidores · Domingo</h4>
                   <div className="crew-chips">
-                    {CREW_ROLES.map((role) => (
-                      <span key={role} className="crew-chip">
-                        {role}: <strong>{plan.crew?.[role] || '—'}</strong>
-                      </span>
-                    ))}
+                    {CREW_ROLES.map((role) => {
+                      const person = plan.crew?.[role] || '—';
+                      const status = plan.crewConfirmations?.[role] || 'pending';
+                      const isAssigned = person !== '—' && person.trim().length > 0;
+                      const nextStatus =
+                        status === 'pending' ? 'confirmed' : status === 'confirmed' ? 'declined' : 'pending';
+                      return isAssigned && plan.updatedAt ? (
+                        <button
+                          key={role}
+                          type="button"
+                          className={`crew-chip-btn ${status}`}
+                          title="Clic para confirmar asistencia"
+                          onClick={() => toggleCrewConfirmation(plan.id, role, nextStatus)}
+                        >
+                          <span>
+                            {role}: <strong>{person}</strong>
+                          </span>
+                          <span>{status === 'confirmed' ? '✓' : status === 'declined' ? '✕' : '•'}</span>
+                        </button>
+                      ) : (
+                        <span key={role} className="crew-chip">
+                          {role}: <strong>{person}</strong>
+                        </span>
+                      );
+                    })}
                   </div>
                 </div>
 
@@ -221,14 +241,19 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
                       const diff = getSemitoneDiff(song.originalKey, item.key);
                       const parsed = parseAndTransposeLyrics(song.lyricsChords, diff, item.key);
                       return (
-                        <div key={`exp-${item.songId}-${idx}`}>
-                          <hr className="song-divider" />
+                        <div key={`exp-${item.songId}-${idx}`} className="print-song-page">
+                          <hr className="song-divider no-print" />
                           <div className="row-between" style={{ marginBottom: 8 }}>
                             <strong>
                               {idx + 1}. {song.title} ({song.artist})
                             </strong>
                             <span className="pill pill-accent">Tono: {item.key}</span>
                           </div>
+                          {song.rehearsalNotes?.trim() && (
+                            <div className="rehearsal-box" style={{ marginBottom: 8 }}>
+                              <strong>Notas:</strong> {song.rehearsalNotes}
+                            </div>
+                          )}
                           <ChordSheet lines={parsed} fontSize={14} />
                         </div>
                       );

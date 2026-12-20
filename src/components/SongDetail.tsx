@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
@@ -16,6 +17,8 @@ import {
   Save,
   Sparkles,
   Trash2,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import {
@@ -76,6 +79,68 @@ export function SongDetail({
   const [autoScroll, setAutoScroll] = useState(false);
   const [showAnalysis, setShowAnalysis] = useState(!initialStageMode);
   const [stageMode, setStageMode] = useState(initialStageMode);
+
+  // Visual Metronome + Tap Tempo
+  const [metroBpm, setMetroBpm] = useState<number>(song.bpm || (song.tempo === 'rapida' ? 124 : 72));
+  const [metroOn, setMetroOn] = useState(false);
+  const [metroSound, setMetroSound] = useState(false);
+  const [beatFlash, setBeatFlash] = useState(false);
+  const tapTimesRef = useRef<number[]>([]);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+
+  useEffect(() => {
+    setMetroBpm(song.bpm || (song.tempo === 'rapida' ? 124 : 72));
+  }, [song.id, song.bpm, song.tempo]);
+
+  useEffect(() => {
+    if (!metroOn) {
+      setBeatFlash(false);
+      return;
+    }
+    const intervalMs = Math.max(250, Math.round(60000 / Math.max(40, Math.min(220, metroBpm))));
+    let flashTimeout: number | undefined;
+    const tick = () => {
+      setBeatFlash(true);
+      flashTimeout = window.setTimeout(() => setBeatFlash(false), 110);
+      if (metroSound) {
+        try {
+          if (!audioCtxRef.current) audioCtxRef.current = new AudioContext();
+          const ctx = audioCtxRef.current;
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.frequency.value = 960;
+          gain.gain.setValueAtTime(0.08, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.05);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.05);
+        } catch {
+          // ignore WebAudio restrictions
+        }
+      }
+    };
+    tick();
+    const id = window.setInterval(tick, intervalMs);
+    return () => {
+      window.clearInterval(id);
+      if (flashTimeout) window.clearTimeout(flashTimeout);
+    };
+  }, [metroOn, metroBpm, metroSound]);
+
+  const handleTapTempo = () => {
+    const now = performance.now();
+    const recent = tapTimesRef.current.filter((t) => now - t < 2500);
+    recent.push(now);
+    tapTimesRef.current = recent.slice(-6);
+    if (recent.length >= 2) {
+      let sum = 0;
+      for (let i = 1; i < recent.length; i++) sum += recent[i] - recent[i - 1];
+      const avg = sum / (recent.length - 1);
+      const computed = Math.round(60000 / avg);
+      if (computed >= 40 && computed <= 220) setMetroBpm(computed);
+    }
+  };
 
   // Sync semitones whenever song or initialKey changes (e.g. from setlist nav or leader sync)
   useEffect(() => {
@@ -327,6 +392,36 @@ export function SongDetail({
           </div>
 
           <div className="row-wrap">
+            {/* Visual Metronome + Tap Tempo */}
+            <div className="metronome-bar">
+              <span className={`beat-lamp ${beatFlash ? 'flash' : ''}`} aria-hidden="true" />
+              <button
+                type="button"
+                className={`btn btn-sm ${metroOn ? 'btn-primary' : ''}`}
+                onClick={() => setMetroOn((v) => !v)}
+                title="Activar metrónomo visual"
+              >
+                <Activity size={14} /> {metroBpm} BPM
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={handleTapTempo}
+                title="Toca varias veces al pulso para medir el BPM"
+              >
+                Tap
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-icon"
+                aria-label={metroSound ? 'Silenciar metrónomo' : 'Activar sonido del metrónomo'}
+                title={metroSound ? 'Click con sonido' : 'Solo visual (sin sonido)'}
+                onClick={() => setMetroSound((v) => !v)}
+              >
+                {metroSound ? <Volume2 size={14} /> : <VolumeX size={14} />}
+              </button>
+            </div>
+
             <button
               type="button"
               className="btn btn-sm"
@@ -382,6 +477,13 @@ export function SongDetail({
                 ))}
               </div>
             )}
+          </div>
+        )}
+
+        {/* Rehearsal Notes */}
+        {song.rehearsalNotes?.trim() && (
+          <div className="rehearsal-box">
+            <strong>Notas del ensayo / banda:</strong> {song.rehearsalNotes}
           </div>
         )}
 

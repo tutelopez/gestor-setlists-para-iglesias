@@ -54,12 +54,15 @@ export interface Song {
   tempo: SongTempo;
   bpm?: number;
   youtubeUrl?: string;
+  rehearsalNotes?: string;
   lyricsChords: string;
   timesPlayed: number;
   lastPlayedAt?: string;
   createdBy: string;
   updatedAt: string;
 }
+
+export type CrewConfirmationStatus = 'confirmed' | 'declined' | 'pending';
 
 export interface ServiceSongItem {
   songId: string;
@@ -75,6 +78,7 @@ export interface ServicePlan {
   notes?: string;
   items: ServiceSongItem[];
   crew: Record<string, string>;
+  crewConfirmations?: Record<string, CrewConfirmationStatus>;
   updatedAt: string;
 }
 
@@ -92,9 +96,18 @@ export interface SongProposal {
   proposedByUid: string;
   proposedByName: string;
   status: ProposalStatus;
+  votes?: string[];
   reviewedByUid?: string;
   reviewedAt?: string;
   createdAt: string;
+}
+
+export interface ChurchSettings {
+  churchName: string;
+  subtitle: string;
+  logoUrl?: string;
+  accentColor?: string;
+  updatedAt: string;
 }
 
 export interface SongAnalysis {

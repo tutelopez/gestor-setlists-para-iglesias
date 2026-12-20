@@ -23,6 +23,8 @@ import { getNextSundayISO } from '../lib/dates';
 import {
   CREW_ROLES,
   MAX_GROUPS_PER_ADMIN,
+  type ChurchSettings,
+  type CrewConfirmationStatus,
   type LiveSession,
   type ServicePlan,
   type Song,
@@ -35,6 +37,15 @@ import {
 
 const STORAGE_KEY = 'ipc_setlists_state_v1';
 const DEMO_USER_KEY = 'ipc_demo_uid_v1';
+const SETTINGS_KEY = 'ipc_church_settings_v1';
+
+const DEFAULT_CHURCH_SETTINGS: ChurchSettings = {
+  churchName: 'Iglesia Puerta del Cielo',
+  subtitle: 'Alabanza y Adoración · Gestor de Setlists',
+  logoUrl: '/ipc-logo.jpg',
+  accentColor: '',
+  updatedAt: '',
+};
 
 interface LocalStore {
   users: UserProfile[];
@@ -120,6 +131,11 @@ export interface AppContextValue {
   // Services / Setlists
   saveServicePlan: (plan: ServicePlan) => Promise<void>;
   recordServicePlayed: (serviceId: string) => Promise<void>;
+  toggleCrewConfirmation: (
+    serviceId: string,
+    role: string,
+    status: CrewConfirmationStatus
+  ) => Promise<void>;
 
   // Live Stage Mode (Follow the Leader)
   liveSession: LiveSession | null;
@@ -142,9 +158,14 @@ export interface AppContextValue {
     note?: string;
     targetServiceDate?: string;
   }) => Promise<void>;
+  toggleProposalVote: (proposalId: string) => Promise<void>;
   approveProposal: (proposalId: string) => Promise<void>;
   rejectProposal: (proposalId: string) => Promise<void>;
   deleteProposal: (proposalId: string) => Promise<void>;
+
+  // Church Branding / SaaS Settings
+  churchSettings: ChurchSettings;
+  updateChurchSettings: (settings: Omit<ChurchSettings, 'updatedAt'>) => Promise<void>;
 
   // Backup & Seed
   exportBackupJSON: () => string;
@@ -210,7 +231,47 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   });
   const [activeGroupId, setActiveGroupId] = useState<string>('');
   const [liveSession, setLiveSession] = useState<LiveSession | null>(null);
+  const [churchSettings, setChurchSettings] = useState<ChurchSettings>(() => {
+    try {
+      const raw = localStorage.getItem(SETTINGS_KEY);
+      if (raw) return { ...DEFAULT_CHURCH_SETTINGS, ...(JSON.parse(raw) as Partial<ChurchSettings>) };
+    } catch {
+      // ignore
+    }
+    return DEFAULT_CHURCH_SETTINGS;
+  });
   const [toast, setToast] = useState<{ message: string; type: 'ok' | 'err' | 'info' } | null>(null);
+
+  // Apply custom church accent color dynamically
+  useEffect(() => {
+    const root = document.documentElement;
+    if (churchSettings.accentColor) {
+      root.style.setProperty('--accent', churchSettings.accentColor);
+      root.style.setProperty('--accent-strong', churchSettings.accentColor);
+    } else {
+      root.style.removeProperty('--accent');
+      root.style.removeProperty('--accent-strong');
+    }
+    document.title = `${churchSettings.churchName} · Gestor de Alabanza y Setlists`;
+  }, [churchSettings]);
+
+  // Listen to public churchSettings/default in Firebase mode
+  useEffect(() => {
+    if (mode !== 'firebase' || !db) return;
+    const unsub = onSnapshot(
+      doc(db, 'churchSettings', 'default'),
+      (snap) => {
+        if (snap.exists()) {
+          setChurchSettings({
+            ...DEFAULT_CHURCH_SETTINGS,
+            ...(snap.data() as ChurchSettings),
+          });
+        }
+      },
+      (err) => console.warn('ChurchSettings listener:', err.message)
+    );
+    return () => unsub();
+  }, [mode]);
 
   const nextSundayISO = useMemo(() => getNextSundayISO(), []);
 
@@ -759,6 +820,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       tempo: data.tempo,
       bpm: data.bpm,
       youtubeUrl: data.youtubeUrl?.trim() || undefined,
+      rehearsalNotes: data.rehearsalNotes?.trim() || undefined,
       lyricsChords: data.lyricsChords,
       timesPlayed: existing ? existing.timesPlayed : 0,
       lastPlayedAt: existing?.lastPlayedAt,
@@ -885,6 +947,44 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     showToast(`Historial actualizado para ${uniqueIds.length} canción(es) del ${svc.date}`);
   };
 
+  const toggleCrewConfirmation = async (
+    serviceId: string,
+    role: string,
+    status: CrewConfirmationStatus
+  ) => {
+    const svc = store.services.find((s) => s.id === serviceId);
+    if (!svc) return;
+    const nextConfirmations: Record<string, CrewConfirmationStatus> = {
+      ...(svc.crewConfirmations || {}),
+      [role]: status,
+    };
+    const now = new Date().toISOString();
+
+    if (mode === 'firebase' && db) {
+      await updateDoc(doc(db, 'services', serviceId), {
+        crewConfirmations: nextConfirmations,
+        updatedAt: now,
+      });
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        services: prev.services.map((s) =>
+          s.id === serviceId
+            ? { ...s, crewConfirmations: nextConfirmations, updatedAt: now }
+            : s
+        ),
+      }));
+    }
+    showToast(
+      status === 'confirmed'
+        ? `Confirmado: ${role}`
+        : status === 'declined'
+          ? `Marcado como no disponible: ${role}`
+          : `Estado reiniciado: ${role}`,
+      'info'
+    );
+  };
+
   // --- LIVE STAGE MODE (FOLLOW THE LEADER) ---
   const broadcastLiveStage: AppContextValue['broadcastLiveStage'] = async ({
     songId,
@@ -969,6 +1069,53 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setStore((prev) => ({ ...prev, proposals: [prop, ...prev.proposals] }));
     }
     showToast('Propuesta enviada para el próximo servicio');
+  };
+
+  const toggleProposalVote = async (proposalId: string) => {
+    if (!currentUser) return;
+    const prop = store.proposals.find((p) => p.id === proposalId);
+    if (!prop || prop.status !== 'pending') return;
+    const currentVotes = prop.votes || [];
+    const hasVoted = currentVotes.includes(currentUser.uid);
+    const nextVotes = hasVoted
+      ? currentVotes.filter((uid) => uid !== currentUser.uid)
+      : [...currentVotes, currentUser.uid];
+
+    if (mode === 'firebase' && db) {
+      await updateDoc(doc(db, 'proposals', proposalId), { votes: nextVotes });
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        proposals: prev.proposals.map((p) =>
+          p.id === proposalId ? { ...p, votes: nextVotes } : p
+        ),
+      }));
+    }
+  };
+
+  const updateChurchSettings = async (settings: Omit<ChurchSettings, 'updatedAt'>) => {
+    if (currentUser?.role !== 'superadmin') {
+      showToast('Solo el Superadmin puede cambiar la configuración de la iglesia.', 'err');
+      return;
+    }
+    const updated: ChurchSettings = stripUndefined<ChurchSettings>({
+      churchName: settings.churchName.trim() || 'Iglesia Puerta del Cielo',
+      subtitle: settings.subtitle.trim(),
+      logoUrl: settings.logoUrl?.trim() || '/ipc-logo.jpg',
+      accentColor: settings.accentColor?.trim() || '',
+      updatedAt: new Date().toISOString(),
+    });
+    if (mode === 'firebase' && db) {
+      await setDoc(doc(db, 'churchSettings', 'default'), updated);
+    } else {
+      setChurchSettings(updated);
+      try {
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify(updated));
+      } catch {
+        // ignore
+      }
+    }
+    showToast('Configuración de la iglesia guardada');
   };
 
   const approveProposal = async (proposalId: string) => {
@@ -1242,13 +1389,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         importSongsBatch,
         saveServicePlan,
         recordServicePlayed,
+        toggleCrewConfirmation,
         liveSession,
         broadcastLiveStage,
         stopLiveStage,
         createProposal,
+        toggleProposalVote,
         approveProposal,
         rejectProposal,
         deleteProposal,
+        churchSettings,
+        updateChurchSettings,
         exportBackupJSON,
         importBackupJSON,
         seedInitialChurchData,

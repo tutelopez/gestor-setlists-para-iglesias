@@ -7,6 +7,8 @@ import {
   FileUp,
   FolderPlus,
   Lightbulb,
+  Link2,
+  Palette,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -15,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { copyTextToClipboard } from '../lib/whatsapp';
 import { CREW_ROLES, MAX_GROUPS_PER_ADMIN, type UserRole } from '../types';
 
 export function AdminDashboard() {
@@ -37,8 +40,15 @@ export function AdminDashboard() {
     exportBackupJSON,
     importBackupJSON,
     seedInitialChurchData,
+    churchSettings,
+    updateChurchSettings,
     showToast,
   } = useApp();
+
+  const [brandName, setBrandName] = useState(churchSettings.churchName);
+  const [brandSubtitle, setBrandSubtitle] = useState(churchSettings.subtitle);
+  const [brandLogo, setBrandLogo] = useState(churchSettings.logoUrl || '/ipc-logo.jpg');
+  const [brandAccent, setBrandAccent] = useState(churchSettings.accentColor || '');
 
   const [groupName, setGroupName] = useState('');
   const [groupDesc, setGroupDesc] = useState('');
@@ -230,9 +240,24 @@ export function AdminDashboard() {
               <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>
                 {g.description || 'Sin descripción'}
               </p>
-              <span className="pill" style={{ alignSelf: 'flex-start' }}>
-                {g.memberIds.length} integrante(s)
-              </span>
+              <div className="row-between">
+                <span className="pill">{g.memberIds.length} integrante(s)</span>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-soft"
+                  title="Copiar link de invitación para este grupo"
+                  onClick={async () => {
+                    const url = `${window.location.origin}/?invite=${encodeURIComponent(g.id)}`;
+                    const ok = await copyTextToClipboard(url);
+                    showToast(
+                      ok ? `Link de invitación copiado para "${g.name}"` : 'No se pudo copiar el link',
+                      ok ? 'ok' : 'err'
+                    );
+                  }}
+                >
+                  <Link2 size={14} /> Invitar
+                </button>
+              </div>
             </div>
           ))}
         </div>
@@ -269,6 +294,91 @@ export function AdminDashboard() {
           </button>
         </form>
       </section>
+
+      {/* Configuración editable de la Iglesia (Superadmin / Base SaaS) */}
+      {isSuperadmin && (
+        <section className="card card-accent stack">
+          <div>
+            <h3>
+              <Palette size={18} style={{ verticalAlign: 'middle', marginRight: 6 }} />
+              Personalización de la Iglesia (Marca / SaaS)
+            </h3>
+            <p className="muted" style={{ margin: '4px 0 0', fontSize: '0.86rem' }}>
+              Edita el nombre, subtítulo, logo y color principal de la app en vivo.
+            </p>
+          </div>
+          <form
+            className="stack"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await updateChurchSettings({
+                churchName: brandName,
+                subtitle: brandSubtitle,
+                logoUrl: brandLogo,
+                accentColor: brandAccent,
+              });
+            }}
+          >
+            <div className="grid-2">
+              <div className="field">
+                <label htmlFor="brand-name">Nombre de la iglesia</label>
+                <input
+                  id="brand-name"
+                  type="text"
+                  required
+                  value={brandName}
+                  onChange={(e) => setBrandName(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="brand-sub">Subtítulo / Versículo</label>
+                <input
+                  id="brand-sub"
+                  type="text"
+                  value={brandSubtitle}
+                  onChange={(e) => setBrandSubtitle(e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="grid-2">
+              <div className="field">
+                <label htmlFor="brand-logo">URL del Logo</label>
+                <input
+                  id="brand-logo"
+                  type="text"
+                  value={brandLogo}
+                  onChange={(e) => setBrandLogo(e.target.value)}
+                  placeholder="/ipc-logo.jpg o https://..."
+                />
+              </div>
+              <div className="field">
+                <label>Color principal</label>
+                <div className="row-wrap">
+                  {[
+                    { label: 'IPC Ámbar', hex: '' },
+                    { label: 'Azul', hex: '#2563eb' },
+                    { label: 'Esmeralda', hex: '#0f766e' },
+                    { label: 'Púrpura', hex: '#7c3aed' },
+                    { label: 'Carmesí', hex: '#dc2626' },
+                  ].map((c) => (
+                    <button
+                      key={c.label}
+                      type="button"
+                      className={`btn btn-sm ${brandAccent === c.hex ? 'btn-primary' : ''}`}
+                      onClick={() => setBrandAccent(c.hex)}
+                    >
+                      {c.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+            <button type="submit" className="btn btn-primary" style={{ alignSelf: 'flex-start' }}>
+              Guardar identidad visual
+            </button>
+          </form>
+        </section>
+      )}
 
       {/* Propuestas rápidas pendientes */}
       {pendingProposals.length > 0 && (

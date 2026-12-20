@@ -51,6 +51,7 @@ service cloud.firestore {
     //   - bpm: number | null (optional, 0..400)
     //   - youtubeUrl: string | null (optional, valid http(s) URL or empty, <= 2048 chars)
     //   - lyricsChords: string (required, 0..50000 chars)
+    //   - rehearsalNotes: string | null (optional, <= 2000 chars)
     //   - timesPlayed: number (required, 0..100000)
     //   - lastPlayedAt: string | null (optional, ISO 8601 / YYYY-MM-DD or empty, <= 64 chars)
     //   - createdBy: string (required, immutable, 1..128 chars)
@@ -66,6 +67,7 @@ service cloud.firestore {
     //   - notes: string | null (optional, <= 5000 chars)
     //   - items: list (required, <= 100 items)
     //   - crew: map (required, <= 50 entries)
+    //   - crewConfirmations: map | null (optional, <= 50 entries)
     //   - updatedAt: string (required, ISO 8601 / YYYY-MM-DD, <= 64 chars)
     //
     // Collection: proposals
@@ -86,6 +88,7 @@ service cloud.firestore {
     //   - status: string (required, enum: 'pending' | 'approved' | 'rejected')
     //   - reviewedByUid: string | null (optional, <= 128 chars)
     //   - reviewedAt: string | null (optional, ISO 8601 / YYYY-MM-DD or empty, <= 64 chars)
+    //   - votes: list<string> | null (optional, <= 200 items)
     //   - createdAt: string (required, immutable, ISO 8601 / YYYY-MM-DD, <= 64 chars)
     //
     // Collection: liveSessions
@@ -99,6 +102,15 @@ service cloud.firestore {
     //   - songId: string (required, 1..128 chars)
     //   - songKey: string (required, 1..20 chars)
     //   - songIndex: number (required, 0..100)
+    //   - updatedAt: string (required, ISO 8601 / YYYY-MM-DD, <= 64 chars)
+    //
+    // Collection: churchSettings
+    // Document ID: {settingId} (e.g. 'default')
+    // Fields:
+    //   - churchName: string (required, 1..150 chars)
+    //   - subtitle: string (required, 0..200 chars)
+    //   - logoUrl: string | null (optional, valid http(s) URL, relative /path, or empty, <= 2048 chars)
+    //   - accentColor: string | null (optional, <= 32 chars)
     //   - updatedAt: string (required, ISO 8601 / YYYY-MM-DD, <= 64 chars)
     //
     // ===============================================================
@@ -244,6 +256,27 @@ service cloud.firestore {
       return listVal is list && listVal.size() <= maxSize;
     }
 
+    function isValidOptionalList(data, field, maxSize) {
+      return !(field in data) ||
+             data[field] == null ||
+             (data[field] is list && data[field].size() <= maxSize);
+    }
+
+    function isValidOptionalMap(data, field, maxSize) {
+      return !(field in data) ||
+             data[field] == null ||
+             (data[field] is map && data[field].size() <= maxSize);
+    }
+
+    function isValidLogoUrl(url) {
+      return url is string &&
+             url.size() <= 2048 &&
+             (url.size() == 0 ||
+              url.matches("^https://.*") ||
+              url.matches("^http://.*") ||
+              url.matches("^/[a-zA-Z0-9._/-]+$"));
+    }
+
     // ===============================================================
     // Domain Validators (Used in BOTH create and update rules)
     // ===============================================================
@@ -290,8 +323,8 @@ service cloud.firestore {
     function isValidSong(data, docId) {
       return hasOnlyAllowedFields(data, [
                'id', 'groupId', 'title', 'artist', 'originalKey', 'preferredKey',
-               'tempo', 'bpm', 'youtubeUrl', 'lyricsChords', 'timesPlayed',
-               'lastPlayedAt', 'createdBy', 'updatedAt'
+               'tempo', 'bpm', 'youtubeUrl', 'lyricsChords', 'rehearsalNotes',
+               'timesPlayed', 'lastPlayedAt', 'createdBy', 'updatedAt'
              ]) &&
              hasRequiredFields(data, [
                'id', 'title', 'artist', 'originalKey', 'tempo',
@@ -309,6 +342,7 @@ service cloud.firestore {
               (data.bpm is number && data.bpm >= 0 && data.bpm <= 400)) &&
              isValidOptionalUrl(data, 'youtubeUrl') &&
              isBoundedString(data.lyricsChords, 0, 50000) &&
+             isValidOptionalString(data, 'rehearsalNotes', 2000) &&
              data.timesPlayed is number &&
              data.timesPlayed >= 0 &&
              data.timesPlayed <= 100000 &&
@@ -320,7 +354,7 @@ service cloud.firestore {
     function isValidService(data, docId) {
       return hasOnlyAllowedFields(data, [
                'id', 'groupId', 'date', 'title', 'notes',
-               'items', 'crew', 'updatedAt'
+               'items', 'crew', 'crewConfirmations', 'updatedAt'
              ]) &&
              hasRequiredFields(data, [
                'id', 'groupId', 'date', 'title', 'items', 'crew', 'updatedAt'
@@ -334,6 +368,7 @@ service cloud.firestore {
              isValidList(data.items, 100) &&
              data.crew is map &&
              data.crew.size() <= 50 &&
+             isValidOptionalMap(data, 'crewConfirmations', 50) &&
              isValidDateOrIsoString(data.updatedAt);
     }
 
@@ -341,7 +376,8 @@ service cloud.firestore {
       return hasOnlyAllowedFields(data, [
                'id', 'groupId', 'targetServiceDate', 'songId', 'title', 'artist',
                'suggestedKey', 'tempo', 'youtubeUrl', 'note', 'proposedByUid',
-               'proposedByName', 'status', 'reviewedByUid', 'reviewedAt', 'createdAt'
+               'proposedByName', 'status', 'reviewedByUid', 'reviewedAt',
+               'votes', 'createdAt'
              ]) &&
              hasRequiredFields(data, [
                'id', 'groupId', 'targetServiceDate', 'title', 'artist',
@@ -364,6 +400,7 @@ service cloud.firestore {
              data.status in ['pending', 'approved', 'rejected'] &&
              isValidOptionalString(data, 'reviewedByUid', 128) &&
              isValidOptionalDateString(data, 'reviewedAt') &&
+             isValidOptionalList(data, 'votes', 200) &&
              isValidDateOrIsoString(data.createdAt);
     }
 
@@ -387,6 +424,20 @@ service cloud.firestore {
              data.songIndex is number &&
              data.songIndex >= 0 &&
              data.songIndex <= 100 &&
+             isValidDateOrIsoString(data.updatedAt);
+    }
+
+    function isValidChurchSettings(data) {
+      return hasOnlyAllowedFields(data, [
+               'churchName', 'subtitle', 'logoUrl', 'accentColor', 'updatedAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'churchName', 'subtitle', 'updatedAt'
+             ]) &&
+             isNonEmptyString(data.churchName, 150) &&
+             isBoundedString(data.subtitle, 0, 200) &&
+             (!('logoUrl' in data) || data.logoUrl == null || isValidLogoUrl(data.logoUrl)) &&
+             isValidOptionalString(data, 'accentColor', 32) &&
              isValidDateOrIsoString(data.updatedAt);
     }
 
@@ -483,9 +534,16 @@ service cloud.firestore {
       allow create: if isApprovedAdmin() &&
                        isValidService(request.resource.data, serviceId);
 
-      allow update: if isApprovedAdmin() &&
-                       isValidService(request.resource.data, serviceId) &&
-                       areImmutableFieldsUnchanged(['id']);
+      allow update: if isValidService(request.resource.data, serviceId) &&
+                       areImmutableFieldsUnchanged(['id']) && (
+                         isApprovedAdmin() ||
+                         (isApprovedUser() &&
+                          request.resource.data.diff(resource.data).affectedKeys()
+                            .hasOnly(['crewConfirmations', 'updatedAt']) &&
+                          areImmutableFieldsUnchanged([
+                            'groupId', 'date', 'title', 'notes', 'items', 'crew'
+                          ]))
+                       );
 
       allow delete: if isApprovedAdmin();
     }
@@ -505,17 +563,22 @@ service cloud.firestore {
                        (!('reviewedAt' in request.resource.data) ||
                         request.resource.data.reviewedAt == null);
 
-      // Only approved admin/superadmin can update proposals (review/approve/reject).
-      allow update: if isApprovedAdmin() &&
-                       isValidProposal(request.resource.data, proposalId) &&
+      // Approved admin/superadmin can review/approve/reject proposals;
+      // any approved user can vote on a pending proposal (modifying ONLY votes).
+      allow update: if isValidProposal(request.resource.data, proposalId) &&
                        areImmutableFieldsUnchanged([
                          'id', 'groupId', 'proposedByUid', 'proposedByName', 'createdAt'
-                       ]) &&
-                       (
-                         request.resource.data.status == resource.data.status ||
-                         (resource.data.status == 'pending' &&
-                          request.resource.data.status in ['approved', 'rejected'] &&
-                          request.resource.data.reviewedByUid == request.auth.uid)
+                       ]) && (
+                         (isApprovedAdmin() &&
+                          (
+                            request.resource.data.status == resource.data.status ||
+                            (resource.data.status == 'pending' &&
+                             request.resource.data.status in ['approved', 'rejected'] &&
+                             request.resource.data.reviewedByUid == request.auth.uid)
+                          )) ||
+                         (isApprovedUser() &&
+                          resource.data.status == 'pending' &&
+                          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['votes']))
                        );
 
       // Approved admin/superadmin can delete any proposal;
@@ -544,6 +607,23 @@ service cloud.firestore {
 
       // Only approved admin/superadmin can delete a live session.
       allow delete: if isApprovedAdmin();
+    }
+
+    // 7. Church Settings (Public branding config for login screen)
+    match /churchSettings/{settingId} {
+      // Public read explicitly requested so church name/logo/color render before login.
+      // Contains only non-PII branding fields.
+      allow read: if true;
+
+      // Only approved superadmin can create or update church settings.
+      allow create: if isApprovedSuperadmin() &&
+                       isValidChurchSettings(request.resource.data);
+
+      allow update: if isApprovedSuperadmin() &&
+                       isValidChurchSettings(request.resource.data);
+
+      // Church settings cannot be deleted from clients.
+      allow delete: if false;
     }
 
     // Default deny all other paths

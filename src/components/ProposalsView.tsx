@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, ExternalLink, Lightbulb, Plus, Trash2, X } from 'lucide-react';
+import { Check, ExternalLink, Lightbulb, Plus, ThumbsUp, Trash2, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { formatSpanishDate } from '../lib/dates';
 import { MUSICAL_KEYS, type SongTempo } from '../types';
@@ -12,6 +12,7 @@ export function ProposalsView() {
     songs,
     proposals,
     createProposal,
+    toggleProposalVote,
     approveProposal,
     rejectProposal,
     deleteProposal,
@@ -27,7 +28,13 @@ export function ProposalsView() {
   const [youtubeUrl, setYoutubeUrl] = useState('');
   const [note, setNote] = useState('');
 
-  const groupProposals = proposals.filter((p) => !activeGroupId || p.groupId === activeGroupId);
+  const groupProposals = proposals
+    .filter((p) => !activeGroupId || p.groupId === activeGroupId)
+    .sort((a, b) => {
+      if (a.status === 'pending' && b.status !== 'pending') return -1;
+      if (a.status !== 'pending' && b.status === 'pending') return 1;
+      return (b.votes?.length || 0) - (a.votes?.length || 0);
+    });
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -261,6 +268,17 @@ export function ProposalsView() {
 
               <div className="row-between">
                 <div className="row-wrap">
+                  {p.status === 'pending' && (
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${
+                        p.votes?.includes(currentUser?.uid || '') ? 'btn-primary' : 'btn-soft'
+                      }`}
+                      onClick={() => toggleProposalVote(p.id)}
+                    >
+                      <ThumbsUp size={14} /> Apoyar ({p.votes?.length || 0})
+                    </button>
+                  )}
                   {p.youtubeUrl && (
                     <a href={p.youtubeUrl} target="_blank" rel="noreferrer" className="btn btn-sm">
                       <ExternalLink size={14} /> Escuchar

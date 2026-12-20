@@ -46,6 +46,7 @@ export function SongsView({ onOpenSong, editingSongExternal, onClearEditingExter
   const [tempo, setTempo] = useState<SongTempo>('lenta');
   const [bpm, setBpm] = useState('');
   const [youtubeUrl, setYoutubeUrl] = useState('');
+  const [rehearsalNotes, setRehearsalNotes] = useState('');
   const [lyricsChords, setLyricsChords] = useState('');
 
   // Free APIs search (LRCLIB + iTunes)
@@ -65,6 +66,7 @@ export function SongsView({ onOpenSong, editingSongExternal, onClearEditingExter
       setTempo(song.tempo);
       setBpm(song.bpm ? String(song.bpm) : '');
       setYoutubeUrl(song.youtubeUrl || '');
+      setRehearsalNotes(song.rehearsalNotes || '');
       setLyricsChords(song.lyricsChords);
     } else {
       setEditId(undefined);
@@ -74,6 +76,7 @@ export function SongsView({ onOpenSong, editingSongExternal, onClearEditingExter
       setTempo(defaultTempo || 'lenta');
       setBpm('');
       setYoutubeUrl('');
+      setRehearsalNotes('');
       setLyricsChords('');
     }
     setLyricsResults([]);
@@ -129,6 +132,7 @@ export function SongsView({ onOpenSong, editingSongExternal, onClearEditingExter
       tempo,
       bpm: bpm ? Number(bpm) : undefined,
       youtubeUrl,
+      rehearsalNotes,
       lyricsChords,
     });
     closeModal();
@@ -594,6 +598,17 @@ export function SongsView({ onOpenSong, editingSongExternal, onClearEditingExter
                 placeholder="https://youtube.com/..."
                 value={youtubeUrl}
                 onChange={(e) => setYoutubeUrl(e.target.value)}
+              />
+            </div>
+
+            <div className="field">
+              <label htmlFor="s-rehearsal">Notas del ensayo / indicaciones para la banda (opcional)</label>
+              <input
+                id="s-rehearsal"
+                type="text"
+                placeholder="Ej. Entra solo piano y voz · Batería entra en el coro 2 · Repetir puente x2"
+                value={rehearsalNotes}
+                onChange={(e) => setRehearsalNotes(e.target.value)}
               />
             </div>
 
