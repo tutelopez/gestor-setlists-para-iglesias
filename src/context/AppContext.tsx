@@ -25,7 +25,9 @@ import {
   MAX_GROUPS_PER_ADMIN,
   type ChurchSettings,
   type CrewConfirmationStatus,
+  type LeaderNotification,
   type LiveSession,
+  type PushTokenRecord,
   type ServicePlan,
   type Song,
   type SongProposal,
@@ -34,6 +36,12 @@ import {
   type UserRole,
   type WorshipGroup,
 } from '../types';
+import {
+  getNotificationPermission,
+  requestPushSubscription,
+  showDeviceNotification,
+  subscribeForegroundFcm,
+} from '../lib/push';
 
 const STORAGE_KEY = 'ipc_setlists_state_v1';
 const DEMO_USER_KEY = 'ipc_demo_uid_v1';
@@ -167,6 +175,20 @@ export interface AppContextValue {
   churchSettings: ChurchSettings;
   updateChurchSettings: (settings: Omit<ChurchSettings, 'updatedAt'>) => Promise<void>;
 
+  // Mobile Push Notifications & Leader Custom Announcements
+  notifications: LeaderNotification[];
+  unreadNotificationsCount: number;
+  pushPermission: NotificationPermission | 'unsupported';
+  registeredTokensCount: number;
+  enableMobilePush: () => Promise<void>;
+  sendLeaderNotification: (payload: {
+    title: string;
+    body: string;
+    groupId: string;
+  }) => Promise<{ dispatched: number; mode: string }>;
+  deleteNotification: (id: string) => Promise<void>;
+  markNotificationsRead: () => void;
+
   // Backup & Seed
   exportBackupJSON: () => string;
   importBackupJSON: (json: string) => Promise<void>;
@@ -231,6 +253,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   });
   const [activeGroupId, setActiveGroupId] = useState<string>('');
   const [liveSession, setLiveSession] = useState<LiveSession | null>(null);
+  const [notifications, setNotifications] = useState<LeaderNotification[]>([]);
+  const [pushTokens, setPushTokens] = useState<PushTokenRecord[]>([]);
+  const [pushPermission, setPushPermission] = useState<NotificationPermission | 'unsupported'>(() =>
+    getNotificationPermission()
+  );
+  const [lastReadAt, setLastReadAt] = useState<string>(() => {
+    try {
+      return localStorage.getItem('ipc_notif_last_read') || '';
+    } catch {
+      return '';
+    }
+  });
+  const mountTimeRef = React.useRef<string>(new Date().toISOString());
+  const seenNotifIdsRef = React.useRef<Set<string>>(new Set());
   const [churchSettings, setChurchSettings] = useState<ChurchSettings>(() => {
     try {
       const raw = localStorage.getItem(SETTINGS_KEY);
@@ -417,12 +453,52 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       },
       (err) => console.warn('Proposals listener:', err.message)
     );
+    const unsubNotifications = onSnapshot(
+      collection(db, 'notifications'),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => d.data() as LeaderNotification)
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        setNotifications(list);
+        for (const n of list) {
+          if (
+            !seenNotifIdsRef.current.has(n.id) &&
+            n.createdAt > mountTimeRef.current &&
+            n.senderUid !== currentUserUid
+          ) {
+            seenNotifIdsRef.current.add(n.id);
+            void showDeviceNotification(n.title, n.body);
+          } else {
+            seenNotifIdsRef.current.add(n.id);
+          }
+        }
+      },
+      (err) => console.warn('Notifications listener:', err.message)
+    );
+    const unsubTokens = onSnapshot(
+      collection(db, 'pushTokens'),
+      (snap) => {
+        setPushTokens(snap.docs.map((d) => d.data() as PushTokenRecord));
+      },
+      (err) => console.warn('PushTokens listener:', err.message)
+    );
+
+    let unsubFcm: (() => void) | undefined;
+    void subscribeForegroundFcm((title, body) => {
+      void showDeviceNotification(title, body);
+      showToast(`${title}: ${body}`, 'info');
+    }).then((fn) => {
+      unsubFcm = fn;
+    });
 
     return () => {
       unsubUsers();
       unsubSongs();
       unsubServices();
       unsubProposals();
+      unsubNotifications();
+      unsubTokens();
+      unsubFcm?.();
     };
   }, [mode, currentUserUid, currentUser?.status]);
 
@@ -1118,6 +1194,128 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     showToast('Configuración de la iglesia guardada');
   };
 
+  // --- MOBILE PUSH NOTIFICATIONS & LEADER CUSTOM PUSH ---
+  const enableMobilePush = async () => {
+    const { permission, fcmToken } = await requestPushSubscription();
+    setPushPermission(permission);
+    if (permission === 'unsupported') {
+      showToast('Tu navegador no soporta notificaciones push. En iPhone, instala la app en pantalla de inicio.', 'err');
+      return;
+    }
+    if (permission !== 'granted') {
+      showToast('Permiso de notificaciones denegado en el navegador.', 'err');
+      return;
+    }
+    if (fcmToken && currentUser && mode === 'firebase' && db) {
+      const tokenId = `${currentUser.uid}_web`;
+      const record = stripUndefined<PushTokenRecord>({
+        id: tokenId,
+        uid: currentUser.uid,
+        token: fcmToken,
+        groupId: activeGroupId || undefined,
+        platform: navigator.userAgent.slice(0, 60),
+        updatedAt: new Date().toISOString(),
+      });
+      await setDoc(doc(db, 'pushTokens', tokenId), record);
+    }
+    await showDeviceNotification(
+      churchSettings.churchName,
+      '¡Notificaciones activadas! Recibirás avisos del líder y recordatorios dominicales.'
+    );
+    showToast('Notificaciones activadas en este dispositivo');
+  };
+
+  const sendLeaderNotification: AppContextValue['sendLeaderNotification'] = async ({
+    title,
+    body,
+    groupId,
+  }) => {
+    if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'superadmin')) {
+      showToast('Solo líderes/administradores pueden enviar notificaciones.', 'err');
+      return { dispatched: 0, mode: 'denied' };
+    }
+    const notif = stripUndefined<LeaderNotification>({
+      id: makeId('ntf'),
+      groupId: groupId || 'all',
+      title: title.trim(),
+      body: body.trim(),
+      senderUid: currentUser.uid,
+      senderName: currentUser.displayName,
+      createdAt: new Date().toISOString(),
+    });
+
+    if (mode === 'firebase' && db) {
+      await setDoc(doc(db, 'notifications', notif.id), notif);
+    } else {
+      setNotifications((prev) => [notif, ...prev]);
+      await showDeviceNotification(notif.title, notif.body);
+    }
+
+    // Attempt background FCM push via Netlify Function
+    const targetTokens = pushTokens
+      .filter((t) => groupId === 'all' || !t.groupId || t.groupId === groupId)
+      .map((t) => t.token);
+
+    let dispatchResult = { dispatched: 0, mode: 'in-app-only' };
+    try {
+      const res = await fetch('/.netlify/functions/send-push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: notif.title,
+          body: notif.body,
+          tokens: targetTokens,
+          url: '/',
+        }),
+      });
+      if (res.ok) {
+        const json = (await res.json()) as { dispatched?: number; mode?: string };
+        dispatchResult = {
+          dispatched: json.dispatched || 0,
+          mode: json.mode || 'in-app-only',
+        };
+      }
+    } catch {
+      // ignore if running locally without netlify dev
+    }
+
+    showToast(
+      dispatchResult.dispatched > 0
+        ? `Notificación enviada a ${dispatchResult.dispatched} dispositivo(s) + campana de la app`
+        : 'Notificación enviada al equipo (campana y dispositivos conectados)'
+    );
+    return dispatchResult;
+  };
+
+  const deleteNotification = async (id: string) => {
+    if (mode === 'firebase' && db) {
+      await deleteDoc(doc(db, 'notifications', id));
+    } else {
+      setNotifications((prev) => prev.filter((n) => n.id !== id));
+    }
+    showToast('Notificación eliminada', 'info');
+  };
+
+  const markNotificationsRead = () => {
+    const now = new Date().toISOString();
+    setLastReadAt(now);
+    try {
+      localStorage.setItem('ipc_notif_last_read', now);
+    } catch {
+      // ignore
+    }
+  };
+
+  const unreadNotificationsCount = useMemo(
+    () =>
+      notifications.filter(
+        (n) =>
+          (n.groupId === 'all' || !activeGroupId || n.groupId === activeGroupId) &&
+          (!lastReadAt || n.createdAt > lastReadAt)
+      ).length,
+    [notifications, activeGroupId, lastReadAt]
+  );
+
   const approveProposal = async (proposalId: string) => {
     if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'superadmin')) {
       showToast('Solo un administrador puede aprobar propuestas.', 'err');
@@ -1400,6 +1598,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         deleteProposal,
         churchSettings,
         updateChurchSettings,
+        notifications,
+        unreadNotificationsCount,
+        pushPermission,
+        registeredTokensCount: pushTokens.length,
+        enableMobilePush,
+        sendLeaderNotification,
+        deleteNotification,
+        markNotificationsRead,
         exportBackupJSON,
         importBackupJSON,
         seedInitialChurchData,

@@ -133,3 +133,23 @@ export interface LiveSession {
   updatedAt: string;
 }
 
+export interface LeaderNotification {
+  id: string;
+  groupId: string; // groupId or 'all'
+  title: string;
+  body: string;
+  senderUid: string;
+  senderName: string;
+  createdAt: string;
+}
+
+export interface PushTokenRecord {
+  id: string;
+  uid: string;
+  token: string;
+  groupId?: string;
+  platform?: string;
+  updatedAt: string;
+}
+
+

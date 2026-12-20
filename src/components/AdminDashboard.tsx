@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Bell,
   Check,
   Crown,
   Database,
@@ -9,6 +10,7 @@ import {
   Lightbulb,
   Link2,
   Palette,
+  Send,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -42,6 +44,10 @@ export function AdminDashboard() {
     seedInitialChurchData,
     churchSettings,
     updateChurchSettings,
+    notifications,
+    registeredTokensCount,
+    sendLeaderNotification,
+    deleteNotification,
     showToast,
   } = useApp();
 
@@ -49,7 +55,13 @@ export function AdminDashboard() {
   const [brandSubtitle, setBrandSubtitle] = useState(churchSettings.subtitle);
   const [brandLogo, setBrandLogo] = useState(churchSettings.logoUrl || '/ipc-logo.jpg');
   const [brandAccent, setBrandAccent] = useState(churchSettings.accentColor || '');
-  const [section, setSection] = useState<'all' | 'groups' | 'team' | 'backup'>('all');
+  const [section, setSection] = useState<'all' | 'push' | 'groups' | 'team' | 'backup'>('all');
+
+  // Custom Leader Push Composer
+  const [pushTitle, setPushTitle] = useState('');
+  const [pushBody, setPushBody] = useState('');
+  const [pushTargetGroup, setPushTargetGroup] = useState<string>('all');
+  const [sendingPush, setSendingPush] = useState(false);
 
   const [groupName, setGroupName] = useState('');
   const [groupDesc, setGroupDesc] = useState('');
@@ -172,6 +184,13 @@ export function AdminDashboard() {
         </button>
         <button
           type="button"
+          className={`btn btn-sm ${section === 'push' ? 'btn-primary' : ''}`}
+          onClick={() => setSection('push')}
+        >
+          <Bell size={14} /> Notificaciones Push
+        </button>
+        <button
+          type="button"
           className={`btn btn-sm ${section === 'groups' ? 'btn-primary' : ''}`}
           onClick={() => setSection('groups')}
         >
@@ -213,6 +232,160 @@ export function AdminDashboard() {
           >
             <Sparkles size={16} /> {seeding ? 'Cargando...' : 'Cargar repertorio inicial'}
           </button>
+        </section>
+      )}
+
+      {/* Custom Leader Push Notification Composer */}
+      {(section === 'all' || section === 'push') && (
+        <section className="card card-accent stack">
+          <div className="row-between">
+            <div>
+              <h3>
+                <Bell size={18} style={{ verticalAlign: 'middle', marginRight: 6 }} />
+                Notificación Push Personalizada del Líder
+              </h3>
+              <p className="muted" style={{ margin: '4px 0 0', fontSize: '0.86rem' }}>
+                Envía un aviso inmediato a los celulares del equipo y a la campana de la app.
+                {registeredTokensCount > 0 ? ` · ${registeredTokensCount} dispositivo(s) FCM vinculados.` : ''}
+              </p>
+            </div>
+          </div>
+
+          <div className="row-wrap">
+            <span className="muted" style={{ fontSize: '0.8rem' }}>Plantillas rápidas:</span>
+            <button
+              type="button"
+              className="btn btn-sm btn-soft"
+              onClick={() => {
+                setPushTitle('🎵 Setlist del domingo lista');
+                setPushBody('Ya están publicadas las canciones y tonalidades para este domingo. ¡A ensayar!');
+              }}
+            >
+              Setlist lista
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-soft"
+              onClick={() => {
+                setPushTitle('⏰ Recordatorio de ensayo');
+                setPushBody('Hoy nos vemos en el ensayo de alabanza. Recuerda revisar los tonos antes de llegar.');
+              }}
+            >
+              Recordatorio ensayo
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-soft"
+              onClick={() => {
+                setPushTitle('🔄 Cambio en el repertorio');
+                setPushBody('Actualizamos una canción/tonalidad del próximo domingo. Entra a la app para verlo.');
+              }}
+            >
+              Cambio de tono
+            </button>
+          </div>
+
+          <form
+            className="stack"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!pushTitle.trim() || !pushBody.trim()) return;
+              setSendingPush(true);
+              try {
+                await sendLeaderNotification({
+                  title: pushTitle,
+                  body: pushBody,
+                  groupId: pushTargetGroup,
+                });
+                setPushTitle('');
+                setPushBody('');
+              } finally {
+                setSendingPush(false);
+              }
+            }}
+          >
+            <div className="grid-2">
+              <div className="field">
+                <label htmlFor="push-title">Título de la notificación *</label>
+                <input
+                  id="push-title"
+                  type="text"
+                  required
+                  maxLength={120}
+                  placeholder="Ej. 🎵 Ensayo hoy 19:00 hs"
+                  value={pushTitle}
+                  onChange={(e) => setPushTitle(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="push-target">Destinatarios</label>
+                <select
+                  id="push-target"
+                  value={pushTargetGroup}
+                  onChange={(e) => setPushTargetGroup(e.target.value)}
+                >
+                  <option value="all">Toda la iglesia (todos los grupos)</option>
+                  {groups.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      Solo grupo: {g.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="field">
+              <label htmlFor="push-body">Mensaje personalizado *</label>
+              <textarea
+                id="push-body"
+                required
+                rows={3}
+                maxLength={600}
+                style={{ minHeight: 88 }}
+                placeholder="Escribe aquí el mensaje que verán los músicos en su celular..."
+                value={pushBody}
+                onChange={(e) => setPushBody(e.target.value)}
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={sendingPush}
+              style={{ alignSelf: 'flex-start' }}
+            >
+              <Send size={16} /> {sendingPush ? 'Enviando...' : 'Enviar notificación push'}
+            </button>
+          </form>
+
+          {notifications.length > 0 && (
+            <>
+              <hr className="divider" />
+              <h4>Últimas notificaciones enviadas ({notifications.length})</h4>
+              <div className="stack" style={{ gap: 8 }}>
+                {notifications.slice(0, 5).map((n) => (
+                  <div key={n.id} className="song-row" style={{ cursor: 'default' }}>
+                    <div className="song-row-main">
+                      <div className="song-row-title">{n.title}</div>
+                      <div className="song-row-meta">
+                        {n.body} · <strong>{n.senderName}</strong>
+                      </div>
+                    </div>
+                    <div className="song-row-right">
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-danger btn-icon"
+                        title="Eliminar notificación"
+                        onClick={() => deleteNotification(n.id)}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
         </section>
       )}
 

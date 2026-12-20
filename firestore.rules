@@ -113,6 +113,27 @@ service cloud.firestore {
     //   - accentColor: string | null (optional, <= 32 chars)
     //   - updatedAt: string (required, ISO 8601 / YYYY-MM-DD, <= 64 chars)
     //
+    // Collection: notifications
+    // Document ID: {notifId}
+    // Fields:
+    //   - id: string (required, immutable, matches doc ID, 1..128 chars)
+    //   - groupId: string (required, 1..128 chars — a groupId or 'all')
+    //   - title: string (required, 1..120 chars)
+    //   - body: string (required, 1..600 chars)
+    //   - senderUid: string (required, immutable, 1..128 chars)
+    //   - senderName: string (required, 1..100 chars)
+    //   - createdAt: string (required, immutable, ISO 8601 / YYYY-MM-DD, <= 64 chars)
+    //
+    // Collection: pushTokens
+    // Document ID: {tokenId}
+    // Fields:
+    //   - id: string (required, immutable, matches doc ID, 1..160 chars)
+    //   - uid: string (required, immutable, 1..128 chars)
+    //   - token: string (required, 20..512 chars)
+    //   - groupId: string | null (optional, <= 128 chars)
+    //   - platform: string | null (optional, <= 64 chars)
+    //   - updatedAt: string (required, ISO 8601 / YYYY-MM-DD, <= 64 chars)
+    //
     // ===============================================================
 
     // ===============================================================
@@ -441,6 +462,41 @@ service cloud.firestore {
              isValidDateOrIsoString(data.updatedAt);
     }
 
+    function isValidNotification(data, docId) {
+      return hasOnlyAllowedFields(data, [
+               'id', 'groupId', 'title', 'body',
+               'senderUid', 'senderName', 'createdAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'id', 'groupId', 'title', 'body',
+               'senderUid', 'senderName', 'createdAt'
+             ]) &&
+             isNonEmptyString(data.id, 128) &&
+             data.id == docId &&
+             isNonEmptyString(data.groupId, 128) &&
+             isNonEmptyString(data.title, 120) &&
+             isNonEmptyString(data.body, 600) &&
+             isNonEmptyString(data.senderUid, 128) &&
+             isNonEmptyString(data.senderName, 100) &&
+             isValidDateOrIsoString(data.createdAt);
+    }
+
+    function isValidPushToken(data, docId) {
+      return hasOnlyAllowedFields(data, [
+               'id', 'uid', 'token', 'groupId', 'platform', 'updatedAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'id', 'uid', 'token', 'updatedAt'
+             ]) &&
+             isNonEmptyString(data.id, 160) &&
+             data.id == docId &&
+             isNonEmptyString(data.uid, 128) &&
+             isBoundedString(data.token, 20, 512) &&
+             isValidOptionalString(data, 'groupId', 128) &&
+             isValidOptionalString(data, 'platform', 64) &&
+             isValidDateOrIsoString(data.updatedAt);
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -624,6 +680,46 @@ service cloud.firestore {
 
       // Church settings cannot be deleted from clients.
       allow delete: if false;
+    }
+
+    // 8. Notifications (Leader custom notifications to groups or all members)
+    match /notifications/{notifId} {
+      // Any approved user can read notifications.
+      allow read: if isApprovedUser();
+
+      // Only approved admin/superadmin can create notifications under their own UID.
+      allow create: if isApprovedAdmin() &&
+                       isValidNotification(request.resource.data, notifId) &&
+                       request.resource.data.senderUid == request.auth.uid;
+
+      // Notifications are immutable once sent.
+      allow update: if false;
+
+      // Only approved admin/superadmin can delete notifications.
+      allow delete: if isApprovedAdmin();
+    }
+
+    // 9. Push Tokens (Mobile push notification device tokens)
+    match /pushTokens/{tokenId} {
+      // Authenticated owner or approved admin/superadmin can read push tokens.
+      allow read: if isAuthenticated() &&
+                     (resource.data.uid == request.auth.uid || isApprovedAdmin());
+
+      // Approved users can register their own push tokens.
+      allow create: if isApprovedUser() &&
+                       isValidPushToken(request.resource.data, tokenId) &&
+                       request.resource.data.uid == request.auth.uid;
+
+      // Approved users can update only their own push tokens (id and uid immutable).
+      allow update: if isApprovedUser() &&
+                       isValidPushToken(request.resource.data, tokenId) &&
+                       areImmutableFieldsUnchanged(['id', 'uid']) &&
+                       resource.data.uid == request.auth.uid &&
+                       request.resource.data.uid == request.auth.uid;
+
+      // Authenticated owner or approved admin/superadmin can delete push tokens.
+      allow delete: if isAuthenticated() &&
+                       (resource.data.uid == request.auth.uid || isApprovedAdmin());
     }
 
     // Default deny all other paths
