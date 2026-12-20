@@ -1,0 +1,193 @@
+import React, { useState } from 'react';
+import { Calendar, ChevronDown, ChevronUp, ExternalLink, Lightbulb, Music, Printer } from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import { daysUntilDate, formatSpanishDate } from '../lib/dates';
+import { getSemitoneDiff, parseAndTransposeLyrics } from '../lib/chords';
+import { CREW_ROLES, type Song } from '../types';
+
+interface MusicianHomeProps {
+  onOpenSong: (song: Song, overrideKey?: string) => void;
+  onGoProposals: () => void;
+  onGoSchedule: () => void;
+}
+
+export function MusicianHome({ onOpenSong, onGoProposals, onGoSchedule }: MusicianHomeProps) {
+  const { activeGroup, activeGroupId, nextSundayISO, services, songs, proposals } = useApp();
+  const [showAllChords, setShowAllChords] = useState(false);
+
+  const nextService = services.find(
+    (s) => s.groupId === activeGroupId && s.date === nextSundayISO
+  );
+
+  const daysLeft = daysUntilDate(nextSundayISO);
+  const pendingProposals = proposals.filter(
+    (p) => p.groupId === activeGroupId && p.status === 'pending'
+  );
+
+  const songMap = new Map(songs.map((s) => [s.id, s]));
+
+  return (
+    <div className="stack">
+      <section className="card-hero stack">
+        <div className="row-between">
+          <div>
+            <span className="pill pill-accent" style={{ marginBottom: 8 }}>
+              <Calendar size={14} /> Todos los domingos hay servicio ·{' '}
+              {daysLeft === 0 ? '¡Hoy!' : daysLeft === 1 ? 'Mañana' : `En ${daysLeft} días`}
+            </span>
+            <h2 style={{ border: 'none', padding: 0, fontSize: '1.6rem', textTransform: 'capitalize' }}>
+              {formatSpanishDate(nextSundayISO)}
+            </h2>
+            <p className="muted" style={{ margin: '4px 0 0' }}>
+              {activeGroup?.name || 'Alabanza Domingos'} · {nextService?.title || 'Culto Dominical · Iglesia Puerta del Cielo'}
+            </p>
+          </div>
+
+          <div className="row-wrap no-print">
+            <button type="button" className="btn btn-soft" onClick={onGoProposals}>
+              <Lightbulb size={16} /> Proponer canción
+              {pendingProposals.length > 0 && <span className="pill pill-accent">{pendingProposals.length}</span>}
+            </button>
+            <button type="button" className="btn btn-primary" onClick={() => window.print()}>
+              <Printer size={16} /> Exportar PDF / Imprimir
+            </button>
+          </div>
+        </div>
+
+        {nextService?.notes && (
+          <div className="card" style={{ background: 'var(--surface)', padding: '12px 14px' }}>
+            <strong>Nota del líder:</strong> <span className="muted">{nextService.notes}</span>
+          </div>
+        )}
+
+        {/* Servidores del domingo */}
+        <div className="crew-box">
+          <h4>Servidores · Próximo Domingo</h4>
+          <div className="crew-chips">
+            {CREW_ROLES.map((role) => (
+              <span key={role} className="crew-chip">
+                {role}: <strong>{nextService?.crew?.[role] || '—'}</strong>
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {/* Setlist del próximo domingo */}
+        <div className="stack" style={{ gap: 10 }}>
+          <div className="row-between">
+            <h3>Canciones para este domingo ({nextService?.items.length || 0})</h3>
+            {nextService && nextService.items.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-sm no-print"
+                onClick={() => setShowAllChords((v) => !v)}
+              >
+                {showAllChords ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                {showAllChords ? 'Ocultar letras y acordes' : 'Ver todas las letras y acordes'}
+              </button>
+            )}
+          </div>
+
+          {!nextService || nextService.items.length === 0 ? (
+            <div className="card" style={{ textAlign: 'center', padding: 28 }}>
+              <Music size={32} color="var(--muted)" style={{ marginBottom: 8 }} />
+              <p style={{ margin: '0 0 10px' }}>
+                Aún no se cargaron canciones para este domingo.
+              </p>
+              <button type="button" className="btn btn-primary" onClick={onGoProposals}>
+                <Lightbulb size={16} /> Proponer una canción al líder
+              </button>
+            </div>
+          ) : (
+            <div className="stack" style={{ gap: 8 }}>
+              {nextService.items.map((item, idx) => {
+                const song = songMap.get(item.songId);
+                if (!song) return null;
+                return (
+                  <div
+                    key={`${item.songId}-${idx}`}
+                    className="song-row"
+                    onClick={() => onOpenSong(song, item.key)}
+                  >
+                    <div className="song-row-main">
+                      <div className="song-row-title">
+                        {idx + 1}. {song.title}
+                      </div>
+                      <div className="song-row-meta">
+                        {song.artist}
+                        {item.notes ? ` · ${item.notes}` : ''}
+                      </div>
+                    </div>
+                    <div className="song-row-right">
+                      <span className="pill pill-accent">Tono {item.key}</span>
+                      <span className="pill">{song.tempo === 'rapida' ? 'Rápida' : 'Lenta'}</span>
+                      {song.youtubeUrl && (
+                        <a
+                          href={song.youtubeUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="btn btn-sm no-print"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <ExternalLink size={14} /> Escuchar
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Inline chords when toggled */}
+        {showAllChords && nextService && nextService.items.length > 0 && (
+          <div className="stack" style={{ marginTop: 10 }}>
+            {nextService.items.map((item, idx) => {
+              const song = songMap.get(item.songId);
+              if (!song) return null;
+              const diff = getSemitoneDiff(song.originalKey, item.key);
+              const parsed = parseAndTransposeLyrics(song.lyricsChords, diff, item.key);
+              return (
+                <div key={`chart-${item.songId}-${idx}`}>
+                  {idx > 0 && <hr className="song-divider" />}
+                  <div className="row-between" style={{ marginBottom: 8 }}>
+                    <h4>
+                      {idx + 1}. {song.title} — <span className="muted">{song.artist}</span>
+                    </h4>
+                    <span className="pill pill-accent">Tono: {item.key}</span>
+                  </div>
+                  <pre className="chord-sheet" style={{ fontSize: 14 }}>
+                    {parsed.map((line, i) => (
+                      <div
+                        key={i}
+                        className={
+                          line.type === 'chord'
+                            ? 'chord-line'
+                            : line.type === 'section'
+                              ? 'section-line'
+                              : 'lyric-line'
+                        }
+                      >
+                        {line.text || ' '}
+                      </div>
+                    ))}
+                  </pre>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      <div className="row-between no-print">
+        <span className="muted" style={{ fontSize: '0.9rem' }}>
+          ¿Quieres ver los domingos siguientes del mes?
+        </span>
+        <button type="button" className="btn btn-sm" onClick={onGoSchedule}>
+          Ver cronograma completo →
+        </button>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      try {
+        document.querySelector('meta[name="color-scheme"]').content =
+          localStorage.getItem('ipc-color-scheme') ?? 'light dark';
+      } catch {}
+    </script>
+    <title>Iglesia Puerta del Cielo · Gestor de Alabanza y Setlists</title>
+    <meta
+      name="description"
+      content="Gestor de repertorio musical, acordes con transposición en vivo, propuestas de canciones y cronograma dominical para grupos de alabanza."
+    />
+    <link rel="icon" type="image/jpeg" href="/ipc-logo.jpg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Literata:opsz,wght@7..72,600;7..72,700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

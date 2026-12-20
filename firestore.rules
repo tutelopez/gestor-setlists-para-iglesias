@@ -1,0 +1,498 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users
+    // Document ID: {uid} (matches Firebase Auth UID)
+    // Fields:
+    //   - uid: string (required, immutable, matches doc ID, 1..128 chars)
+    //   - email: string (required, immutable, valid email, 3..254 chars)
+    //   - displayName: string (required, 1..100 chars)
+    //   - photoURL: string | null (optional, valid http(s) URL or empty, <= 2048 chars)
+    //   - role: string (required, enum: 'superadmin' | 'admin' | 'musician')
+    //   - status: string (required, enum: 'approved' | 'pending' | 'rejected')
+    //   - instrument: string | null (optional, <= 100 chars)
+    //   - groupIds: list<string> (required, <= 50 items)
+    //   - requestedGroupId: string | null (optional, <= 128 chars)
+    //   - createdAt: string (required, immutable, ISO 8601 / YYYY-MM-DD, <= 64 chars)
+    //
+    // NOTE ON PII: users/{uid} contains email. Read access is restricted to
+    // the document owner, approved admins/superadmins, and approved musicians
+    // reading approved member profiles (as required by the app). For stricter
+    // PII isolation before broad production launch, consider splitting public
+    // display fields into a separate users_public/{uid} collection.
+    //
+    // Collection: groups
+    // Document ID: {groupId}
+    // Fields:
+    //   - id: string (required, immutable, matches doc ID, 1..128 chars)
+    //   - name: string (required, 1..100 chars)
+    //   - description: string | null (optional, <= 1000 chars)
+    //   - churchName: string (required, 1..150 chars)
+    //   - adminId: string (required, immutable for non-superadmin, 1..128 chars)
+    //   - memberIds: list<string> (required, <= 200 items)
+    //   - createdAt: string (required, immutable, ISO 8601 / YYYY-MM-DD, <= 64 chars)
+    //
+    // Collection: songs
+    // Document ID: {songId}
+    // Fields:
+    //   - id: string (required, immutable, matches doc ID, 1..128 chars)
+    //   - groupId: string | null (optional, <= 128 chars)
+    //   - title: string (required, 1..150 chars)
+    //   - artist: string (required, 1..150 chars)
+    //   - originalKey: string (required, 1..20 chars)
+    //   - preferredKey: string | null (optional, <= 20 chars)
+    //   - tempo: string (required, enum: 'lenta' | 'rapida')
+    //   - bpm: number | null (optional, 0..400)
+    //   - youtubeUrl: string | null (optional, valid http(s) URL or empty, <= 2048 chars)
+    //   - lyricsChords: string (required, 0..50000 chars)
+    //   - timesPlayed: number (required, 0..100000)
+    //   - lastPlayedAt: string | null (optional, ISO 8601 / YYYY-MM-DD or empty, <= 64 chars)
+    //   - createdBy: string (required, immutable, 1..128 chars)
+    //   - updatedAt: string (required, ISO 8601 / YYYY-MM-DD, <= 64 chars)
+    //
+    // Collection: services
+    // Document ID: {serviceId}
+    // Fields:
+    //   - id: string (required, immutable, matches doc ID, 1..128 chars)
+    //   - groupId: string (required, 1..128 chars)
+    //   - date: string (required, ISO 8601 / YYYY-MM-DD, <= 64 chars)
+    //   - title: string (required, 1..150 chars)
+    //   - notes: string | null (optional, <= 5000 chars)
+    //   - items: list (required, <= 100 items)
+    //   - crew: map (required, <= 50 entries)
+    //   - updatedAt: string (required, ISO 8601 / YYYY-MM-DD, <= 64 chars)
+    //
+    // Collection: proposals
+    // Document ID: {proposalId}
+    // Fields:
+    //   - id: string (required, immutable, matches doc ID, 1..128 chars)
+    //   - groupId: string (required, immutable, 1..128 chars)
+    //   - targetServiceDate: string (required, ISO 8601 / YYYY-MM-DD, <= 64 chars)
+    //   - songId: string | null (optional, <= 128 chars)
+    //   - title: string (required, 1..150 chars)
+    //   - artist: string (required, 1..150 chars)
+    //   - suggestedKey: string (required, 1..20 chars)
+    //   - tempo: string (required, enum: 'lenta' | 'rapida')
+    //   - youtubeUrl: string | null (optional, valid http(s) URL or empty, <= 2048 chars)
+    //   - note: string | null (optional, <= 1000 chars)
+    //   - proposedByUid: string (required, immutable, 1..128 chars)
+    //   - proposedByName: string (required, immutable, 1..100 chars)
+    //   - status: string (required, enum: 'pending' | 'approved' | 'rejected')
+    //   - reviewedByUid: string | null (optional, <= 128 chars)
+    //   - reviewedAt: string | null (optional, ISO 8601 / YYYY-MM-DD or empty, <= 64 chars)
+    //   - createdAt: string (required, immutable, ISO 8601 / YYYY-MM-DD, <= 64 chars)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions — Authentication & RBAC
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+             request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+             request.resource.data.uid == resource.data.uid;
+    }
+
+    function userDocExists() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function getUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function hasClaimRole(roles) {
+      return isAuthenticated() &&
+             'role' in request.auth.token &&
+             request.auth.token.role in roles;
+    }
+
+    function isApprovedSuperadmin() {
+      return isAuthenticated() && (
+        hasClaimRole(['superadmin']) ||
+        (userDocExists() &&
+         getUserData().status == 'approved' &&
+         getUserData().role == 'superadmin')
+      );
+    }
+
+    function isApprovedAdmin() {
+      return isAuthenticated() && (
+        hasClaimRole(['superadmin', 'admin']) ||
+        (userDocExists() &&
+         getUserData().status == 'approved' &&
+         getUserData().role in ['superadmin', 'admin'])
+      );
+    }
+
+    function isApprovedMusician() {
+      return isAuthenticated() && (
+        hasClaimRole(['musician']) ||
+        (userDocExists() &&
+         getUserData().status == 'approved' &&
+         getUserData().role == 'musician')
+      );
+    }
+
+    function isApprovedUser() {
+      return isAuthenticated() && (
+        hasClaimRole(['superadmin', 'admin', 'musician']) ||
+        (userDocExists() &&
+         getUserData().status == 'approved' &&
+         getUserData().role in ['superadmin', 'admin', 'musician'])
+      );
+    }
+
+    // ===============================================================
+    // Helper Functions — Schema & Data Validation
+    // ===============================================================
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+             email.size() >= 3 &&
+             email.size() <= 254 &&
+             email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidUrl(url) {
+      return url is string &&
+             url.size() <= 2048 &&
+             (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    // Validates YYYY-MM-DD or ISO 8601 datetime string format
+    function isValidDateOrIsoString(dateStr) {
+      return dateStr is string &&
+             dateStr.size() >= 10 &&
+             dateStr.size() <= 64 &&
+             dateStr.matches("^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}:\\d{2}.*Z?)?$");
+    }
+
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data) ||
+             data[field] == null ||
+             (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalUrl(data, field) {
+      return !(field in data) ||
+             data[field] == null ||
+             (data[field] is string &&
+              (data[field].size() == 0 || isValidUrl(data[field])));
+    }
+
+    function isValidOptionalDateString(data, field) {
+      return !(field in data) ||
+             data[field] == null ||
+             (data[field] is string &&
+              (data[field].size() == 0 || isValidDateOrIsoString(data[field])));
+    }
+
+    function isValidList(listVal, maxSize) {
+      return listVal is list && listVal.size() <= maxSize;
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update rules)
+    // ===============================================================
+
+    function isValidUser(data, docId) {
+      return hasOnlyAllowedFields(data, [
+               'uid', 'email', 'displayName', 'photoURL', 'role',
+               'status', 'instrument', 'groupIds', 'requestedGroupId', 'createdAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'uid', 'email', 'displayName', 'role', 'status', 'groupIds', 'createdAt'
+             ]) &&
+             isNonEmptyString(data.uid, 128) &&
+             data.uid == docId &&
+             isValidEmail(data.email) &&
+             isNonEmptyString(data.displayName, 100) &&
+             isValidOptionalUrl(data, 'photoURL') &&
+             data.role in ['superadmin', 'admin', 'musician'] &&
+             data.status in ['approved', 'pending', 'rejected'] &&
+             isValidOptionalString(data, 'instrument', 100) &&
+             isValidList(data.groupIds, 50) &&
+             isValidOptionalString(data, 'requestedGroupId', 128) &&
+             isValidDateOrIsoString(data.createdAt);
+    }
+
+    function isValidGroup(data, docId) {
+      return hasOnlyAllowedFields(data, [
+               'id', 'name', 'description', 'churchName',
+               'adminId', 'memberIds', 'createdAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'id', 'name', 'churchName', 'adminId', 'memberIds', 'createdAt'
+             ]) &&
+             isNonEmptyString(data.id, 128) &&
+             data.id == docId &&
+             isNonEmptyString(data.name, 100) &&
+             isValidOptionalString(data, 'description', 1000) &&
+             isNonEmptyString(data.churchName, 150) &&
+             isNonEmptyString(data.adminId, 128) &&
+             isValidList(data.memberIds, 200) &&
+             isValidDateOrIsoString(data.createdAt);
+    }
+
+    function isValidSong(data, docId) {
+      return hasOnlyAllowedFields(data, [
+               'id', 'groupId', 'title', 'artist', 'originalKey', 'preferredKey',
+               'tempo', 'bpm', 'youtubeUrl', 'lyricsChords', 'timesPlayed',
+               'lastPlayedAt', 'createdBy', 'updatedAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'id', 'title', 'artist', 'originalKey', 'tempo',
+               'lyricsChords', 'timesPlayed', 'createdBy', 'updatedAt'
+             ]) &&
+             isNonEmptyString(data.id, 128) &&
+             data.id == docId &&
+             isValidOptionalString(data, 'groupId', 128) &&
+             isNonEmptyString(data.title, 150) &&
+             isNonEmptyString(data.artist, 150) &&
+             isNonEmptyString(data.originalKey, 20) &&
+             isValidOptionalString(data, 'preferredKey', 20) &&
+             data.tempo in ['lenta', 'rapida'] &&
+             (!('bpm' in data) || data.bpm == null ||
+              (data.bpm is number && data.bpm >= 0 && data.bpm <= 400)) &&
+             isValidOptionalUrl(data, 'youtubeUrl') &&
+             isBoundedString(data.lyricsChords, 0, 50000) &&
+             data.timesPlayed is number &&
+             data.timesPlayed >= 0 &&
+             data.timesPlayed <= 100000 &&
+             isValidOptionalDateString(data, 'lastPlayedAt') &&
+             isNonEmptyString(data.createdBy, 128) &&
+             isValidDateOrIsoString(data.updatedAt);
+    }
+
+    function isValidService(data, docId) {
+      return hasOnlyAllowedFields(data, [
+               'id', 'groupId', 'date', 'title', 'notes',
+               'items', 'crew', 'updatedAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'id', 'groupId', 'date', 'title', 'items', 'crew', 'updatedAt'
+             ]) &&
+             isNonEmptyString(data.id, 128) &&
+             data.id == docId &&
+             isNonEmptyString(data.groupId, 128) &&
+             isValidDateOrIsoString(data.date) &&
+             isNonEmptyString(data.title, 150) &&
+             isValidOptionalString(data, 'notes', 5000) &&
+             isValidList(data.items, 100) &&
+             data.crew is map &&
+             data.crew.size() <= 50 &&
+             isValidDateOrIsoString(data.updatedAt);
+    }
+
+    function isValidProposal(data, docId) {
+      return hasOnlyAllowedFields(data, [
+               'id', 'groupId', 'targetServiceDate', 'songId', 'title', 'artist',
+               'suggestedKey', 'tempo', 'youtubeUrl', 'note', 'proposedByUid',
+               'proposedByName', 'status', 'reviewedByUid', 'reviewedAt', 'createdAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'id', 'groupId', 'targetServiceDate', 'title', 'artist',
+               'suggestedKey', 'tempo', 'proposedByUid', 'proposedByName',
+               'status', 'createdAt'
+             ]) &&
+             isNonEmptyString(data.id, 128) &&
+             data.id == docId &&
+             isNonEmptyString(data.groupId, 128) &&
+             isValidDateOrIsoString(data.targetServiceDate) &&
+             isValidOptionalString(data, 'songId', 128) &&
+             isNonEmptyString(data.title, 150) &&
+             isNonEmptyString(data.artist, 150) &&
+             isNonEmptyString(data.suggestedKey, 20) &&
+             data.tempo in ['lenta', 'rapida'] &&
+             isValidOptionalUrl(data, 'youtubeUrl') &&
+             isValidOptionalString(data, 'note', 1000) &&
+             isNonEmptyString(data.proposedByUid, 128) &&
+             isNonEmptyString(data.proposedByName, 100) &&
+             data.status in ['pending', 'approved', 'rejected'] &&
+             isValidOptionalString(data, 'reviewedByUid', 128) &&
+             isValidOptionalDateString(data, 'reviewedAt') &&
+             isValidDateOrIsoString(data.createdAt);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. Users
+    match /users/{uid} {
+      // Owner can read own doc; approved admins/superadmins read all;
+      // approved musicians can read approved user docs.
+      allow read: if isOwner(uid) ||
+                     isApprovedAdmin() ||
+                     (isApprovedMusician() && resource.data.status == 'approved');
+
+      // Newly signed-in user can self-register ONLY as 'pending' with role
+      // 'admin' or 'musician' and empty groupIds (never 'superadmin' or 'approved').
+      // Approved superadmin may also create user docs.
+      allow create: if isValidUser(request.resource.data, uid) && (
+                       (isOwner(uid) &&
+                        uidUnchanged() &&
+                        request.resource.data.status == 'pending' &&
+                        request.resource.data.role in ['admin', 'musician'] &&
+                        request.resource.data.groupIds.size() == 0) ||
+                       isApprovedSuperadmin()
+                     );
+
+      // Update rules prevent self-escalation and enforce role hierarchy:
+      // - Owner: only safe profile fields (displayName, instrument, photoURL, requestedGroupId).
+      // - Approved admin: only manage musician status, groupIds, and requestedGroupId (no role changes).
+      // - Approved superadmin: full user management except immutable identity fields.
+      allow update: if isValidUser(request.resource.data, uid) &&
+                       uidNotModified() &&
+                       areImmutableFieldsUnchanged(['uid', 'email', 'createdAt']) && (
+                         (isOwner(uid) &&
+                          request.resource.data.diff(resource.data).affectedKeys()
+                            .hasOnly(['displayName', 'instrument', 'photoURL', 'requestedGroupId'])) ||
+                         (isApprovedAdmin() &&
+                          resource.data.role == 'musician' &&
+                          request.resource.data.role == 'musician' &&
+                          request.resource.data.diff(resource.data).affectedKeys()
+                            .hasOnly(['status', 'groupIds', 'requestedGroupId'])) ||
+                         isApprovedSuperadmin()
+                       );
+
+      // Only approved superadmin can delete user accounts (and not their own doc).
+      allow delete: if isApprovedSuperadmin() && !isOwner(uid);
+    }
+
+    // 2. Groups
+    match /groups/{groupId} {
+      // Authenticated users can read groups to select one when requesting access.
+      allow read: if isAuthenticated();
+
+      // Only approved admin (for their own adminId) or superadmin can create groups.
+      allow create: if isValidGroup(request.resource.data, groupId) && (
+                       isApprovedSuperadmin() ||
+                       (isApprovedAdmin() && request.resource.data.adminId == request.auth.uid)
+                     );
+
+      // Only group's approved admin (without reassigning adminId) or superadmin can update.
+      allow update: if isValidGroup(request.resource.data, groupId) &&
+                       areImmutableFieldsUnchanged(['id', 'createdAt']) && (
+                         isApprovedSuperadmin() ||
+                         (isApprovedAdmin() &&
+                          resource.data.adminId == request.auth.uid &&
+                          request.resource.data.adminId == resource.data.adminId)
+                       );
+
+      // Only group's approved admin or superadmin can delete.
+      allow delete: if isApprovedSuperadmin() ||
+                       (isApprovedAdmin() && resource.data.adminId == request.auth.uid);
+    }
+
+    // 3. Songs
+    match /songs/{songId} {
+      allow read: if isApprovedUser();
+
+      allow create: if isApprovedAdmin() &&
+                       isValidSong(request.resource.data, songId) &&
+                       request.resource.data.createdBy == request.auth.uid;
+
+      allow update: if isApprovedAdmin() &&
+                       isValidSong(request.resource.data, songId) &&
+                       areImmutableFieldsUnchanged(['id', 'createdBy']);
+
+      allow delete: if isApprovedAdmin();
+    }
+
+    // 4. Services (Worship Setlists)
+    match /services/{serviceId} {
+      allow read: if isApprovedUser();
+
+      allow create: if isApprovedAdmin() &&
+                       isValidService(request.resource.data, serviceId);
+
+      allow update: if isApprovedAdmin() &&
+                       isValidService(request.resource.data, serviceId) &&
+                       areImmutableFieldsUnchanged(['id']);
+
+      allow delete: if isApprovedAdmin();
+    }
+
+    // 5. Song Proposals
+    match /proposals/{proposalId} {
+      // All approved users (superadmin, admin, musician) can read all proposals.
+      allow read: if isApprovedUser();
+
+      // Any approved user can create a pending proposal under their own UID.
+      allow create: if isApprovedUser() &&
+                       isValidProposal(request.resource.data, proposalId) &&
+                       request.resource.data.proposedByUid == request.auth.uid &&
+                       request.resource.data.status == 'pending' &&
+                       (!('reviewedByUid' in request.resource.data) ||
+                        request.resource.data.reviewedByUid == null) &&
+                       (!('reviewedAt' in request.resource.data) ||
+                        request.resource.data.reviewedAt == null);
+
+      // Only approved admin/superadmin can update proposals (review/approve/reject).
+      allow update: if isApprovedAdmin() &&
+                       isValidProposal(request.resource.data, proposalId) &&
+                       areImmutableFieldsUnchanged([
+                         'id', 'groupId', 'proposedByUid', 'proposedByName', 'createdAt'
+                       ]) &&
+                       (
+                         request.resource.data.status == resource.data.status ||
+                         (resource.data.status == 'pending' &&
+                          request.resource.data.status in ['approved', 'rejected'] &&
+                          request.resource.data.reviewedByUid == request.auth.uid)
+                       );
+
+      // Approved admin/superadmin can delete any proposal;
+      // a musician can delete only their own pending proposal.
+      allow delete: if isApprovedAdmin() ||
+                       (isApprovedUser() &&
+                        resource.data.proposedByUid == request.auth.uid &&
+                        resource.data.status == 'pending');
+    }
+
+    // Default deny all other paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

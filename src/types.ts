@@ -1,0 +1,109 @@
+export type UserRole = 'superadmin' | 'admin' | 'musician';
+export type UserStatus = 'approved' | 'pending' | 'rejected';
+export type SongTempo = 'lenta' | 'rapida';
+export type ProposalStatus = 'pending' | 'approved' | 'rejected';
+
+export const MAX_GROUPS_PER_ADMIN = 3;
+
+export const CREW_ROLES = [
+  'Piano',
+  'Bajo',
+  'Guitarra eléctrica',
+  'Guitarra acústica',
+  'Batería',
+  'Voz principal',
+  'Voz de apoyo',
+  'Segunda voz de apoyo',
+] as const;
+
+export const MUSICAL_KEYS = [
+  'C', 'C#', 'Db', 'D', 'D#', 'Eb', 'E', 'F', 'F#', 'Gb', 'G', 'G#', 'Ab', 'A', 'A#', 'Bb', 'B',
+  'Cm', 'C#m', 'Dm', 'D#m', 'Ebm', 'Em', 'Fm', 'F#m', 'Gm', 'G#m', 'Am', 'A#m', 'Bbm', 'Bm',
+] as const;
+
+export interface UserProfile {
+  uid: string;
+  email: string;
+  displayName: string;
+  photoURL?: string;
+  role: UserRole;
+  status: UserStatus;
+  instrument?: string;
+  groupIds: string[];
+  requestedGroupId?: string;
+  createdAt: string;
+}
+
+export interface WorshipGroup {
+  id: string;
+  name: string;
+  description?: string;
+  churchName: string;
+  adminId: string;
+  memberIds: string[];
+  createdAt: string;
+}
+
+export interface Song {
+  id: string;
+  groupId?: string;
+  title: string;
+  artist: string;
+  originalKey: string;
+  preferredKey?: string;
+  tempo: SongTempo;
+  bpm?: number;
+  youtubeUrl?: string;
+  lyricsChords: string;
+  timesPlayed: number;
+  lastPlayedAt?: string;
+  createdBy: string;
+  updatedAt: string;
+}
+
+export interface ServiceSongItem {
+  songId: string;
+  key: string;
+  notes?: string;
+}
+
+export interface ServicePlan {
+  id: string;
+  groupId: string;
+  date: string; // YYYY-MM-DD (Sunday)
+  title: string;
+  notes?: string;
+  items: ServiceSongItem[];
+  crew: Record<string, string>;
+  updatedAt: string;
+}
+
+export interface SongProposal {
+  id: string;
+  groupId: string;
+  targetServiceDate: string; // Next Sunday YYYY-MM-DD
+  songId?: string;
+  title: string;
+  artist: string;
+  suggestedKey: string;
+  tempo: SongTempo;
+  youtubeUrl?: string;
+  note?: string;
+  proposedByUid: string;
+  proposedByName: string;
+  status: ProposalStatus;
+  reviewedByUid?: string;
+  reviewedAt?: string;
+  createdAt: string;
+}
+
+export interface SongAnalysis {
+  chords: string[];
+  chordCount: number;
+  estimatedKey: string | null;
+  sections: string[];
+  chordLines: number;
+  lyricLines: number;
+  estimatedMinutes: number;
+  hasChords: boolean;
+}

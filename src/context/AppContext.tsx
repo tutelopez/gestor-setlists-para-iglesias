@@ -1,0 +1,902 @@
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  updateProfile,
+} from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  onSnapshot,
+  setDoc,
+  updateDoc,
+} from 'firebase/firestore';
+import { auth, db, googleProvider, isFirebaseConfigured } from '../lib/firebase';
+import { buildSeedData, SUPERADMIN_EMAIL } from '../lib/seed';
+import { getNextSundayISO } from '../lib/dates';
+import {
+  CREW_ROLES,
+  MAX_GROUPS_PER_ADMIN,
+  type ServicePlan,
+  type Song,
+  type SongProposal,
+  type SongTempo,
+  type UserProfile,
+  type UserRole,
+  type WorshipGroup,
+} from '../types';
+
+const STORAGE_KEY = 'ipc_setlists_state_v1';
+const DEMO_USER_KEY = 'ipc_demo_uid_v1';
+
+interface LocalStore {
+  users: UserProfile[];
+  groups: WorshipGroup[];
+  songs: Song[];
+  services: ServicePlan[];
+  proposals: SongProposal[];
+}
+
+function loadLocalStore(): LocalStore {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as LocalStore;
+      if (parsed && Array.isArray(parsed.songs) && Array.isArray(parsed.groups)) {
+        return parsed;
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return buildSeedData();
+}
+
+function saveLocalStore(store: LocalStore) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export interface RegisterPayload {
+  email: string;
+  password: string;
+  displayName: string;
+  role: 'admin' | 'musician';
+  instrument?: string;
+  requestedGroupId?: string;
+}
+
+export interface AppContextValue {
+  mode: 'firebase' | 'demo';
+  loading: boolean;
+  currentUser: UserProfile | null;
+  users: UserProfile[];
+  groups: WorshipGroup[];
+  songs: Song[];
+  services: ServicePlan[];
+  proposals: SongProposal[];
+  activeGroupId: string;
+  setActiveGroupId: (id: string) => void;
+  activeGroup: WorshipGroup | null;
+  nextSundayISO: string;
+  toast: { message: string; type: 'ok' | 'err' | 'info' } | null;
+  showToast: (message: string, type?: 'ok' | 'err' | 'info') => void;
+
+  // Auth
+  loginWithGoogle: (intendedRole: 'admin' | 'musician', requestedGroupId?: string) => Promise<void>;
+  loginWithEmail: (email: string, password: string) => Promise<void>;
+  registerWithEmail: (payload: RegisterPayload) => Promise<void>;
+  loginDemoAs: (role: UserRole) => void;
+  logout: () => Promise<void>;
+
+  // Groups (limit 3 per admin)
+  createGroup: (name: string, description: string, churchName?: string) => Promise<boolean>;
+  deleteGroup: (groupId: string) => Promise<void>;
+
+  // Users & Access Requests
+  approveUser: (uid: string, groupId?: string) => Promise<void>;
+  rejectUser: (uid: string) => Promise<void>;
+  updateUserRole: (uid: string, role: UserRole) => Promise<void>;
+  addUserToGroup: (uid: string, groupId: string) => Promise<void>;
+  preAuthorizeUser: (email: string, displayName: string, role: 'admin' | 'musician', instrument: string, groupId: string) => Promise<void>;
+
+  // Songs
+  saveSong: (song: Omit<Song, 'id' | 'createdBy' | 'updatedAt' | 'timesPlayed'> & { id?: string }) => Promise<Song>;
+  deleteSong: (songId: string) => Promise<void>;
+  updateSongKey: (songId: string, newKey: string) => Promise<void>;
+  importSongsBatch: (items: Array<{ title: string; artist: string; originalKey: string; tempo: SongTempo; lyricsChords: string }>) => Promise<number>;
+
+  // Services / Setlists
+  saveServicePlan: (plan: ServicePlan) => Promise<void>;
+
+  // Proposals
+  createProposal: (data: {
+    songId?: string;
+    title: string;
+    artist: string;
+    suggestedKey: string;
+    tempo: SongTempo;
+    youtubeUrl?: string;
+    note?: string;
+    targetServiceDate?: string;
+  }) => Promise<void>;
+  approveProposal: (proposalId: string) => Promise<void>;
+  rejectProposal: (proposalId: string) => Promise<void>;
+  deleteProposal: (proposalId: string) => Promise<void>;
+
+  // Backup
+  exportBackupJSON: () => string;
+  importBackupJSON: (json: string) => Promise<void>;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+function makeId(prefix: string): string {
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function emptyCrew(): Record<string, string> {
+  const crew: Record<string, string> = {};
+  for (const role of CREW_ROLES) crew[role] = '—';
+  return crew;
+}
+
+export function AppProvider({ children }: { children: React.ReactNode }) {
+  const mode = isFirebaseConfigured ? 'firebase' : 'demo';
+  const [loading, setLoading] = useState(true);
+  const [store, setStore] = useState<LocalStore>(() => loadLocalStore());
+  const [currentUserUid, setCurrentUserUid] = useState<string | null>(() => {
+    if (isFirebaseConfigured) return null;
+    try {
+      return localStorage.getItem(DEMO_USER_KEY);
+    } catch {
+      return null;
+    }
+  });
+  const [activeGroupId, setActiveGroupId] = useState<string>('');
+  const [toast, setToast] = useState<{ message: string; type: 'ok' | 'err' | 'info' } | null>(null);
+
+  const nextSundayISO = useMemo(() => getNextSundayISO(), []);
+
+  const showToast = (message: string, type: 'ok' | 'err' | 'info' = 'ok') => {
+    setToast({ message, type });
+  };
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 3800);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  // Persist local store in demo mode
+  useEffect(() => {
+    if (mode === 'demo') {
+      saveLocalStore(store);
+    }
+  }, [mode, store]);
+
+  // Firebase Auth & Firestore real-time listeners
+  useEffect(() => {
+    if (mode !== 'firebase' || !auth || !db) {
+      setLoading(false);
+      return;
+    }
+
+    const unsubAuth = onAuthStateChanged(auth, async (fbUser) => {
+      if (!fbUser) {
+        setCurrentUserUid(null);
+        setLoading(false);
+        return;
+      }
+
+      const userRef = doc(db!, 'users', fbUser.uid);
+      const snap = await getDoc(userRef);
+      if (!snap.exists()) {
+        const isSuper = (fbUser.email || '').toLowerCase() === SUPERADMIN_EMAIL;
+        const profile: UserProfile = {
+          uid: fbUser.uid,
+          email: fbUser.email || '',
+          displayName: fbUser.displayName || fbUser.email?.split('@')[0] || 'Usuario',
+          photoURL: fbUser.photoURL || undefined,
+          role: isSuper ? 'superadmin' : 'musician',
+          status: isSuper ? 'approved' : 'pending',
+          groupIds: [],
+          createdAt: new Date().toISOString(),
+        };
+        await setDoc(userRef, profile);
+      }
+      setCurrentUserUid(fbUser.uid);
+      setLoading(false);
+    });
+
+    const unsubUsers = onSnapshot(collection(db, 'users'), (snap) => {
+      const list = snap.docs.map((d) => d.data() as UserProfile);
+      setStore((prev) => ({ ...prev, users: list }));
+    });
+    const unsubGroups = onSnapshot(collection(db, 'groups'), (snap) => {
+      const list = snap.docs.map((d) => d.data() as WorshipGroup);
+      setStore((prev) => ({ ...prev, groups: list }));
+    });
+    const unsubSongs = onSnapshot(collection(db, 'songs'), (snap) => {
+      const list = snap.docs.map((d) => d.data() as Song);
+      setStore((prev) => ({ ...prev, songs: list }));
+    });
+    const unsubServices = onSnapshot(collection(db, 'services'), (snap) => {
+      const list = snap.docs.map((d) => d.data() as ServicePlan);
+      setStore((prev) => ({ ...prev, services: list }));
+    });
+    const unsubProposals = onSnapshot(collection(db, 'proposals'), (snap) => {
+      const list = snap.docs.map((d) => d.data() as SongProposal);
+      setStore((prev) => ({ ...prev, proposals: list }));
+    });
+
+    return () => {
+      unsubAuth();
+      unsubUsers();
+      unsubGroups();
+      unsubSongs();
+      unsubServices();
+      unsubProposals();
+    };
+  }, [mode]);
+
+  const currentUser = useMemo(
+    () => store.users.find((u) => u.uid === currentUserUid) || null,
+    [store.users, currentUserUid]
+  );
+
+  // Pick a sensible default active group whenever groups or user change
+  useEffect(() => {
+    if (!store.groups.length) {
+      setActiveGroupId('');
+      return;
+    }
+    if (activeGroupId && store.groups.some((g) => g.id === activeGroupId)) return;
+    if (currentUser && currentUser.groupIds.length > 0) {
+      const valid = currentUser.groupIds.find((gid) => store.groups.some((g) => g.id === gid));
+      if (valid) {
+        setActiveGroupId(valid);
+        return;
+      }
+    }
+    setActiveGroupId(store.groups[0].id);
+  }, [store.groups, currentUser, activeGroupId]);
+
+  const activeGroup = useMemo(
+    () => store.groups.find((g) => g.id === activeGroupId) || null,
+    [store.groups, activeGroupId]
+  );
+
+  // --- AUTH ---
+  const loginDemoAs = (role: UserRole) => {
+    const uid =
+      role === 'superadmin'
+        ? 'demo-superadmin'
+        : role === 'admin'
+          ? 'demo-admin'
+          : 'demo-musician';
+    setCurrentUserUid(uid);
+    try {
+      localStorage.setItem(DEMO_USER_KEY, uid);
+    } catch {
+      // ignore
+    }
+    showToast(
+      role === 'superadmin'
+        ? 'Sesión iniciada como Superadmin (Modo Demo)'
+        : role === 'admin'
+          ? 'Sesión iniciada como Administrador (Modo Demo)'
+          : 'Sesión iniciada como Integrante Músico (Modo Demo)',
+      'info'
+    );
+  };
+
+  const loginWithGoogle = async (intendedRole: 'admin' | 'musician', requestedGroupId?: string) => {
+    if (mode === 'demo') {
+      loginDemoAs(intendedRole);
+      return;
+    }
+    if (!auth || !db || !googleProvider) return;
+    const cred = await signInWithPopup(auth, googleProvider);
+    const fbUser = cred.user;
+    const userRef = doc(db, 'users', fbUser.uid);
+    const snap = await getDoc(userRef);
+    if (!snap.exists()) {
+      const isSuper = (fbUser.email || '').toLowerCase() === SUPERADMIN_EMAIL;
+      const profile: UserProfile = {
+        uid: fbUser.uid,
+        email: fbUser.email || '',
+        displayName: fbUser.displayName || fbUser.email?.split('@')[0] || 'Usuario',
+        photoURL: fbUser.photoURL || undefined,
+        role: isSuper ? 'superadmin' : intendedRole,
+        status: isSuper ? 'approved' : 'pending',
+        groupIds: [],
+        requestedGroupId: requestedGroupId || undefined,
+        createdAt: new Date().toISOString(),
+      };
+      await setDoc(userRef, profile);
+    }
+    showToast('Sesión iniciada con Google');
+  };
+
+  const loginWithEmail = async (email: string, password: string) => {
+    const cleanEmail = email.trim().toLowerCase();
+    if (mode === 'demo') {
+      const existing = store.users.find((u) => u.email.toLowerCase() === cleanEmail);
+      if (existing) {
+        setCurrentUserUid(existing.uid);
+        localStorage.setItem(DEMO_USER_KEY, existing.uid);
+        showToast(`Bienvenido, ${existing.displayName}`);
+        return;
+      }
+      throw new Error('Usuario no encontrado en modo demo. Regístrate o usa los botones de acceso rápido.');
+    }
+    if (!auth) return;
+    await signInWithEmailAndPassword(auth, cleanEmail, password);
+    showToast('Sesión iniciada correctamente');
+  };
+
+  const registerWithEmail = async (payload: RegisterPayload) => {
+    const cleanEmail = payload.email.trim().toLowerCase();
+    const isSuper = cleanEmail === SUPERADMIN_EMAIL;
+
+    if (mode === 'demo') {
+      const existing = store.users.find((u) => u.email.toLowerCase() === cleanEmail);
+      if (existing) {
+        throw new Error('Ese correo ya está registrado.');
+      }
+      const newProfile: UserProfile = {
+        uid: makeId('usr'),
+        email: cleanEmail,
+        displayName: payload.displayName.trim(),
+        role: isSuper ? 'superadmin' : payload.role,
+        status: isSuper ? 'approved' : 'pending',
+        instrument: payload.instrument?.trim() || undefined,
+        groupIds: [],
+        requestedGroupId: payload.requestedGroupId || store.groups[0]?.id,
+        createdAt: new Date().toISOString(),
+      };
+      setStore((prev) => ({ ...prev, users: [...prev.users, newProfile] }));
+      setCurrentUserUid(newProfile.uid);
+      localStorage.setItem(DEMO_USER_KEY, newProfile.uid);
+      showToast(
+        isSuper
+          ? 'Cuenta Superadmin creada y aprobada'
+          : 'Solicitud enviada. Un administrador aprobará tu acceso.',
+        'info'
+      );
+      return;
+    }
+
+    if (!auth || !db) return;
+    const cred = await createUserWithEmailAndPassword(auth, cleanEmail, payload.password);
+    await updateProfile(cred.user, { displayName: payload.displayName.trim() });
+    const profile: UserProfile = {
+      uid: cred.user.uid,
+      email: cleanEmail,
+      displayName: payload.displayName.trim(),
+      role: isSuper ? 'superadmin' : payload.role,
+      status: isSuper ? 'approved' : 'pending',
+      instrument: payload.instrument?.trim() || undefined,
+      groupIds: [],
+      requestedGroupId: payload.requestedGroupId || undefined,
+      createdAt: new Date().toISOString(),
+    };
+    await setDoc(doc(db, 'users', cred.user.uid), profile);
+    showToast('Registro completado. Tu solicitud quedó pendiente de aprobación.', 'info');
+  };
+
+  const logout = async () => {
+    if (mode === 'firebase' && auth) {
+      await signOut(auth);
+    }
+    setCurrentUserUid(null);
+    try {
+      localStorage.removeItem(DEMO_USER_KEY);
+    } catch {
+      // ignore
+    }
+    showToast('Sesión cerrada', 'info');
+  };
+
+  // --- GROUPS (MAX 3 PER ADMIN) ---
+  const createGroup = async (name: string, description: string, churchName = 'Iglesia Puerta del Cielo') => {
+    if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'superadmin')) {
+      showToast('Solo administradores pueden crear grupos.', 'err');
+      return false;
+    }
+    const ownedCount = store.groups.filter((g) => g.adminId === currentUser.uid).length;
+    if (currentUser.role === 'admin' && ownedCount >= MAX_GROUPS_PER_ADMIN) {
+      showToast(`Límite alcanzado: cada administrador puede crear hasta ${MAX_GROUPS_PER_ADMIN} grupos.`, 'err');
+      return false;
+    }
+    const newGroup: WorshipGroup = {
+      id: makeId('grp'),
+      name: name.trim(),
+      description: description.trim() || undefined,
+      churchName: churchName.trim() || 'Iglesia Puerta del Cielo',
+      adminId: currentUser.uid,
+      memberIds: [currentUser.uid],
+      createdAt: new Date().toISOString(),
+    };
+
+    if (mode === 'firebase' && db) {
+      await setDoc(doc(db, 'groups', newGroup.id), newGroup);
+      await updateDoc(doc(db, 'users', currentUser.uid), {
+        groupIds: Array.from(new Set([...currentUser.groupIds, newGroup.id])),
+      });
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        groups: [...prev.groups, newGroup],
+        users: prev.users.map((u) =>
+          u.uid === currentUser.uid
+            ? { ...u, groupIds: Array.from(new Set([...u.groupIds, newGroup.id])) }
+            : u
+        ),
+      }));
+    }
+    setActiveGroupId(newGroup.id);
+    showToast(`Grupo "${newGroup.name}" creado`);
+    return true;
+  };
+
+  const deleteGroup = async (groupId: string) => {
+    if (mode === 'firebase' && db) {
+      await deleteDoc(doc(db, 'groups', groupId));
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        groups: prev.groups.filter((g) => g.id !== groupId),
+      }));
+    }
+    showToast('Grupo eliminado', 'info');
+  };
+
+  // --- USERS & ACCESS APPROVAL ---
+  const approveUser = async (uid: string, groupId?: string) => {
+    const target = store.users.find((u) => u.uid === uid);
+    if (!target) return;
+    const assignedGroup = groupId || target.requestedGroupId || activeGroupId;
+    const nextGroups = assignedGroup
+      ? Array.from(new Set([...target.groupIds, assignedGroup]))
+      : target.groupIds;
+
+    if (mode === 'firebase' && db) {
+      await updateDoc(doc(db, 'users', uid), { status: 'approved', groupIds: nextGroups });
+      if (assignedGroup) {
+        const g = store.groups.find((gr) => gr.id === assignedGroup);
+        if (g) {
+          await updateDoc(doc(db, 'groups', assignedGroup), {
+            memberIds: Array.from(new Set([...g.memberIds, uid])),
+          });
+        }
+      }
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        users: prev.users.map((u) =>
+          u.uid === uid ? { ...u, status: 'approved', groupIds: nextGroups } : u
+        ),
+        groups: prev.groups.map((g) =>
+          g.id === assignedGroup
+            ? { ...g, memberIds: Array.from(new Set([...g.memberIds, uid])) }
+            : g
+        ),
+      }));
+    }
+    showToast(`Acceso aprobado para ${target.displayName}`);
+  };
+
+  const rejectUser = async (uid: string) => {
+    if (mode === 'firebase' && db) {
+      await updateDoc(doc(db, 'users', uid), { status: 'rejected' });
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        users: prev.users.map((u) => (u.uid === uid ? { ...u, status: 'rejected' } : u)),
+      }));
+    }
+    showToast('Solicitud rechazada', 'info');
+  };
+
+  const updateUserRole = async (uid: string, role: UserRole) => {
+    if (currentUser?.role !== 'superadmin') {
+      showToast('Solo el Superadmin puede cambiar roles.', 'err');
+      return;
+    }
+    if (mode === 'firebase' && db) {
+      await updateDoc(doc(db, 'users', uid), { role, status: 'approved' });
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        users: prev.users.map((u) => (u.uid === uid ? { ...u, role, status: 'approved' } : u)),
+      }));
+    }
+    showToast('Rol actualizado');
+  };
+
+  const addUserToGroup = async (uid: string, groupId: string) => {
+    const target = store.users.find((u) => u.uid === uid);
+    if (!target) return;
+    const nextGroups = Array.from(new Set([...target.groupIds, groupId]));
+    if (mode === 'firebase' && db) {
+      await updateDoc(doc(db, 'users', uid), { groupIds: nextGroups });
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        users: prev.users.map((u) => (u.uid === uid ? { ...u, groupIds: nextGroups } : u)),
+      }));
+    }
+    showToast('Integrante asignado al grupo');
+  };
+
+  const preAuthorizeUser = async (
+    email: string,
+    displayName: string,
+    role: 'admin' | 'musician',
+    instrument: string,
+    groupId: string
+  ) => {
+    const cleanEmail = email.trim().toLowerCase();
+    const newProfile: UserProfile = {
+      uid: makeId('pre'),
+      email: cleanEmail,
+      displayName: displayName.trim(),
+      role: currentUser?.role === 'superadmin' ? role : 'musician',
+      status: 'approved',
+      instrument: instrument.trim() || undefined,
+      groupIds: groupId ? [groupId] : [],
+      createdAt: new Date().toISOString(),
+    };
+    if (mode === 'firebase' && db) {
+      await setDoc(doc(db, 'users', newProfile.uid), newProfile);
+    } else {
+      setStore((prev) => ({ ...prev, users: [...prev.users, newProfile] }));
+    }
+    showToast(`Usuario ${newProfile.displayName} creado y autorizado`);
+  };
+
+  // --- SONGS ---
+  const saveSong: AppContextValue['saveSong'] = async (data) => {
+    const now = new Date().toISOString();
+    const existing = data.id ? store.songs.find((s) => s.id === data.id) : undefined;
+    const song: Song = {
+      id: existing ? existing.id : makeId('song'),
+      groupId: data.groupId || activeGroupId || undefined,
+      title: data.title.trim(),
+      artist: data.artist.trim(),
+      originalKey: data.originalKey || 'C',
+      preferredKey: data.preferredKey,
+      tempo: data.tempo,
+      bpm: data.bpm,
+      youtubeUrl: data.youtubeUrl?.trim() || undefined,
+      lyricsChords: data.lyricsChords,
+      timesPlayed: existing ? existing.timesPlayed : 0,
+      lastPlayedAt: existing?.lastPlayedAt,
+      createdBy: existing ? existing.createdBy : currentUser?.uid || 'system',
+      updatedAt: now,
+    };
+
+    if (mode === 'firebase' && db) {
+      await setDoc(doc(db, 'songs', song.id), song);
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        songs: existing
+          ? prev.songs.map((s) => (s.id === song.id ? song : s))
+          : [song, ...prev.songs],
+      }));
+    }
+    showToast(existing ? 'Canción actualizada' : 'Canción agregada al repertorio');
+    return song;
+  };
+
+  const deleteSong = async (songId: string) => {
+    if (mode === 'firebase' && db) {
+      await deleteDoc(doc(db, 'songs', songId));
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        songs: prev.songs.filter((s) => s.id !== songId),
+      }));
+    }
+    showToast('Canción eliminada', 'info');
+  };
+
+  const updateSongKey = async (songId: string, newKey: string) => {
+    const target = store.songs.find((s) => s.id === songId);
+    if (!target) return;
+    const updated: Song = { ...target, originalKey: newKey, updatedAt: new Date().toISOString() };
+    if (mode === 'firebase' && db) {
+      await updateDoc(doc(db, 'songs', songId), {
+        originalKey: newKey,
+        updatedAt: updated.updatedAt,
+      });
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        songs: prev.songs.map((s) => (s.id === songId ? updated : s)),
+      }));
+    }
+    showToast(`Tonalidad guardada en ${newKey}`);
+  };
+
+  const importSongsBatch: AppContextValue['importSongsBatch'] = async (items) => {
+    const now = new Date().toISOString();
+    const created: Song[] = items.map((item) => ({
+      id: makeId('song'),
+      groupId: activeGroupId || undefined,
+      title: item.title.trim(),
+      artist: item.artist.trim() || 'Desconocido',
+      originalKey: item.originalKey || 'C',
+      tempo: item.tempo,
+      lyricsChords: item.lyricsChords,
+      timesPlayed: 0,
+      createdBy: currentUser?.uid || 'system',
+      updatedAt: now,
+    }));
+
+    if (mode === 'firebase' && db) {
+      await Promise.all(created.map((s) => setDoc(doc(db!, 'songs', s.id), s)));
+    } else {
+      setStore((prev) => ({ ...prev, songs: [...created, ...prev.songs] }));
+    }
+    showToast(`${created.length} canción(es) importadas correctamente`);
+    return created.length;
+  };
+
+  // --- SERVICES ---
+  const saveServicePlan = async (plan: ServicePlan) => {
+    const updated: ServicePlan = { ...plan, updatedAt: new Date().toISOString() };
+    if (mode === 'firebase' && db) {
+      await setDoc(doc(db, 'services', updated.id), updated);
+    } else {
+      setStore((prev) => {
+        const exists = prev.services.some((s) => s.id === updated.id);
+        return {
+          ...prev,
+          services: exists
+            ? prev.services.map((s) => (s.id === updated.id ? updated : s))
+            : [...prev.services, updated],
+        };
+      });
+    }
+    showToast('Setlist del servicio guardada');
+  };
+
+  // --- PROPOSALS ---
+  const createProposal: AppContextValue['createProposal'] = async (data) => {
+    if (!currentUser) return;
+    const prop: SongProposal = {
+      id: makeId('prop'),
+      groupId: activeGroupId || store.groups[0]?.id || 'grp-domingo',
+      targetServiceDate: data.targetServiceDate || nextSundayISO,
+      songId: data.songId,
+      title: data.title.trim(),
+      artist: data.artist.trim() || 'Desconocido',
+      suggestedKey: data.suggestedKey || 'C',
+      tempo: data.tempo,
+      youtubeUrl: data.youtubeUrl?.trim() || undefined,
+      note: data.note?.trim() || undefined,
+      proposedByUid: currentUser.uid,
+      proposedByName: currentUser.displayName,
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+    };
+    if (mode === 'firebase' && db) {
+      await setDoc(doc(db, 'proposals', prop.id), prop);
+    } else {
+      setStore((prev) => ({ ...prev, proposals: [prop, ...prev.proposals] }));
+    }
+    showToast('Propuesta enviada para el próximo servicio');
+  };
+
+  const approveProposal = async (proposalId: string) => {
+    if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'superadmin')) {
+      showToast('Solo un administrador puede aprobar propuestas.', 'err');
+      return;
+    }
+    const prop = store.proposals.find((p) => p.id === proposalId);
+    if (!prop) return;
+
+    const now = new Date().toISOString();
+    let songId = prop.songId;
+
+    // If the proposed song doesn't exist in repertoire yet, create it automatically
+    if (!songId || !store.songs.some((s) => s.id === songId)) {
+      const newSong = await saveSong({
+        groupId: prop.groupId,
+        title: prop.title,
+        artist: prop.artist,
+        originalKey: prop.suggestedKey,
+        tempo: prop.tempo,
+        youtubeUrl: prop.youtubeUrl,
+        lyricsChords: `[Intro]\n${prop.suggestedKey}\n\n[Verso 1]\n(Agrega aquí la letra y los acordes de "${prop.title}")`,
+      });
+      songId = newSong.id;
+    }
+
+    // Add to the target Sunday service plan automatically
+    const targetDate = prop.targetServiceDate || nextSundayISO;
+    const serviceId = `${prop.groupId}_${targetDate}`;
+    const existingService = store.services.find(
+      (s) => s.id === serviceId || (s.groupId === prop.groupId && s.date === targetDate)
+    );
+
+    const updatedService: ServicePlan = existingService
+      ? {
+          ...existingService,
+          items: existingService.items.some((i) => i.songId === songId)
+            ? existingService.items
+            : [...existingService.items, { songId, key: prop.suggestedKey, notes: prop.note }],
+          updatedAt: now,
+        }
+      : {
+          id: serviceId,
+          groupId: prop.groupId,
+          date: targetDate,
+          title: 'Culto Dominical · Iglesia Puerta del Cielo',
+          items: [{ songId, key: prop.suggestedKey, notes: prop.note }],
+          crew: emptyCrew(),
+          updatedAt: now,
+        };
+
+    const updatedProp: SongProposal = {
+      ...prop,
+      songId,
+      status: 'approved',
+      reviewedByUid: currentUser.uid,
+      reviewedAt: now,
+    };
+
+    if (mode === 'firebase' && db) {
+      await setDoc(doc(db, 'services', updatedService.id), updatedService);
+      await setDoc(doc(db, 'proposals', updatedProp.id), updatedProp);
+    } else {
+      setStore((prev) => {
+        const svcExists = prev.services.some((s) => s.id === updatedService.id);
+        return {
+          ...prev,
+          services: svcExists
+            ? prev.services.map((s) => (s.id === updatedService.id ? updatedService : s))
+            : [...prev.services, updatedService],
+          proposals: prev.proposals.map((p) => (p.id === updatedProp.id ? updatedProp : p)),
+        };
+      });
+    }
+    showToast(`"${prop.title}" aprobada y agregada al setlist del domingo`);
+  };
+
+  const rejectProposal = async (proposalId: string) => {
+    if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'superadmin')) return;
+    const now = new Date().toISOString();
+    if (mode === 'firebase' && db) {
+      await updateDoc(doc(db, 'proposals', proposalId), {
+        status: 'rejected',
+        reviewedByUid: currentUser.uid,
+        reviewedAt: now,
+      });
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        proposals: prev.proposals.map((p) =>
+          p.id === proposalId
+            ? { ...p, status: 'rejected', reviewedByUid: currentUser.uid, reviewedAt: now }
+            : p
+        ),
+      }));
+    }
+    showToast('Propuesta rechazada', 'info');
+  };
+
+  const deleteProposal = async (proposalId: string) => {
+    if (mode === 'firebase' && db) {
+      await deleteDoc(doc(db, 'proposals', proposalId));
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        proposals: prev.proposals.filter((p) => p.id !== proposalId),
+      }));
+    }
+    showToast('Propuesta eliminada', 'info');
+  };
+
+  // --- BACKUP ---
+  const exportBackupJSON = () => {
+    return JSON.stringify(
+      {
+        exportedAt: new Date().toISOString(),
+        church: 'Iglesia Puerta del Cielo',
+        groups: store.groups,
+        songs: store.songs,
+        services: store.services,
+        proposals: store.proposals,
+      },
+      null,
+      2
+    );
+  };
+
+  const importBackupJSON = async (json: string) => {
+    const parsed = JSON.parse(json) as Partial<LocalStore>;
+    if (!Array.isArray(parsed.songs)) {
+      throw new Error('Archivo JSON inválido: falta la lista de canciones.');
+    }
+    if (mode === 'firebase' && db) {
+      await Promise.all(parsed.songs.map((s) => setDoc(doc(db!, 'songs', s.id), s)));
+      if (Array.isArray(parsed.services)) {
+        await Promise.all(parsed.services.map((s) => setDoc(doc(db!, 'services', s.id), s)));
+      }
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        groups: Array.isArray(parsed.groups) && parsed.groups.length ? parsed.groups : prev.groups,
+        songs: parsed.songs!,
+        services: Array.isArray(parsed.services) ? parsed.services : prev.services,
+        proposals: Array.isArray(parsed.proposals) ? parsed.proposals : prev.proposals,
+      }));
+    }
+    showToast('Respaldo restaurado correctamente');
+  };
+
+  return (
+    <AppContext.Provider
+      value={{
+        mode,
+        loading,
+        currentUser,
+        users: store.users,
+        groups: store.groups,
+        songs: store.songs,
+        services: store.services,
+        proposals: store.proposals,
+        activeGroupId,
+        setActiveGroupId,
+        activeGroup,
+        nextSundayISO,
+        toast,
+        showToast,
+        loginWithGoogle,
+        loginWithEmail,
+        registerWithEmail,
+        loginDemoAs,
+        logout,
+        createGroup,
+        deleteGroup,
+        approveUser,
+        rejectUser,
+        updateUserRole,
+        addUserToGroup,
+        preAuthorizeUser,
+        saveSong,
+        deleteSong,
+        updateSongKey,
+        importSongsBatch,
+        saveServicePlan,
+        createProposal,
+        approveProposal,
+        rejectProposal,
+        deleteProposal,
+        exportBackupJSON,
+        importBackupJSON,
+      }}
+    >
+      {children}
+    </AppContext.Provider>
+  );
+}
+
+export function useApp() {
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error('useApp debe usarse dentro de AppProvider');
+  return ctx;
+}
