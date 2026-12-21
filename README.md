@@ -1,37 +1,256 @@
 # Gestor de Setlists para Iglesias — Iglesia Puerta del Cielo (IPC)
 
-Aplicación web para administrar el repertorio musical, acordes con transposición en vivo (estilo CifraClub), propuestas de canciones y cronograma dominical para grupos de alabanza.
+Aplicación web **mobile-first (PWA)** para administrar el repertorio musical, acordes con transposición en vivo (estilo CifraClub), modo escenario sincronizado en tiempo real (*Atril*), cronograma de cultos dominicales y eventos especiales, ensayos semanales con estudio previo de canciones nuevas, propuestas colaborativas de canciones/arreglos y notificaciones push móviles inteligentes.
 
-## Funcionalidades principales
-- **Ingreso por perfil**: Al entrar pregunta si eres **Administrador / Líder** o **Integrante del grupo**, con acceso mediante **Google** o **correo y contraseña**.
-- **Roles y jerarquía**:
-  - **Superadmin**: Control total de administradores, grupos y usuarios.
-  - **Administrador / Líder**: Puede crear hasta **3 grupos de alabanza**, aprobar/rechazar integrantes, planificar cada domingo, gestionar repertorio y aceptar propuestas.
-  - **Integrante (Músico)**: Vista enfocada en las **canciones del próximo domingo**, acceso al repertorio con cambio de tonalidad en vivo y envío de propuestas.
-- **Visor estilo CifraClub + Analizador**: Transposición en vivo por semitonos (`−` / `+` / `Original` / `Guardar tono`), tamaño de letra (`A−` / `A+`), auto-scroll y análisis automático de acordes, tonalidad estimada y estructura.
-- **Buscador gratuito de letras**: Integración con la API abierta y gratuita **LRCLIB** al cargar canciones (preparado para futuras integraciones de acordes).
-- **Propuestas de canciones**: Todos los músicos ven las propuestas para el próximo domingo; solo el administrador puede aprobarlas y se suman automáticamente al setlist del domingo.
-- **Todos los domingos hay servicio**: El cronograma genera automáticamente los próximos domingos con servidores, letras desplegables y exportación a PDF / impresión.
+Desarrollada inicialmente para **Iglesia Puerta del Cielo (IPC)** y estructurada con configuración de marca (*branding*) personalizable para escalar como plataforma SaaS para cualquier iglesia.
 
-## Conectar Firebase (100% Gratis — Plan Spark)
-La aplicación funciona de inmediato en **Modo Demo local** si no hay credenciales configuradas. Para activar la sincronización en la nube y el login real con Google:
+---
 
-1. Crea un proyecto gratis en [Firebase Console](https://console.firebase.google.com/).
-2. Activa **Authentication** → Proveedores **Google** y **Correo electrónico/contraseña**.
-3. En **Authentication → Settings → Authorized domains**, agrega tu dominio de Netlify (ej. `tu-sitio.netlify.app`).
-4. Activa **Cloud Firestore** (modo producción) y despliega las reglas incluidas en `firestore.rules`.
-5. Copia las credenciales de tu Web App de Firebase en Netlify (**Site configuration → Environment variables**) usando los nombres de `.env.example`:
-   - `VITE_FIREBASE_API_KEY`
-   - `VITE_FIREBASE_AUTH_DOMAIN`
-   - `VITE_FIREBASE_PROJECT_ID`
-   - `VITE_FIREBASE_STORAGE_BUCKET`
-   - `VITE_FIREBASE_MESSAGING_SENDER_ID`
-   - `VITE_FIREBASE_APP_ID`
-   - `VITE_SUPERADMIN_EMAIL` (tu correo de Superadmin)
-6. Vuelve a desplegar el sitio en Netlify.
+## Enlaces de Producción y Repositorio
 
-## Desarrollo local
+- **App en producción (Frontend limpio, sin banners — Firebase Hosting)**: https://ipc-ministerio-alabanza.web.app
+- **Backend Serverless & Cron Push (Netlify Functions)**: https://ipc-setlists-iglesia.netlify.app (`siteId: 04bbdd51-5f23-48a6-8f8d-81f2b1a717e4`)
+- **Proyecto Firebase**: `ipc-ministerio-alabanza` (Plan Spark 100% gratis)
+- **Repositorio GitHub**: https://github.com/tutelopez/gestor-setlists-para-iglesias (rama `main`)
+
+> **Por qué arquitectura híbrida 100% gratuita:**
+> El frontend se aloja en **Firebase Hosting** para evitar el banner *"Powered by Netlify"* del plan gratuito de Netlify y contar con dominio limpio. Las funciones serverless (`send-push.mts` y `scheduled-reminders.mts` cada 15 min) viven en **Netlify Functions** para mantener Firebase en el plan **Spark gratuito** (sin tarjeta de crédito / Blaze).
+
+---
+
+## De qué trata la App y Roles
+
+### Jerarquía de Usuarios
+1. **Superadmin**: Control total de la iglesia, branding visual (nombre, subtítulo, logo, color de acento), cambio de roles (`admin` / `musician` / `superadmin`), grupos ilimitados y respaldo total.
+2. **Administrador / Líder de Alabanza**:
+   - Puede crear hasta **3 grupos de alabanza** (`MAX_GROUPS_PER_ADMIN = 3`).
+   - Aprueba o rechaza solicitudes de acceso y pre-autoriza integrantes.
+   - Gestiona el repertorio completo (CRUD, importación masiva, respaldo JSON).
+   - Planifica cultos dominicales y eventos especiales (incluyendo eventos de varios días).
+   - Configura el día semanal fijo de ensayo y cambios excepcionales por única vez.
+   - Dirige el **Atril en Vivo** sincronizando en tiempo real a los músicos conectados.
+   - Aprueba propuestas del domingo, sube canciones nuevas ensayadas al repertorio y acepta arreglos de tono/acordes/letra propuestos por músicos.
+   - Envía notificaciones push personalizadas y configura los **12 avisos automáticos + horario silencioso**.
+3. **Integrante (Músico)**:
+   - Al entrar elige perfil (Líder o Músico) e ingresa con **Google** o **Correo/Contraseña** (con recuperación de clave).
+   - Vista **Hoy** centrada en el próximo servicio (setlist en orden, botón directo al Atril, confirmación personal de rol `Confirmo` / `No puedo`) y próximo ensayo (asistencia `Voy` / `Llego tarde` / `No puedo` + canciones nuevas para estudiar en casa con check *"Ya la estudié"*).
+   - Propone canciones nuevas para ensayar, canciones del repertorio para repasar o para el domingo, y **arreglos** (cambio de tonalidad, acordes, notas o letra) sobre cualquier canción del repertorio.
+
+---
+
+## Funcionalidades Implementadas hasta ahora
+
+### 1. Repertorio Musical (`SongsView.tsx` + `lib/chords.ts`)
+- División del repertorio en **Rápidas (Alabanza)** y **Lentas (Adoración)** + buscador instantáneo.
+- CRUD completo de canciones con título, artista, tonalidad original, tempo, BPM, enlace de YouTube, notas de ensayo y letra con acordes.
+- **Buscador gratuito de letras** con API abierta **LRCLIB** + metadatos de **iTunes**.
+- **Limpiador automático de CifraClub / LaCuerda** e importador de archivos `.cho`, `.chopro`, `.crd`, `.txt`.
+- **Importación en bloque** (múltiples canciones separadas por `---`) y **Respaldo / Restauración total JSON** (canciones, grupos, servicios, propuestas, ensayos y arreglos).
+- **Analizador armónico**: detecta acordes únicos, tonalidad estimada, secciones y duración aproximada.
+
+### 2. Atril / Modo Escenario (`SongDetail.tsx` + `ChordSheet.tsx`)
+- Visor a pantalla completa estilo CifraClub con barra inferior al alcance del pulgar.
+- **Transposición en vivo** por semitonos (`−` / `+` / `Original` / `Guardar tono` para líderes).
+- **Resaltado de acordes con bajo invertido (slash chords)**: en acordes tipo `A/C#` o `D/F#`, la nota del bajo (`/C#`, `/F#`) se destaca en **verde esmeralda** (`--bass`) para lectura rápida del bajista.
+- **Calculadora de Capo local** para guitarra sin alterar la tonalidad de la banda.
+- **Metrónomo visual + Tap Tempo + clic de audio opcional (Web Audio API)**.
+- Tamaño de letra (`A−` / `A+`), **auto-scroll**, vista **2 columnas para tablet**, y **gesto swipe horizontal** para pasar a la canción anterior/siguiente de la setlist.
+- **Dirigir en vivo / Seguir al líder (`liveSessions/{groupId}`)**: cuando el líder activa *Dirigir en vivo*, los dispositivos que toquen *Seguir líder* cambian automáticamente de canción y tonalidad en tiempo real.
+- **Proponer arreglo desde el Atril**: cualquier músico puede tocar **Proponer arreglo** sobre una canción del repertorio; si ya transportó la canción en el Atril, el formulario pre-carga la nueva tonalidad y transpone los acordes automáticamente para enviar la propuesta al líder.
+
+### 3. Agenda Dominical y Eventos Especiales (`ScheduleView.tsx`)
+- Genera automáticamente los próximos domingos (`Culto Dominical`), con horario configurable (`HH:mm`).
+- Creación de **Eventos Especiales** (ej. *Semana Santa*, *Pentecostés*) con soporte para **varios días** (crea 1 setlist independiente por día o un evento de rango).
+- Planificador de setlist (ordenar canciones, elegir tonalidad específica del servicio) y asignación de servidores (`Piano`, `Bajo`, `Guitarra eléctrica`, `Guitarra acústica`, `Batería`, `Voz principal`, `Voz de apoyo`, `Segunda voz de apoyo`).
+- Confirmación de asistencia por rol (`Confirmo` / `No puedo`), registro de canciones tocadas (`timesPlayed` / `lastPlayedAt`), exportación/impresión en PDF y mensaje formateado listo para compartir por **WhatsApp** (`lib/whatsapp.ts`).
+
+### 4. Flujo de Ensayos Semanales y Estudio Previo (`ProposalsView.tsx` + `MusicianHome.tsx`)
+- **Día de ensayo semanal fijo** configurado por el líder (ej. todos los sábados 18:30 hs) + **cambio excepcional por única vez** con motivo que revierte automáticamente al día fijo una vez pasada la fecha.
+- **Asistencia al ensayo (`Voy` / `Llego tarde` / `No puedo`)** con resumen y lista de integrantes por instrumento visible en **Hoy** y en **Propuestas → Ensayo**.
+- **Pipeline de canciones nuevas para estudiar en casa**:
+  - Los músicos proponen canciones nuevas (no entran aún al repertorio oficial).
+  - Aparecen destacadas en el dashboard **Hoy** de todos los músicos y del líder antes del ensayo.
+  - Check personal **"Ya la estudié"** por músico con contador y nombres de quienes ya la prepararon.
+  - En el ensayo, el líder puede **Editar acordes y letra**, **Incluir al repertorio**, **+ Estrenar domingo** (incorpora al repertorio y agrega directo a la setlist del próximo domingo en 1 toque), **Posponer** al siguiente ensayo (`postponedCount`), o **Eliminar**.
+
+### 5. Propuestas y Arreglos Colaborativos (`ProposalsView.tsx`)
+Tres pestañas segmentadas:
+- **Ensayo**: canciones nuevas en estudio + canciones del repertorio pedidas para repasar (con votos `▲`).
+- **Domingo**: canciones del repertorio sugeridas para la próxima setlist dominical (con votos `▲` y aprobación directa del líder a la setlist).
+- **Arreglos**: cambios de tonalidad, acordes, notas de ensayo o letra sobre canciones existentes del repertorio. El líder ve una vista previa formateada con `<ChordSheet />` y al tocar **Aceptar cambio** actualiza `songs/{songId}` (y las próximas setlists afectadas si cambió el tono) en tiempo real para todos los dispositivos.
+
+### 6. Sistema de Notificaciones Push (15 Flujos + Preferencias + Horario Silencioso)
+Combina **notificaciones en la campana en tiempo real** (`notifications/{notifId}` + Service Worker `showNotification`) y **push móvil en segundo plano vía FCM HTTP v1** (`netlify/functions/send-push.mts` y `netlify/functions/scheduled-reminders.mts` cada 15 min):
+
+- **3 flujos base**:
+  - Recordatorio automático **1 hora antes** de cada servicio dominical o evento especial (con preview de la setlist).
+  - Recordatorio automático **2 horas antes** de cada ensayo (avisando a todos + líder de no faltar y recordar estudiar canciones nuevas).
+  - **Aviso manual personalizado del líder** (a toda la iglesia o a un grupo específico, con plantillas rápidas).
+- **4 exclusivos para el Líder (`targetAudience: 'leaders'`)**:
+  1. Alerta inmediata de baja (*"No puedo"*) en domingo o ensayo.
+  2. Nueva solicitud de ingreso al grupo.
+  3. Nueva propuesta recibida (canción para domingo, repaso en ensayo o arreglo de canción).
+  4. Resumen automático **24h antes** del servicio y del ensayo (confirmados, bajas y pendientes).
+- **3 dirigidos a cada Músico (`targetAudience: 'uids'`)**:
+  5. Asignación de servicio (*"Te toca servir"* al asignar un rol en Agenda).
+  6. Respuesta cuando el líder aprueba su propuesta, incorpora su canción nueva o acepta su arreglo.
+  7. Recordatorio **48h antes** solo a músicos asignados sin confirmar + botón manual **Recordar a pendientes** en Agenda.
+- **5 para Todos (`targetAudience: 'all'`)**:
+  8. Setlist del domingo publicada o modificada (controlable con casilla al guardar en Agenda).
+  9. Cambio excepcional de día u horario de ensayo.
+  10. Canción nueva agregada para estudiar en casa.
+  11. *"El líder inició el Atril en Vivo"* (solo al iniciar transmisión, sin spam al cambiar de canción).
+  12. Arreglo o tonalidad actualizada en una canción programada para esta semana.
+- **Control y anti-spam**:
+  - **`Líder → Avisos automáticos`**: 12 interruptores por grupo (`notificationPrefs/{groupId}`) + **Horario silencioso nocturno** configurable (por defecto `23:00–08:00`).
+  - **`Este dispositivo`**: interruptor personal **Silenciar avisos automáticos aquí** (mantiene siempre los avisos manuales del líder y el Atril en vivo).
+
+### 7. PWA Instalable (Android & iOS) y Diseño Mobile-First
+- **Opción Instalar App** en Configuración (`AdminDashboard.tsx` + `lib/pwa.ts`): instalación nativa en 1 toque en Android (`beforeinstallprompt`) y guía paso a paso para iPhone/iPad (Safari → Compartir → Agregar a inicio).
+- Service Worker (`public/sw.js`, actualmente `CACHE_NAME = 'ipc-setlists-v4'`) y `public/manifest.webmanifest`.
+- Modo Oscuro (Escenario) / Claro (Día) / Auto, sincronizado con `<meta name="color-scheme">`.
+- Rediseño completo siguiendo **Impeccable** (sistema visual *"Atril"* documentado en `PRODUCT.md` y `DESIGN.md`).
+
+---
+
+## Stack Tecnológico
+
+- **Frontend**: React 19, TypeScript 5.8, Vite 6, Lucide React (íconos), CSS tokens nativos (`light-dark()`, OKLCH, `src/index.css`).
+- **Backend / Datos / Auth**: Firebase Web SDK v11 (Authentication Google + Email/Password, Cloud Firestore real-time `onSnapshot`, Firebase Cloud Messaging).
+- **Serverless / Cron**: Netlify Functions v2 (`netlify/functions/*.mts`) con Web Crypto puro (sin dependencias externas para firmar JWT OAuth2 de Google y llamar a Firestore REST API + FCM HTTP v1).
+
+---
+
+## Estructura del Proyecto
+
+```text
+├── firebase.json                     # Configuración Firebase Hosting (dist/) + firestore.rules
+├── .firebaserc                       # Proyecto activo: ipc-ministerio-alabanza
+├── firestore.rules                   # Reglas de seguridad Firestore con validación estricta de esquemas
+├── netlify.toml                      # Build & SPA redirects para Netlify
+├── PRODUCT.md / DESIGN.md            # Especificación de producto y sistema de diseño "Atril" (Impeccable)
+├── public/
+│   ├── ipc-logo.jpg                  # Logo oficial Iglesia Puerta del Cielo
+│   ├── manifest.webmanifest          # Manifiesto PWA
+│   └── sw.js                         # Service Worker (caché offline + receptor FCM push)
+├── netlify/functions/
+│   ├── send-push.mts                 # Endpoint CORS POST para envío FCM dirigido por audiencia/UID + quiet hours
+│   └── scheduled-reminders.mts       # Cron cada 15 min (1h servicio, 2h ensayo, 24h líder, 48h pendientes)
+└── src/
+    ├── types.ts                      # Todos los tipos TS del dominio
+    ├── index.css                     # Design system "Atril" (sin Tailwind, CSS tokens limpios)
+    ├── context/AppContext.tsx        # Estado global, listeners Firestore, CRUD, live stage y motor push
+    ├── lib/
+    │   ├── firebase.ts               # Inicialización Firebase Auth, Firestore y GoogleAuthProvider
+    │   ├── chords.ts                 # Transposición, ChordPro, slash chords, analizador, LRCLIB/iTunes
+    │   ├── dates.ts                  # Fechas en español, próximos domingos y cálculo de próximo ensayo
+    │   ├── push.ts                   # Permisos Notification API, registro token FCM y showDeviceNotification
+    │   ├── pwa.ts                    # Hook usePwaInstall (Android native prompt + detección iOS/standalone)
+    │   ├── whatsapp.ts               # Generación de mensajes formateados para WhatsApp (setlist y ensayo)
+    │   └── seed.ts                   # Datos iniciales de ejemplo + email de Superadmin
+    └── components/
+        ├── AuthGate.tsx              # Pantalla de ingreso por perfil (Líder / Músico) + Google/Email
+        ├── Header.tsx                # Topbar compacta, selector de grupo, campana de avisos y bottom tabbar (5 tabs)
+        ├── MusicianHome.tsx          # Tab "Hoy": próximo servicio, setlist spine, asistencia ensayo y estudio
+        ├── SongsView.tsx             # Tab "Canciones": repertorio Rápidas/Lentas + editor con LRCLIB/CifraClub
+        ├── SongDetail.tsx            # Modo Escenario / Atril + Live Sync + modal "Proponer arreglo"
+        ├── ChordSheet.tsx            # Renderizado de cifra con bajos invertidos en verde (--bass)
+        ├── ScheduleView.tsx          # Tab "Agenda": domingos, eventos multi-día, planificador y nudge pendientes
+        ├── ProposalsView.tsx         # Tab "Propuestas": Ensayo, Domingo y Arreglos + config de día de ensayo
+        ├── AdminDashboard.tsx        # Tab "Líder / Más": push manual, avisos automáticos, equipo, grupos, backup, branding, instalar app
+        └── ToolsView.tsx             # Herramientas rápidas auxiliares
+```
+
+---
+
+## Modelo de Datos en Cloud Firestore
+
+Existen **12 colecciones** protegidas por `firestore.rules` (todas con default-deny en `/{document=**}`):
+
+1. `users/{uid}` — Perfil, `role` (`superadmin | admin | musician`), `status` (`approved | pending | rejected`), `instrument`, `groupIds`, `requestedGroupId`.
+2. `groups/{groupId}` — Grupos de alabanza (`adminId`, `memberIds`, límite de 3 por admin).
+3. `songs/{songId}` — Repertorio oficial (`originalKey`, `tempo: 'lenta' | 'rapida'`, `bpm`, `lyricsChords`, `rehearsalNotes`, `timesPlayed`).
+4. `services/{serviceId}` — Cultos dominicales y eventos especiales (`type: 'sunday' | 'event'`, `date`, `endDate`, `time`, `items`, `crew`, `crewConfirmations`, `autoNotifyEnabled`, `reminderSentAt`, `leaderSummarySentAt`, `pendingNudgeSentAt`).
+5. `proposals/{proposalId}` — Propuestas de canciones del repertorio para el próximo domingo (`votes`, `status`).
+6. `liveSessions/{groupId}` — Sesión en vivo del Atril (`active`, `leaderUid`, `songId`, `songKey`, `songIndex`).
+7. `churchSettings/{settingId}` — Branding público (`default`: `churchName`, `subtitle`, `logoUrl`, `accentColor`; lectura pública para pantalla de login).
+8. `notifications/{notifId}` — Historial de avisos (`groupId`, `targetAudience: 'all' | 'leaders' | 'uids'`, `targetUids`, `category`, `senderUid`, `senderName`).
+9. `pushTokens/{tokenId}` — Tokens FCM por usuario/dispositivo (`uid`, `token`, `groupId`, `platform`).
+10. `rehearsalConfigs/{groupId}` — Día semanal fijo (`weekday: 0..6`, `time`), cambio por única vez (`overrideOriginalDate`, `overrideNewDate`, `overrideNewTime`, `overrideReason`), `attendanceDate`, `attendance` map y dedupe de recordatorios (`lastReminderForDate`, `lastLeaderSummaryForDate`).
+11. `rehearsalSongs/{itemId}` — Canciones nuevas en estudio (`kind: 'new_song'`) y repasos (`kind: 'repertoire_practice'`), con `votes`, `studiedByUids`, `postponedCount` y `status: 'studying' | 'promoted' | 'practiced'`.
+12. `songEdits/{editId}` — Propuestas de arreglo sobre canciones del repertorio (`songId`, `originalKey`, `proposedKey`, `originalLyricsChords`, `proposedLyricsChords`, `summaryNote`, `status: 'pending' | 'accepted' | 'rejected'`).
+13. `notificationPrefs/{groupId}` — Preferencias del grupo para los 12 avisos automáticos + `quietHoursEnabled`, `quietStart`, `quietEnd`.
+
+---
+
+## Variables de Entorno y Configuración Local
+
+### Frontend (`.env.local` — gitignored, necesario antes de `npm run build` para Firebase Hosting)
+Ver `.env.example` para los nombres exactos:
+```env
+VITE_FIREBASE_API_KEY=...
+VITE_FIREBASE_AUTH_DOMAIN=ipc-ministerio-alabanza.firebaseapp.com
+VITE_FIREBASE_PROJECT_ID=ipc-ministerio-alabanza
+VITE_FIREBASE_STORAGE_BUCKET=ipc-ministerio-alabanza.firebasestorage.app
+VITE_FIREBASE_MESSAGING_SENDER_ID=...
+VITE_FIREBASE_APP_ID=...
+VITE_FIREBASE_VAPID_KEY=...          # Opcional: habilita tokens FCM en segundo plano
+VITE_SUPERADMIN_EMAIL=...            # Correo del Superadmin
+VITE_PUSH_API_URL=https://ipc-setlists-iglesia.netlify.app/.netlify/functions/send-push
+```
+> Sin `.env.local`, la app arranca automáticamente en **Modo Demo local** (`localStorage`).
+
+### Backend Serverless (Variables en Netlify Site `04bbdd51-5f23-48a6-8f8d-81f2b1a717e4`)
+- `FIREBASE_SERVICE_ACCOUNT_JSON`: JSON de cuenta de servicio de Firebase Admin para enviar FCM HTTP v1 y consultar/actualizar Firestore desde `send-push.mts` y `scheduled-reminders.mts`.
+- `CHURCH_TZ_OFFSET_HOURS`: desfase horario local de la iglesia (por defecto `-3`, Argentina/Sudamérica).
+
+---
+
+## Instrucciones Importantes para Claude / Agentes de IA
+
+Si vas a realizar cambios o nuevas funciones en este repositorio, sigue estas reglas para mantener todo estable y coherente:
+
+### 1. Desarrollo y Validación Obligatoria
 ```bash
 npm install
-npm run dev
+npm run dev       # Servidor local en http://localhost:5173
+npm run build     # Ejecuta `tsc -b && vite build` (debe pasar con 0 errores)
 ```
+
+### 2. Sistema de Diseño **Impeccable** (Obligatorio en cambios de UI)
+- Lee `PRODUCT.md` y `DESIGN.md` antes de modificar estilos o pantallas.
+- **Reglas estrictas de diseño**:
+  - **Cero tarjetas anidadas** (no colocar `.surface-panel` dentro de `.surface-panel`; usar divisores `border-top: 1px solid var(--border)` o `.list-group`).
+  - **Cero barras laterales de acento** (`border-left` / `border-inline-start` decorativas).
+  - **Cero eyebrow kickers** (etiquetas en mayúsculas sobre `<h1>`/`<h2>`).
+  - **Cero emojis como íconos de UI** en botones/encabezados (usar siempre `lucide-react`).
+  - Usa `<dialog>` nativo para bottom sheets y `src/index.css` tokens (`--bg`, `--surface`, `--accent`, `--bass`, etc.).
+- Tras editar UI, ejecuta el detector de Impeccable si está disponible en el entorno y verifica que devuelva `[]`:
+  ```bash
+  .gemini/skills/impeccable/scripts/impeccable detect --json --changed
+  ```
+
+### 3. Reglas de Firestore y Escrituras Seguras
+- **Nunca envíes campos `undefined` a Firestore**: usa siempre el helper `stripUndefined()` de `src/context/AppContext.tsx` antes de `setDoc`.
+- **Si agregas cualquier campo nuevo o colección nueva**, actualiza obligatoriamente `firestore.rules` (los validadores usan `hasOnlyAllowedFields`, por lo que Firestore rechazará cualquier campo no declarado en las reglas).
+- Verifica las reglas antes de desplegar:
+  ```bash
+  npx -y firebase-tools@latest deploy --only firestore:rules --project ipc-ministerio-alabanza --dry-run --non-interactive
+  ```
+
+### 4. Caché PWA (Service Worker)
+- Cuando hagas cambios visibles en producción, incrementa `CACHE_NAME` en `public/sw.js` (ej. de `ipc-setlists-v4` a `ipc-setlists-v5`) para que las PWAs instaladas en Android/iOS refresquen los archivos automáticamente.
+
+### 5. Despliegue a Producción
+1. **Frontend + Reglas Firestore (Firebase)**:
+   ```bash
+   npm run build
+   npx -y firebase-tools@latest deploy --only firestore:rules,hosting --project ipc-ministerio-alabanza --non-interactive
+   ```
+2. **Funciones Push / Cron (Netlify)** — solo necesario si modificas `netlify/functions/*.mts`:
+   - Desplegar al sitio `04bbdd51-5f23-48a6-8f8d-81f2b1a717e4` (vía Netlify CLI autenticado o despliegue automático desde la rama `main` en GitHub).
+   - Mantener `ALLOWED_ORIGINS` en `netlify/functions/send-push.mts` incluyendo `https://ipc-ministerio-alabanza.web.app`.
+
+### 6. Idioma y Convenciones
+- Toda la interfaz de usuario, mensajes toast y notificaciones push están en **español**.
+- Mantener soporte completo del **Modo Demo** (`mode === 'demo'`) en `AppContext.tsx` como fallback cuando Firebase no está configurado.
