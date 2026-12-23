@@ -1,6 +1,7 @@
 import { Plus } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { BusyButton } from './Busy';
 import { formatDayName, formatLongDate } from '../lib/dates';
 import { groupsLedBy } from '../lib/members';
 import { missingForSetlist, songsToClose } from '../lib/rehearsal';
@@ -183,17 +184,17 @@ export function BuildSetlistSheet({ onClose, onDone }: BuildSetlistSheetProps) {
           <span>Avisar al equipo que la setlist está lista</span>
         </label>
 
-        <button
+        <BusyButton
           type="submit"
           className="btn btn-primary btn-block"
-          disabled={!service || ready.length === 0 || saving}
+          disabled={!service || ready.length === 0}
+          busy={saving}
+          busyLabel="Guardando..."
         >
-          {saving
-            ? 'Guardando...'
-            : `Pasar ${ready.length === 1 ? '1 canción' : `${ready.length} canciones`}${
-                service ? ` al ${formatDayName(service.date).toLowerCase()}` : ''
-              }`}
-        </button>
+          {`Pasar ${ready.length === 1 ? '1 canción' : `${ready.length} canciones`}${
+            service ? ` al ${formatDayName(service.date).toLowerCase()}` : ''
+          }`}
+        </BusyButton>
       </form>
       {creating && <NewServiceSheet onClose={() => setCreating(false)} />}
     </Sheet>

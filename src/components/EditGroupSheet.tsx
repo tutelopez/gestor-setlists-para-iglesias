@@ -2,6 +2,7 @@ import { Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import type { WorshipGroup } from '../types';
 import { Sheet } from './Sheet';
+import { BusyButton } from './Busy';
 
 /** Sheet to change the name and description of a group, or to delete it. */
 export function EditGroupSheet({
@@ -55,13 +56,15 @@ export function EditGroupSheet({
             onChange={(e) => setDescription(e.target.value)}
           />
         </div>
-        <button
+        <BusyButton
           type="submit"
           className="btn btn-primary btn-block"
-          disabled={saving || !name.trim()}
+          disabled={!name.trim()}
+          busy={saving}
+          busyLabel="Guardando..."
         >
-          {saving ? 'Guardando...' : 'Guardar'}
-        </button>
+          Guardar
+        </BusyButton>
       </form>
       {onDelete && (
         <button

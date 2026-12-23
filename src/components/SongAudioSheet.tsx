@@ -2,6 +2,7 @@ import { Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { extractLink } from '../lib/audio';
 import { Sheet } from './Sheet';
+import { BusyButton } from './Busy';
 
 /** Form to set the version of a song that the team listens to and learns. */
 export function SongAudioSheet({
@@ -54,9 +55,15 @@ export function SongAudioSheet({
             </p>
           )}
         </div>
-        <button type="submit" className="btn btn-primary btn-block" disabled={saving || !found}>
-          {saving ? 'Guardando...' : 'Guardar'}
-        </button>
+        <BusyButton
+          type="submit"
+          className="btn btn-primary btn-block"
+          disabled={!found}
+          busy={saving}
+          busyLabel="Guardando..."
+        >
+          Guardar
+        </BusyButton>
         {link && (
           <button
             type="button"

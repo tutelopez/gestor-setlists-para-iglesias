@@ -1,6 +1,7 @@
 import { ArrowLeft, Check, ChevronRight, UserPlus, X } from 'lucide-react';
 import { useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { BusyButton } from './Busy';
 import { groupNames, isOldInvite } from '../lib/members';
 import type { UserProfile } from '../types';
 import { MemberSheet } from './MemberSheet';
@@ -80,21 +81,19 @@ export function TeamView({ onBack }: { onBack: () => void }) {
                 </div>
                 {canManage(u) && (
                   <div className="list-row-end">
-                    <button
-                      type="button"
+                    <BusyButton
                       className="btn btn-sm btn-ok"
-                      onClick={() => void approveUser(u.uid)}
+                      icon={<Check size={14} />}
+                      onClick={() => approveUser(u.uid)}
                     >
-                      <Check size={14} /> Aprobar
-                    </button>
-                    <button
-                      type="button"
+                      Aprobar
+                    </BusyButton>
+                    <BusyButton
                       className="btn btn-sm btn-icon btn-danger"
                       aria-label={`Rechazar a ${u.displayName}`}
-                      onClick={() => void rejectUser(u.uid)}
-                    >
-                      <X size={14} />
-                    </button>
+                      icon={<X size={14} />}
+                      onClick={() => rejectUser(u.uid)}
+                    />
                   </div>
                 )}
               </div>
@@ -219,9 +218,16 @@ export function TeamView({ onBack }: { onBack: () => void }) {
             </div>
           )}
 
-          <button type="submit" className="btn btn-primary btn-block" disabled={saving || !instrument}>
-            <UserPlus size={16} /> {saving ? 'Guardando...' : 'Dar de alta'}
-          </button>
+          <BusyButton
+            type="submit"
+            className="btn btn-primary btn-block"
+            disabled={!instrument}
+            icon={<UserPlus size={16} />}
+            busy={saving}
+            busyLabel="Guardando..."
+          >
+            Dar de alta
+          </BusyButton>
         </form>
       </section>
 
@@ -296,14 +302,13 @@ export function TeamView({ onBack }: { onBack: () => void }) {
                   </div>
                 </div>
                 {canManage(u) && (
-                  <button
-                    type="button"
+                  <BusyButton
                     className="btn btn-sm btn-tinted"
                     aria-label={`Dar acceso a ${u.displayName}`}
-                    onClick={() => void approveUser(u.uid)}
+                    onClick={() => approveUser(u.uid)}
                   >
                     Dar acceso
-                  </button>
+                  </BusyButton>
                 )}
               </div>
             ))}

@@ -1,6 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { ArrowDown, ArrowUp, ListOrdered, MessageCircle, Plus, Trash2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { BusyButton, useBusy } from './Busy';
 import { formatLongDate } from '../lib/dates';
 import { suggestRestedSongs } from '../lib/suggestions';
 import { unavailableFor, unavailableNamed } from '../lib/unavailability';
@@ -26,6 +27,7 @@ export function ServicePlanner({ plan, onClose }: { plan: ServicePlan; onClose: 
     time: plan.time || '10:00',
     autoNotifyEnabled: plan.autoNotifyEnabled !== false,
   }));
+  const [saving, run] = useBusy();
   const [suggestTag, setSuggestTag] = useState('');
   const [addSongId, setAddSongId] = useState<string>(songs[0]?.id || '');
   const [orderingIndex, setOrderingIndex] = useState<number | null>(null);
@@ -67,7 +69,7 @@ export function ServicePlanner({ plan, onClose }: { plan: ServicePlan; onClose: 
 
   const handleSavePlan = async (e: FormEvent) => {
     e.preventDefault();
-    await saveServicePlan(editingPlan, { notifySetlist });
+    await run(() => saveServicePlan(editingPlan, { notifySetlist }));
     onClose();
   };
 
@@ -364,9 +366,10 @@ export function ServicePlanner({ plan, onClose }: { plan: ServicePlan; onClose: 
         </div>
 
         <div className="grid-2">
-          <button
-            type="button"
+          <BusyButton
             className="btn btn-ok"
+            icon={<MessageCircle size={16} />}
+            busyLabel="Guardando..."
             onClick={async () => {
               await saveServicePlan(editingPlan, { notifySetlist });
               const msg = buildWhatsAppSetlistMessage(editingPlan, songs, activeGroup?.name);
@@ -374,11 +377,16 @@ export function ServicePlanner({ plan, onClose }: { plan: ServicePlan; onClose: 
               onClose();
             }}
           >
-            <MessageCircle size={16} /> Guardar y enviar
-          </button>
-          <button type="submit" className="btn btn-primary">
+            Guardar y enviar
+          </BusyButton>
+          <BusyButton
+            type="submit"
+            className="btn btn-primary"
+            busy={saving}
+            busyLabel="Guardando..."
+          >
             Guardar cambios
-          </button>
+          </BusyButton>
         </div>
       </form>
       {orderingItem && orderingSong && (

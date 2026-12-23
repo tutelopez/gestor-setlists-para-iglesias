@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { BusyButton, useBusy } from './Busy';
 import {
   analyzeSong,
   cleanPastedChordSheet,
@@ -97,7 +98,8 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
   const [editingDraft, setEditingDraft] = useState<RehearsalSong | null>(null);
   const [apiQuery, setApiQuery] = useState('');
   const [lyricsResults, setLyricsResults] = useState<ExternalLyricsResult[]>([]);
-  const [apiLoading, setApiLoading] = useState(false);
+  const [proposing, runPropose] = useBusy();
+  const [savingDraft, runSaveDraft] = useBusy();
 
   const activeRehearsalItems = useMemo(
     () =>
@@ -159,7 +161,7 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
     if (proposalTarget === 'new_for_rehearsal') {
       if (!title.trim()) return;
       const cleaned = draftChords.trim() ? cleanPastedChordSheet(draftChords).cleaned : '';
-      await proposeRehearsalSong({
+      await runPropose(() => proposeRehearsalSong({
         kind: 'new_song',
         title,
         artist: artist || 'Desconocido',
@@ -168,11 +170,11 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
         youtubeUrl,
         lyricsChords: cleaned,
         note,
-      });
+      }));
     } else if (proposalTarget === 'repo_for_rehearsal') {
       const s = songs.find((item) => item.id === selectedSongId);
       if (!s) return;
-      await proposeRehearsalSong({
+      await runPropose(() => proposeRehearsalSong({
         kind: 'repertoire_practice',
         songId: s.id,
         title: s.title,
@@ -183,17 +185,17 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
         youtubeUrl: s.youtubeUrl,
         lyricsChords: s.lyricsChords,
         note,
-      });
+      }));
     } else if (proposalTarget === 'song_edit') {
       const s = songs.find((item) => item.id === selectedSongId);
       if (!s || !note.trim()) return;
-      await proposeSongEdit({
+      await runPropose(() => proposeSongEdit({
         songId: s.id,
         proposedKey: suggestedKey || s.originalKey,
         proposedRehearsalNotes: editRehearsalNoteInput,
         proposedLyricsChords: draftChords,
         summaryNote: note,
-      });
+      }));
     }
     setTitle('');
     setArtist('');
@@ -354,22 +356,21 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
         </div>
         <div className="row-wrap">
           {isAdmin && (
-            <button
-              type="button"
+            <BusyButton
               className="btn btn-sm btn-ink"
-              onClick={() => void acceptSongProposal(p.id)}
+              icon={<Check size={18} />}
+              onClick={() => acceptSongProposal(p.id)}
             >
-              <Check size={18} /> Al ensayo
-            </button>
+              Al ensayo
+            </BusyButton>
           )}
           {isAdmin && waiting && (
-            <button
-              type="button"
+            <BusyButton
               className="btn btn-sm btn-tinted"
-              onClick={() => void rejectSongProposal(p.id)}
+              onClick={() => rejectSongProposal(p.id)}
             >
               Descartar
-            </button>
+            </BusyButton>
           )}
           {waiting && (
             <VoteButton
@@ -501,20 +502,19 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
                   <div className="row-wrap">
                     {isAdmin && edit.status === 'pending' && (
                       <>
-                        <button
-                          type="button"
+                        <BusyButton
                           className="btn btn-sm btn-ink"
+                          icon={<Check size={18} />}
                           onClick={() => acceptSongEdit(edit.id)}
                         >
-                          <Check size={18} /> Aceptar
-                        </button>
-                        <button
-                          type="button"
+                          Aceptar
+                        </BusyButton>
+                        <BusyButton
                           className="btn btn-sm btn-tinted"
                           onClick={() => rejectSongEdit(edit.id)}
                         >
                           Descartar
-                        </button>
+                        </BusyButton>
                       </>
                     )}
                     {(isAdmin
@@ -836,7 +836,12 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
             />
           </div>
 
-          <button type="submit" className="btn btn-primary btn-block">
+          <BusyButton
+            type="submit"
+            className="btn btn-primary btn-block"
+            busy={proposing}
+            busyLabel="Enviando..."
+          >
             {proposalTarget === 'song_edit' ? (
               <>
                 <GitPullRequest size={16} /> Enviar arreglo al líder
@@ -846,7 +851,7 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
             ) : (
               'Enviar propuesta al líder'
             )}
-          </button>
+          </BusyButton>
         </form>
       </dialog>
 
@@ -877,23 +882,15 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
                   onChange={(e) => setApiQuery(e.target.value)}
                   style={{ flex: 1, minHeight: 40, background: 'var(--surface)' }}
                 />
-                <button
-                  type="button"
+                <BusyButton
                   className="btn btn-sm btn-soft"
-                  disabled={apiLoading}
                   onClick={async () => {
                     if (!apiQuery.trim()) return;
-                    setApiLoading(true);
-                    try {
-                      const res = await searchFreeLyricsApi(apiQuery);
-                      setLyricsResults(res);
-                    } finally {
-                      setApiLoading(false);
-                    }
+                    setLyricsResults(await searchFreeLyricsApi(apiQuery));
                   }}
                 >
-                  {apiLoading ? '...' : 'Buscar'}
-                </button>
+                  Buscar
+                </BusyButton>
               </div>
 
               <div className="row-wrap" style={{ gap: 6 }}>
@@ -962,7 +959,7 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
               className="stack-sm"
               onSubmit={async (e) => {
                 e.preventDefault();
-                await updateRehearsalSongDraft(editingDraft.id, {
+                await runSaveDraft(() => updateRehearsalSongDraft(editingDraft.id, {
                   title: editingDraft.title,
                   artist: editingDraft.artist,
                   suggestedKey: editingDraft.suggestedKey,
@@ -972,7 +969,7 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
                   rehearsalNotes: editingDraft.rehearsalNotes,
                   lyricsChords: editingDraft.lyricsChords,
                   note: editingDraft.note,
-                });
+                }));
                 editDraftSheetRef.current?.close();
               }}
             >
@@ -1107,12 +1104,18 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
               )}
 
               <div className="grid-2">
-                <button type="submit" className="btn btn-tinted">
+                <BusyButton
+                  type="submit"
+                  className="btn btn-tinted"
+                  busy={savingDraft}
+                  busyLabel="Guardando..."
+                >
                   Guardar para el ensayo
-                </button>
-                <button
-                  type="button"
+                </BusyButton>
+                <BusyButton
                   className="btn btn-ok"
+                  icon={<Check size={15} />}
+                  busyLabel="Guardando..."
                   disabled={!editingDraft.lyricsChords.trim()}
                   onClick={async () => {
                     await updateRehearsalSongDraft(editingDraft.id, {
@@ -1130,8 +1133,8 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
                     editDraftSheetRef.current?.close();
                   }}
                 >
-                  <Check size={15} /> Guardar y pasar solo al repertorio
-                </button>
+                  Guardar y pasar solo al repertorio
+                </BusyButton>
               </div>
             </form>
           </div>

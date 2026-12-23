@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { InsertNoteButton } from './SongNotes';
 import { useApp } from '../context/AppContext';
+import { BusyButton, useBusy } from './Busy';
 import {
   analyzeSong,
   cleanPastedChordSheet,
@@ -81,6 +82,7 @@ export function SongsView({
   const [apiMode, setApiMode] = useState<'lyrics' | 'metadata'>('lyrics');
   const [lyricsResults, setLyricsResults] = useState<ExternalLyricsResult[]>([]);
   const [metaResults, setMetaResults] = useState<ExternalMetadataResult[]>([]);
+  const [saving, runSave] = useBusy();
   const [apiLoading, setApiLoading] = useState(false);
   const [apiError, setApiError] = useState('');
 
@@ -180,7 +182,7 @@ export function SongsView({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
-    await saveSong({
+    await runSave(() => saveSong({
       id: editId,
       title,
       artist: artist || 'Desconocido',
@@ -192,7 +194,7 @@ export function SongsView({
       lyricsChords,
       vocalists,
       tags: joinTags(tags, tagInput),
-    });
+    }));
     closeModal();
   };
 
@@ -475,14 +477,13 @@ export function SongsView({
                 onChange={(e) => setApiQuery(e.target.value)}
                 style={{ flex: 1, minHeight: 42, background: 'var(--surface)' }}
               />
-              <button
-                type="button"
+              <BusyButton
                 className="btn btn-sm btn-soft"
-                disabled={apiLoading}
+                busy={apiLoading}
                 onClick={handleSearchExternal}
               >
-                {apiLoading ? '...' : 'Buscar'}
-              </button>
+                Buscar
+              </BusyButton>
             </div>
 
             <div className="row-wrap" style={{ gap: 6 }}>
@@ -720,9 +721,14 @@ export function SongsView({
               </div>
             )}
 
-            <button type="submit" className="btn btn-primary btn-block">
+            <BusyButton
+              type="submit"
+              className="btn btn-primary btn-block"
+              busy={saving}
+              busyLabel="Guardando..."
+            >
               Guardar canción
-            </button>
+            </BusyButton>
           </form>
         </div>
       </dialog>

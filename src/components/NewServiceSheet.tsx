@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useApp } from '../context/AppContext';
+import { BusyButton, useBusy } from './Busy';
 import { getNextSundayISO } from '../lib/dates';
 import type { ServiceType } from '../types';
 import { Sheet } from './Sheet';
@@ -7,6 +8,7 @@ import { Sheet } from './Sheet';
 /** For the leader: adds a special event, or a Sunday, to the agenda. */
 export function NewServiceSheet({ onClose }: { onClose: () => void }) {
   const { createEventPlans } = useApp();
+  const [saving, run] = useBusy();
   const [newType, setNewType] = useState<ServiceType>('event');
   const [newTitle, setNewTitle] = useState('');
   const [newStartDate, setNewStartDate] = useState(() => getNextSundayISO());
@@ -19,7 +21,7 @@ export function NewServiceSheet({ onClose }: { onClose: () => void }) {
   const handleCreateSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!newTitle.trim() || !newStartDate) return;
-    await createEventPlans({
+    await run(() => createEventPlans({
       type: newType,
       title: newTitle,
       eventName: newType === 'event' ? newTitle : undefined,
@@ -29,7 +31,7 @@ export function NewServiceSheet({ onClose }: { onClose: () => void }) {
       notes: newNotes,
       autoNotifyEnabled: autoNotify,
       splitMultiDay,
-    });
+    }));
     onClose();
   };
 
@@ -158,9 +160,14 @@ export function NewServiceSheet({ onClose }: { onClose: () => void }) {
           />
         </div>
 
-        <button type="submit" className="btn btn-primary btn-block">
+        <BusyButton
+          type="submit"
+          className="btn btn-primary btn-block"
+          busy={saving}
+          busyLabel="Guardando..."
+        >
           Guardar en la agenda
-        </button>
+        </BusyButton>
       </form>
     </Sheet>
   );

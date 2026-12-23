@@ -1,6 +1,7 @@
 import { CalendarX2, ChevronRight, Trash2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useApp } from '../context/AppContext';
+import { BusyButton } from './Busy';
 import { formatDayName, getUpcomingSundays, toISODate } from '../lib/dates';
 import { describeRoles } from '../lib/service';
 import { assignedDuring, formatRange } from '../lib/unavailability';
@@ -200,13 +201,15 @@ function UnavailableDatesSheet({ onClose }: { onClose: () => void }) {
 
           {alreadyMarked && <p style={{ margin: 0 }}>Ya marcaste esa fecha.</p>}
 
-          <button
+          <BusyButton
             type="submit"
             className="btn btn-primary btn-block"
-            disabled={!startDate || alreadyMarked || saving}
+            disabled={!startDate || alreadyMarked}
+            busy={saving}
+            busyLabel="Guardando..."
           >
-            {saving ? 'Guardando...' : 'Guardar'}
-          </button>
+            Guardar
+          </BusyButton>
         </form>
       </div>
     </Sheet>

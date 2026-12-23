@@ -15,6 +15,7 @@ Los dispositivos principales son **celulares y tablets**. Toda pantalla se dise�
 - **Acordes** en naranja; **bajos (`/C#`)** en verde sobre fondo verde suave; **notas para el equipo dentro de la letra** en azul sobre fondo azul suave, con ícono (`.note-line`). Ese azul no se usa para otra cosa.
 - **Fondo de Inicio** (`HomeBackground`): líneas de pentagrama en el color de la iglesia, solo en esa pestaña. Se desvanecen detrás del saludo y las tarjetas siguen siendo opacas.
 - **Toque**: 44px o más. Listas de una sola superficie (`.list-group`), sin tarjetas dentro de tarjetas.
+- **Espera** (`Busy.tsx`): todo botón que guarda, envía o busca es un `BusyButton`, que muestra el spinner y no se puede tocar dos veces. Una pantalla sin datos todavía muestra el spinner, nunca un "está vacío".
 
 ## Tamaños
 | Ancho | Qué cambia |

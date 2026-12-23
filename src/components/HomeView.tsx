@@ -1,6 +1,7 @@
 import { BookOpen, Check, ChevronRight, Edit3, Sparkles } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { BusyButton } from './Busy';
 import { formatDayName, toISODate } from '../lib/dates';
 import { formatPastDate, pastServices, playedSongs } from '../lib/history';
 import {
@@ -54,7 +55,6 @@ export function HomeView({
     approveUser,
     seedInitialChurchData,
   } = useApp();
-  const [seeding, setSeeding] = useState(false);
 
   // Keeps the countdown, and the switch to service day, up to date while the app stays open
   const [now, setNow] = useState(() => new Date());
@@ -176,21 +176,14 @@ export function HomeView({
           <p className="muted" style={{ margin: 0 }}>
             Puedes cargar canciones de ejemplo y el próximo domingo ya armado.
           </p>
-          <button
-            type="button"
+          <BusyButton
             className="btn btn-ink"
-            disabled={seeding}
-            onClick={async () => {
-              setSeeding(true);
-              try {
-                await seedInitialChurchData();
-              } finally {
-                setSeeding(false);
-              }
-            }}
+            icon={<Sparkles size={18} />}
+            busyLabel="Cargando..."
+            onClick={seedInitialChurchData}
           >
-            <Sparkles size={18} /> {seeding ? 'Cargando...' : 'Cargar ejemplos'}
-          </button>
+            Cargar ejemplos
+          </BusyButton>
         </section>
       )}
 
@@ -223,14 +216,13 @@ export function HomeView({
                     </div>
                   </div>
                   {isSuperadmin || u.role === 'musician' ? (
-                    <button
-                      type="button"
+                    <BusyButton
                       className="btn btn-sm btn-ink"
                       aria-label={`Aprobar a ${u.displayName}`}
-                      onClick={() => void approveUser(u.uid)}
+                      onClick={() => approveUser(u.uid)}
                     >
                       Aprobar
-                    </button>
+                    </BusyButton>
                   ) : (
                     <span className="muted">Lo aprueba el superadmin</span>
                   )}

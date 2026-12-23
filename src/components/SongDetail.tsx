@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { OfflineBar } from './OfflineBar';
 import { useApp } from '../context/AppContext';
+import { BusyButton } from './Busy';
 import {
   analyzeSong,
   cleanPastedChordSheet,
@@ -784,22 +785,26 @@ export function SongDetail({
               </button>
             )}
             {isAdmin && isRepertoireSong && semitones !== 0 && (
-              <button type="button" className="btn btn-sm btn-soft" onClick={handleSaveKey}>
-                <Save size={18} /> Guardar tono
-              </button>
+              <BusyButton
+                className="btn btn-sm btn-soft"
+                icon={<Save size={18} />}
+                onClick={handleSaveKey}
+              >
+                Guardar tono
+              </BusyButton>
             )}
 
             <span className="phone-only" style={{ flex: 1 }} />
 
             {isAdmin && (isRepertoireSong || isLeaderBroadcasting) && (
-              <button
-                type="button"
+              <BusyButton
                 className={`btn btn-sm ${isLeaderBroadcasting ? 'btn-danger' : 'btn-tinted'}`}
                 aria-pressed={isLeaderBroadcasting}
+                icon={<Radio size={18} />}
                 onClick={handleToggleBroadcast}
               >
-                <Radio size={18} /> {isLeaderBroadcasting ? 'Terminar' : 'En vivo'}
-              </button>
+                {isLeaderBroadcasting ? 'Terminar' : 'En vivo'}
+              </BusyButton>
             )}
             {isLive && followingLeader && (
               <button
@@ -1079,10 +1084,15 @@ export function SongDetail({
             en el repertorio y en todos los dispositivos.
           </p>
 
-          <button type="submit" className="btn btn-primary btn-block" disabled={submittingEdit}>
-            <GitPullRequest size={16} />
-            {submittingEdit ? 'Enviando propuesta...' : 'Enviar arreglo al líder'}
-          </button>
+          <BusyButton
+            type="submit"
+            className="btn btn-primary btn-block"
+            icon={<GitPullRequest size={16} />}
+            busy={submittingEdit}
+            busyLabel="Enviando propuesta..."
+          >
+            Enviar arreglo al líder
+          </BusyButton>
         </form>
       </dialog>
     </div>
