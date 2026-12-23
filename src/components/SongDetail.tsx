@@ -1,14 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity,
-  ArrowLeft,
   ChevronLeft,
   ChevronRight,
   Columns2,
   Edit3,
+  Ellipsis,
   ExternalLink,
   GitPullRequest,
-  Mic2,
   Minus,
   Pause,
   Play,
@@ -16,6 +14,7 @@ import {
   Radio,
   RotateCcw,
   Save,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Volume2,
@@ -33,6 +32,8 @@ import {
 } from '../lib/chords';
 import { MUSICAL_KEYS, type ServiceSongItem, type Song } from '../types';
 import { ChordSheet, renderChordToken } from './ChordSheet';
+import { ActionSheet, type SheetAction } from './Sheet';
+import { LeadPill } from './SongRow';
 
 export interface StageQueueContext {
   serviceId?: string;
@@ -44,13 +45,15 @@ interface SongDetailProps {
   song: Song;
   initialKey?: string;
   queue?: StageQueueContext | null;
-  initialStageMode?: boolean;
   followingLeader: boolean;
   onToggleFollowLeader: (follow: boolean) => void;
   onNavigateQueue?: (nextIndex: number) => void;
   onBack: () => void;
   onEdit?: (song: Song) => void;
 }
+
+/** Same width at which the side rail appears (see index.css). */
+const isTablet = () => window.innerWidth >= 744;
 
 export function SongDetail({
   song,
@@ -88,10 +91,12 @@ export function SongDetail({
     initialKey ? getSemitoneDiff(song.originalKey, initialKey) : 0
   );
   const [capo, setCapo] = useState<number>(0);
-  const [fontSize, setFontSize] = useState<number>(16);
+  const [fontSize, setFontSize] = useState<number>(() => (isTablet() ? 19 : 16));
   const [autoScroll, setAutoScroll] = useState(false);
   const [showAnalysis, setShowAnalysis] = useState(false);
-  const [twoColumns, setTwoColumns] = useState(false);
+  const [twoColumns, setTwoColumns] = useState(() => window.innerWidth >= 1000);
+  const [showSettings, setShowSettings] = useState(false);
+  const [showMenu, setShowMenu] = useState(false);
 
   // Visual Metronome + Tap Tempo
   const [metroBpm, setMetroBpm] = useState<number>(
@@ -274,99 +279,54 @@ export function SongDetail({
   const leadVocal = queue?.items[queue.index]?.leadVocal;
   const hasPrev = Boolean(queue && queue.index > 0);
   const hasNext = Boolean(queue && queue.index < queue.items.length - 1);
-  const prevSongTitle = hasPrev && queue ? songMap.get(queue.items[queue.index - 1].songId)?.title : '';
-  const nextSongTitle = hasNext && queue ? songMap.get(queue.items[queue.index + 1].songId)?.title : '';
+  const prevSongTitle =
+    hasPrev && queue ? songMap.get(queue.items[queue.index - 1].songId)?.title : '';
+  const nextSongTitle =
+    hasNext && queue ? songMap.get(queue.items[queue.index + 1].songId)?.title : '';
+
+  const isLive = Boolean(liveSession?.active && liveSession.leaderUid !== currentUser?.uid);
+
+  const menu: SheetAction[] = [];
+  if (song.youtubeUrl) {
+    menu.push({ icon: ExternalLink, title: 'Escuchar en YouTube', href: song.youtubeUrl });
+  }
+  if (isRepertoireSong) {
+    menu.push({
+      icon: GitPullRequest,
+      title: 'Proponer un arreglo',
+      detail: 'Cambio de tono, acordes o letra para el líder',
+      run: openProposeEditSheet,
+    });
+  }
+  menu.push({
+    icon: Sparkles,
+    title: showAnalysis ? 'Ocultar acordes y estructura' : 'Ver acordes y estructura',
+    run: () => {
+      setShowAnalysis(!showAnalysis);
+      scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+    },
+  });
+  if (isAdmin && isRepertoireSong) {
+    if (onEdit) menu.push({ icon: Edit3, title: 'Editar canción', run: () => onEdit(song) });
+    menu.push({ icon: Trash2, title: 'Eliminar canción', danger: true, run: handleDelete });
+  }
 
   return (
     <div className="atril-shell">
-      {/* Compact Atril Top Bar */}
       <header className="atril-topbar no-print">
-        <button type="button" className="btn btn-sm btn-tinted" onClick={onBack}>
-          <ArrowLeft size={16} /> Salir
+        <button type="button" className="icon-circle-btn" aria-label="Cerrar" onClick={onBack}>
+          <X size={24} />
         </button>
-
-        <div className="row-wrap" style={{ gap: 6 }}>
-          {isAdmin && (
-            <button
-              type="button"
-              className={`btn btn-sm ${isLeaderBroadcasting ? 'btn-danger' : 'btn-ok'}`}
-              onClick={handleToggleBroadcast}
-            >
-              <Radio size={14} />
-              {isLeaderBroadcasting ? 'En vivo' : 'Dirigir en vivo'}
-            </button>
-          )}
-
-          {liveSession?.active && liveSession.leaderUid !== currentUser?.uid && (
-            <button
-              type="button"
-              className={`btn btn-sm ${followingLeader ? 'btn-ok' : 'btn-soft'}`}
-              onClick={() => onToggleFollowLeader(!followingLeader)}
-            >
-              <Radio size={14} />
-              {followingLeader ? 'Siguiendo' : 'Seguir líder'}
-            </button>
-          )}
-
-          <button
-            type="button"
-            className={`btn btn-sm btn-icon ${showAnalysis ? 'btn-soft' : 'btn-tinted'}`}
-            title="Análisis de acordes y estructura"
-            aria-label="Análisis de la canción"
-            onClick={() => setShowAnalysis((v) => !v)}
-          >
-            <Sparkles size={15} />
-          </button>
-
-          {song.youtubeUrl && (
-            <a
-              href={song.youtubeUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="btn btn-sm btn-icon btn-tinted"
-              title="Escuchar en YouTube"
-              aria-label="Escuchar en YouTube"
-            >
-              <ExternalLink size={15} />
-            </a>
-          )}
-
-          {isRepertoireSong && (
-            <button
-              type="button"
-              className="btn btn-sm btn-soft"
-              title="Proponer cambio de tono, acorde o letra al líder"
-              onClick={openProposeEditSheet}
-            >
-              <GitPullRequest size={14} />
-              <span>Proponer arreglo</span>
-            </button>
-          )}
-
-          {isAdmin && onEdit && (
-            <button
-              type="button"
-              className="btn btn-sm btn-icon btn-tinted"
-              title="Editar canción"
-              aria-label="Editar canción"
-              onClick={() => onEdit(song)}
-            >
-              <Edit3 size={15} />
-            </button>
-          )}
-
-          {isAdmin && (
-            <button
-              type="button"
-              className="btn btn-sm btn-icon btn-danger"
-              title="Eliminar canción"
-              aria-label="Eliminar canción"
-              onClick={handleDelete}
-            >
-              <Trash2 size={15} />
-            </button>
-          )}
-        </div>
+        <h1 className="atril-title">{song.title}</h1>
+        {leadVocal && <LeadPill name={leadVocal} large />}
+        <button
+          type="button"
+          className="icon-circle-btn"
+          aria-label="Más opciones"
+          onClick={() => setShowMenu(true)}
+        >
+          <Ellipsis size={24} />
+        </button>
       </header>
 
       {/* Main Full-Screen Chord Area (supports horizontal swipe for prev/next song) */}
@@ -394,46 +354,34 @@ export function SongDetail({
             <div className="live-bar no-print">
               <div className="row-wrap" style={{ gap: 8 }}>
                 <span className="live-dot" />
-                <span style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+                <span style={{ fontSize: '0.9rem', fontWeight: 600 }}>
                   {isLeaderBroadcasting
-                    ? 'Transmitiendo en vivo a los dispositivos del equipo'
-                    : `Sincronizado con ${liveSession?.leaderName} · Tono ${concertKey}`}
+                    ? 'El equipo ve la canción y el tono que elijas'
+                    : `Siguiendo a ${liveSession?.leaderName}, en ${concertKey}`}
                 </span>
               </div>
             </div>
           )}
 
-          {/* Song Header */}
-          <div className="row-between" style={{ alignItems: 'flex-start' }}>
-            <div style={{ flex: 1, minWidth: 200 }}>
-              <h1>{song.title}</h1>
-              <p className="muted" style={{ margin: '3px 0 0', fontSize: '0.86rem' }}>
-                {song.artist} · {song.tempo === 'rapida' ? 'Rápida' : 'Lenta'}
-                {song.bpm ? ` · ${song.bpm} BPM` : ''} · Original {song.originalKey}
-              </p>
-            </div>
-            <span className="key-badge" style={{ fontSize: '0.96rem', padding: '6px 12px' }}>
-              Tono {concertKey}
-            </span>
-          </div>
+          <h1 className="print-only">{song.title}</h1>
+          <p className="muted" style={{ margin: 0 }}>
+            {song.artist}, {song.tempo === 'rapida' ? 'rápida' : 'lenta'}
+            {song.bpm ? `, ${song.bpm} BPM` : ''}. Tono original: {song.originalKey}
+          </p>
 
-          {/* Lead voice of this service + each singer's key (tap to switch) */}
-          {Boolean(leadVocal || song.vocalists?.length) && (
-            <div className="row-wrap" style={{ gap: 6 }}>
-              {leadVocal && (
-                <span className="pill lead-pill lead-pill-lg">
-                  <Mic2 size={16} /> Voz principal: {leadVocal}
-                </span>
-              )}
-              {(song.vocalists || []).map((v) => (
+          {/* Each singer's key (tap to switch) */}
+          {Boolean(song.vocalists?.length) && (
+            <div className="row-wrap no-print">
+              {song.vocalists?.map((v) => (
                 <button
                   key={v.name}
                   type="button"
-                  className={`btn btn-sm no-print ${v.key === concertKey ? 'btn-soft' : 'btn-tinted'}`}
+                  className={`chip ${v.key === concertKey ? 'active' : ''}`}
+                  aria-pressed={v.key === concertKey}
                   aria-label={`Ver en el tono de ${v.name}: ${v.key}`}
                   onClick={() => setSemitones(getSemitoneDiff(song.originalKey, v.key))}
                 >
-                  {v.name} · {v.key}
+                  {v.name} en {v.key}
                 </button>
               ))}
             </div>
@@ -451,25 +399,24 @@ export function SongDetail({
 
           {/* Rehearsal Note Strip */}
           {song.rehearsalNotes?.trim() && (
-            <div className="surface-tinted" style={{ fontSize: '0.86rem', padding: '10px 13px' }}>
-              <strong>Nota ensayo:</strong>{' '}
-              <span className="muted">{song.rehearsalNotes}</span>
+            <div className="surface-tinted" style={{ fontSize: '0.9rem', padding: '10px 13px' }}>
+              <strong>Nota de ensayo:</strong> <span className="muted">{song.rehearsalNotes}</span>
             </div>
           )}
 
           {/* Collapsible Harmonic Analysis Drawer */}
           {showAnalysis && (
             <div className="surface-tinted stack-sm">
-              <div className="row-between" style={{ fontSize: '0.82rem' }}>
-                <strong>Análisis armónico</strong>
+              <div className="row-between" style={{ fontSize: '0.9rem' }}>
+                <strong>Acordes y estructura</strong>
                 <span className="muted">
-                  ~{analysis.estimatedMinutes} min · {analysis.chordCount} acordes
-                  {analysis.estimatedKey ? ` · Detectado ${analysis.estimatedKey}` : ''}
+                  Unos {analysis.estimatedMinutes} min, {analysis.chordCount} acordes
+                  {analysis.estimatedKey ? `, parece en ${analysis.estimatedKey}` : ''}
                 </span>
               </div>
               {analysis.sections.length > 0 && (
-                <div className="muted" style={{ fontSize: '0.8rem' }}>
-                  {analysis.sections.join(' → ')}
+                <div className="muted" style={{ fontSize: '0.9rem' }}>
+                  {analysis.sections.join(', ')}
                 </div>
               )}
               {analysis.chords.length > 0 && (
@@ -505,175 +452,188 @@ export function SongDetail({
         </div>
       </div>
 
-      {/* Thumb-Reach Bottom Stage Dock */}
+      {/* Within thumb reach: key, live, settings, and the songs before and after */}
       <footer className="atril-dock no-print">
         <div className="atril-dock-inner">
           <div className="dock-controls-strip">
-            {/* Key Stepper */}
-            <div className="row-wrap" style={{ flexWrap: 'nowrap', gap: 6 }}>
-              <div className="stepper">
-                <button
-                  type="button"
-                  aria-label="Bajar medio tono"
-                  onClick={() => setSemitones((s) => s - 1)}
-                >
-                  <Minus size={15} />
-                </button>
-                <span className="stepper-val">
-                  {semitones === 0 ? concertKey : `${concertKey} (${semitones > 0 ? `+${semitones}` : semitones})`}
-                </span>
-                <button
-                  type="button"
-                  aria-label="Subir medio tono"
-                  onClick={() => setSemitones((s) => s + 1)}
-                >
-                  <Plus size={15} />
-                </button>
-              </div>
-
-              {semitones !== 0 && (
-                <button
-                  type="button"
-                  className="btn btn-sm btn-icon btn-tinted"
-                  title="Volver al tono original"
-                  aria-label="Tono original"
-                  onClick={() => setSemitones(0)}
-                >
-                  <RotateCcw size={14} />
-                </button>
-              )}
-
-              {isAdmin && semitones !== 0 && (
-                <button
-                  type="button"
-                  className="btn btn-sm btn-primary"
-                  title="Guardar este tono en el repertorio"
-                  onClick={handleSaveKey}
-                >
-                  <Save size={14} /> Guardar
-                </button>
-              )}
+            <div className="stepper" role="group" aria-label="Tono">
+              <button
+                type="button"
+                aria-label="Bajar medio tono"
+                onClick={() => setSemitones((s) => s - 1)}
+              >
+                <Minus size={20} />
+              </button>
+              <span className="stepper-val" aria-live="polite">
+                {concertKey}
+              </span>
+              <button
+                type="button"
+                aria-label="Subir medio tono"
+                onClick={() => setSemitones((s) => s + 1)}
+              >
+                <Plus size={20} />
+              </button>
             </div>
 
-            {/* Capo, Metronome, Font & Columns */}
-            <div className="row-wrap" style={{ flexWrap: 'nowrap', gap: 6 }}>
-              <select
-                aria-label="Capo local para guitarra"
-                value={capo}
-                onChange={(e) => setCapo(Number(e.target.value))}
-                style={{ width: 'auto', minHeight: 36, padding: '4px 10px', fontSize: '0.8rem' }}
-              >
-                <option value={0}>Capo 0</option>
-                {[1, 2, 3, 4, 5, 6, 7].map((c) => (
-                  <option key={c} value={c}>
-                    Capo {c} ({transposeKey(concertKey, -c)})
-                  </option>
-                ))}
-              </select>
-
-              <button
-                type="button"
-                className={`btn btn-sm ${metroOn ? 'btn-soft' : 'btn-tinted'}`}
-                onClick={() => setMetroOn((v) => !v)}
-                title="Metrónomo visual"
-              >
-                <span className={`beat-lamp ${beatFlash ? 'flash' : ''}`} />
-                <Activity size={13} /> {metroBpm}
-              </button>
-
-              <button
-                type="button"
-                className="btn btn-sm btn-tinted"
-                onClick={handleTapTempo}
-                title="Medir BPM tocando el pulso"
-              >
-                Tap
-              </button>
-
+            {semitones !== 0 && (
               <button
                 type="button"
                 className="btn btn-sm btn-icon btn-tinted"
-                aria-label={metroSound ? 'Silenciar click' : 'Activar click'}
+                aria-label={`Volver al tono original, ${song.originalKey}`}
+                onClick={() => setSemitones(0)}
+              >
+                <RotateCcw size={18} />
+              </button>
+            )}
+            {isAdmin && isRepertoireSong && semitones !== 0 && (
+              <button type="button" className="btn btn-sm btn-soft" onClick={handleSaveKey}>
+                <Save size={18} /> Guardar tono
+              </button>
+            )}
+
+            <span style={{ flex: 1 }} />
+
+            {isAdmin && (
+              <button
+                type="button"
+                className={`btn btn-sm ${isLeaderBroadcasting ? 'btn-danger' : 'btn-tinted'}`}
+                aria-pressed={isLeaderBroadcasting}
+                onClick={handleToggleBroadcast}
+              >
+                <Radio size={18} /> {isLeaderBroadcasting ? 'Terminar' : 'En vivo'}
+              </button>
+            )}
+            {isLive && (
+              <button
+                type="button"
+                className={`btn btn-sm ${followingLeader ? 'btn-ok' : 'btn-tinted'}`}
+                aria-pressed={followingLeader}
+                onClick={() => onToggleFollowLeader(!followingLeader)}
+              >
+                <Radio size={18} /> {followingLeader ? 'Siguiendo' : 'Seguir al líder'}
+              </button>
+            )}
+            <button
+              type="button"
+              className={`btn btn-sm phone-only ${showSettings ? 'btn-ink' : 'btn-tinted'}`}
+              aria-expanded={showSettings}
+              onClick={() => setShowSettings((v) => !v)}
+            >
+              <SlidersHorizontal size={18} /> Ajustes
+            </button>
+          </div>
+
+          {/* On phones these open with "Ajustes"; tablets have room to keep them in view */}
+          <div className={`dock-settings ${showSettings ? 'open' : ''}`}>
+            <div className="stepper" role="group" aria-label="Tamaño de letra">
+              <button
+                type="button"
+                aria-label="Reducir letra"
+                onClick={() => setFontSize((f) => Math.max(11, f - 1))}
+              >
+                A−
+              </button>
+              <button
+                type="button"
+                aria-label="Agrandar letra"
+                onClick={() => setFontSize((f) => Math.min(32, f + 1))}
+              >
+                A+
+              </button>
+            </div>
+            <button
+              type="button"
+              className={`btn btn-sm tablet-only ${twoColumns ? 'btn-ink' : 'btn-tinted'}`}
+              aria-pressed={twoColumns}
+              onClick={() => setTwoColumns((v) => !v)}
+            >
+              <Columns2 size={18} /> 2 columnas
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm ${autoScroll ? 'btn-ink' : 'btn-tinted'}`}
+              aria-pressed={autoScroll}
+              onClick={() => setAutoScroll((v) => !v)}
+            >
+              {autoScroll ? <Pause size={18} /> : <Play size={18} />} Bajar sola
+            </button>
+            <select
+              aria-label="Capo de la guitarra"
+              value={capo}
+              onChange={(e) => setCapo(Number(e.target.value))}
+              style={{ width: 'auto', minHeight: 44, padding: '6px 10px', fontWeight: 700 }}
+            >
+              <option value={0}>Sin capo</option>
+              {[1, 2, 3, 4, 5, 6, 7].map((c) => (
+                <option key={c} value={c}>
+                  Capo {c} ({transposeKey(concertKey, -c)})
+                </option>
+              ))}
+            </select>
+            <div className="row-wrap" role="group" aria-label="Metrónomo">
+              <button
+                type="button"
+                className={`btn btn-sm ${metroOn ? 'btn-ink' : 'btn-tinted'}`}
+                aria-pressed={metroOn}
+                aria-label={`Metrónomo, ${metroBpm} BPM`}
+                onClick={() => setMetroOn((v) => !v)}
+              >
+                <span className={`beat-lamp ${beatFlash ? 'flash' : ''}`} /> {metroBpm} BPM
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-tinted"
+                aria-label="Marcar el pulso con toques para medir el tempo"
+                onClick={handleTapTempo}
+              >
+                Marcar
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-icon btn-tinted"
+                aria-pressed={metroSound}
+                aria-label="Sonido del metrónomo"
                 onClick={() => setMetroSound((v) => !v)}
               >
-                {metroSound ? <Volume2 size={14} /> : <VolumeX size={14} />}
-              </button>
-
-              <div className="stepper">
-                <button
-                  type="button"
-                  aria-label="Reducir letra"
-                  onClick={() => setFontSize((f) => Math.max(11, f - 1))}
-                >
-                  A−
-                </button>
-                <button
-                  type="button"
-                  aria-label="Agrandar letra"
-                  onClick={() => setFontSize((f) => Math.min(28, f + 1))}
-                >
-                  A+
-                </button>
-              </div>
-
-              <button
-                type="button"
-                className={`btn btn-sm btn-icon ${twoColumns ? 'btn-soft' : 'btn-tinted'}`}
-                title="Vista 2 columnas para tablet"
-                aria-label="Alternar 2 columnas"
-                onClick={() => setTwoColumns((v) => !v)}
-              >
-                <Columns2 size={15} />
-              </button>
-
-              <button
-                type="button"
-                className={`btn btn-sm btn-icon ${autoScroll ? 'btn-primary' : 'btn-tinted'}`}
-                title="Auto-scroll"
-                aria-label="Auto-scroll"
-                onClick={() => setAutoScroll((v) => !v)}
-              >
-                {autoScroll ? <Pause size={14} /> : <Play size={14} />}
+                {metroSound ? <Volume2 size={18} /> : <VolumeX size={18} />}
               </button>
             </div>
           </div>
 
-          {/* Setlist Prev / Next Navigation Row */}
           {queue && onNavigateQueue && (
             <div className="row-between" style={{ gap: 8, flexWrap: 'nowrap' }}>
               <button
                 type="button"
-                className="btn btn-sm btn-tinted"
+                className="btn btn-tinted queue-btn"
                 disabled={!hasPrev}
+                aria-label={hasPrev ? `Anterior: ${prevSongTitle}` : 'No hay canción anterior'}
                 onClick={() => onNavigateQueue(queue.index - 1)}
-                style={{ flex: 1, justifyContent: 'flex-start', minWidth: 0 }}
               >
-                <ChevronLeft size={16} />
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {prevSongTitle || 'Anterior'}
-                </span>
+                <ChevronLeft size={20} />
+                <span className="tablet-only">{prevSongTitle}</span>
               </button>
-
-              <span className="muted" style={{ fontSize: '0.78rem', fontWeight: 700, flexShrink: 0 }}>
-                {queue.index + 1} / {queue.items.length}
+              <span className="muted" style={{ fontWeight: 700, flexShrink: 0 }}>
+                {queue.index + 1} de {queue.items.length}
               </span>
-
               <button
                 type="button"
-                className="btn btn-sm btn-primary"
+                className="btn btn-ink queue-btn"
+                style={{ flex: 1 }}
                 disabled={!hasNext}
                 onClick={() => onNavigateQueue(queue.index + 1)}
-                style={{ flex: 1, justifyContent: 'flex-end', minWidth: 0 }}
               >
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {nextSongTitle || 'Fin'}
-                </span>
-                <ChevronRight size={16} />
+                <span>{hasNext ? nextSongTitle : 'Es la última'}</span>
+                {hasNext && <ChevronRight size={20} />}
               </button>
             </div>
           )}
         </div>
       </footer>
+
+      {showMenu && (
+        <ActionSheet title={song.title} actions={menu} onClose={() => setShowMenu(false)} />
+      )}
 
       {/* Propose Song Arrangement / Chord / Lyric / Key Edit Bottom Sheet */}
       <dialog ref={proposeEditSheetRef} aria-labelledby="propose-edit-title">
@@ -682,7 +642,7 @@ export function SongDetail({
           <div className="row-between">
             <div>
               <h2 id="propose-edit-title">Proponer arreglo</h2>
-              <p className="muted" style={{ margin: '2px 0 0', fontSize: '0.82rem' }}>
+              <p className="muted" style={{ margin: '2px 0 0', fontSize: '0.9rem' }}>
                 {song.title} · Tono actual en repertorio: <strong>{song.originalKey}</strong>
               </p>
             </div>
@@ -749,7 +709,11 @@ export function SongDetail({
                     className="btn btn-sm btn-tinted"
                     onClick={() =>
                       setEditLyricsChords(
-                        buildTransposedSheetText(editProposedKey, song.lyricsChords, song.originalKey)
+                        buildTransposedSheetText(
+                          editProposedKey,
+                          song.lyricsChords,
+                          song.originalKey
+                        )
                       )
                     }
                   >
@@ -778,8 +742,9 @@ export function SongDetail({
             />
           </div>
 
-          <p className="muted" style={{ margin: 0, fontSize: '0.78rem' }}>
-            El líder revisará tu propuesta. Al aceptarla, el cambio se actualizará automáticamente en el repertorio y en todos los dispositivos.
+          <p className="muted" style={{ margin: 0, fontSize: '0.9rem' }}>
+            El líder revisará tu propuesta. Al aceptarla, el cambio se actualizará automáticamente
+            en el repertorio y en todos los dispositivos.
           </p>
 
           <button type="submit" className="btn btn-primary btn-block" disabled={submittingEdit}>

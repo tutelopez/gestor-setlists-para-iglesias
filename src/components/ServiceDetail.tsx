@@ -1,0 +1,217 @@
+import { Bell, BookOpen, Check, CheckCircle2, CircleHelp, Edit3, Trash2, X } from 'lucide-react';
+import { useState } from 'react';
+import { useApp } from '../context/AppContext';
+import { formatDayName, formatLongDate, toISODate } from '../lib/dates';
+import { assignedRoles, countdownLabel, isServiceOver, rolesOf } from '../lib/service';
+import { leadsToReplace } from '../lib/vocals';
+import type { ServicePlan } from '../types';
+import { LeadReplacementRows } from './LeadReplacements';
+import { ServiceAnswer } from './ServiceAnswer';
+import { ShareSetlist } from './ShareSetlist';
+import { ActionSheet } from './Sheet';
+import { openFromSetlist, SetlistCard, type OpenSong } from './SongRow';
+
+const STATUS = {
+  confirmed: { label: 'Confirmó', className: 'pill-ok' },
+  declined: { label: 'No puede', className: 'pill-danger' },
+  pending: { label: 'Sin responder', className: '' },
+};
+
+interface ServiceDetailProps {
+  service: ServicePlan;
+  onOpenSong: OpenSong;
+  onEdit: () => void;
+  onDeleted: () => void;
+}
+
+/** Everything about one service: songs, team, and the leader's actions. */
+export function ServiceDetail({ service, onOpenSong, onEdit, onDeleted }: ServiceDetailProps) {
+  const {
+    currentUser,
+    users,
+    songs,
+    toggleCrewConfirmation,
+    nudgeUnconfirmedCrew,
+    recordServicePlayed,
+    deleteServicePlan,
+  } = useApp();
+  const [roleToEdit, setRoleToEdit] = useState<string | null>(null);
+
+  const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'superadmin';
+  const isSaved = Boolean(service.updatedAt);
+  const isOver = isServiceOver(service);
+  const roles = assignedRoles(service);
+  const statusOf = (role: string) => service.crewConfirmations?.[role] || 'pending';
+  const confirmed = roles.filter((r) => statusOf(r) === 'confirmed').length;
+  const myRoles = rolesOf(service, currentUser, users);
+  const hasSongs = service.items.length > 0;
+
+  return (
+    <div className="stack">
+      <header className="row-between" style={{ alignItems: 'flex-start' }}>
+        <div style={{ flex: '1 1 240px' }}>
+          <h1>{service.type === 'event' ? service.title : formatDayName(service.date)}</h1>
+          <p className="muted" style={{ margin: '6px 0 0', fontSize: '1.0625rem' }}>
+            {service.endDate
+              ? `${formatLongDate(service.date)} al ${formatLongDate(service.endDate).toLowerCase()}`
+              : formatLongDate(service.date)}
+            , {service.time || '10:00'} hs
+            {isOver ? '' : `. ${countdownLabel(service)}`}
+          </p>
+          {service.notes && <p style={{ margin: '8px 0 0' }}>{service.notes}</p>}
+        </div>
+        <div className="row-wrap no-print">
+          {isAdmin && (
+            <button type="button" className="btn btn-tinted on-bg" onClick={onEdit}>
+              <Edit3 size={18} /> {hasSongs || roles.length > 0 ? 'Editar' : 'Preparar'}
+            </button>
+          )}
+          {hasSongs && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => openFromSetlist(service, 0, songs, onOpenSong)}
+            >
+              <BookOpen size={20} /> Abrir el atril
+            </button>
+          )}
+        </div>
+      </header>
+
+      {isSaved && !isOver && myRoles.length > 0 && (
+        <section className="surface-panel">
+          <ServiceAnswer key={service.id} service={service} roles={myRoles} />
+        </section>
+      )}
+
+      {isAdmin && !isOver && leadsToReplace(service, songs).length > 0 && (
+        <section className="list-group">
+          <LeadReplacementRows service={service} />
+        </section>
+      )}
+
+      <div className="columns">
+        <div className="stack">
+          {hasSongs ? (
+            <SetlistCard
+              service={service}
+              title="Canciones"
+              action={<ShareSetlist service={service} />}
+              onOpenSong={onOpenSong}
+            />
+          ) : (
+            <section className="surface-panel stack-sm">
+              <h2>Canciones</h2>
+              <p className="muted" style={{ margin: 0 }}>
+                Todavía no están definidas.
+              </p>
+            </section>
+          )}
+        </div>
+
+        <div className="stack">
+          {roles.length > 0 ? (
+            <section className="list-group">
+              <div className="list-head">
+                <h2>Equipo</h2>
+                <span className="muted" style={{ paddingRight: 8 }}>
+                  {confirmed} de {roles.length} confirmaron
+                </span>
+              </div>
+              {roles.map((role) => (
+                <button
+                  key={role}
+                  type="button"
+                  className="list-row"
+                  disabled={!isSaved}
+                  onClick={() => setRoleToEdit(role)}
+                >
+                  <span className="list-row-main">
+                    <span className="list-row-title">{service.crew[role]}</span>
+                    <span className="list-row-sub" style={{ display: 'block' }}>
+                      {role}
+                    </span>
+                  </span>
+                  <span className={`pill ${STATUS[statusOf(role)].className}`}>
+                    {STATUS[statusOf(role)].label}
+                  </span>
+                </button>
+              ))}
+              {isAdmin && isSaved && !isOver && roles.some((r) => statusOf(r) === 'pending') && (
+                <div style={{ padding: 12 }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-tinted btn-block"
+                    onClick={() => void nudgeUnconfirmedCrew(service.id)}
+                  >
+                    <Bell size={18} /> Recordar a quienes faltan
+                  </button>
+                </div>
+              )}
+            </section>
+          ) : (
+            <section className="surface-panel stack-sm">
+              <h2>Equipo</h2>
+              <p className="muted" style={{ margin: 0 }}>
+                Todavía no hay nadie asignado.
+              </p>
+            </section>
+          )}
+        </div>
+      </div>
+
+      {isAdmin && isSaved && (
+        <div className="row-wrap no-print">
+          {hasSongs && service.date <= toISODate(new Date()) && (
+            <button
+              type="button"
+              className="btn btn-sm btn-tinted on-bg"
+              onClick={() => void recordServicePlayed(service.id)}
+            >
+              <CheckCircle2 size={18} /> Marcar canciones como tocadas
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-sm btn-danger"
+            onClick={async () => {
+              if (
+                !window.confirm(`¿Eliminar "${service.title}" del ${formatDayName(service.date)}?`)
+              ) {
+                return;
+              }
+              await deleteServicePlan(service.id);
+              onDeleted();
+            }}
+          >
+            <Trash2 size={18} /> Eliminar servicio
+          </button>
+        </div>
+      )}
+
+      {roleToEdit && (
+        <ActionSheet
+          title={`${service.crew[roleToEdit]}, ${roleToEdit.toLowerCase()}`}
+          onClose={() => setRoleToEdit(null)}
+          actions={[
+            {
+              icon: Check,
+              title: 'Confirmó',
+              run: () => toggleCrewConfirmation(service.id, roleToEdit, 'confirmed'),
+            },
+            {
+              icon: X,
+              title: 'No puede',
+              run: () => toggleCrewConfirmation(service.id, roleToEdit, 'declined'),
+            },
+            {
+              icon: CircleHelp,
+              title: 'Sin responder',
+              run: () => toggleCrewConfirmation(service.id, roleToEdit, 'pending'),
+            },
+          ]}
+        />
+      )}
+    </div>
+  );
+}

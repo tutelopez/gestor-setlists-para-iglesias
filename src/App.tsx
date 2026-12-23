@@ -3,18 +3,20 @@ import { Clock, LogOut, Radio } from 'lucide-react';
 import { AppProvider, useApp } from './context/AppContext';
 import { AuthGate } from './components/AuthGate';
 import { Header, type AppTab } from './components/Header';
-import { MusicianHome } from './components/MusicianHome';
+import { HomeView } from './components/HomeView';
 import { AdminDashboard } from './components/AdminDashboard';
-import { SongsView } from './components/SongsView';
+import { SongsView, type SongsSection } from './components/SongsView';
 import { SongDetail, type StageQueueContext } from './components/SongDetail';
-import { ScheduleView } from './components/ScheduleView';
-import { ProposalsView } from './components/ProposalsView';
+import { ScheduleView, type AgendaTarget } from './components/ScheduleView';
 import type { Song } from './types';
 
 function MainShell() {
   const { loading, currentUser, songs, services, liveSession, churchSettings, logout, toast } =
     useApp();
   const [activeTab, setActiveTab] = useState<AppTab>('home');
+  // Kept here so that closing the atril returns to the same screen
+  const [agendaTarget, setAgendaTarget] = useState<AgendaTarget | null>(null);
+  const [songsSection, setSongsSection] = useState<SongsSection>('repertoire');
   const [openSongState, setOpenSongState] = useState<{
     songId: string;
     adHocSong?: Song;
@@ -66,7 +68,7 @@ function MainShell() {
             alt={churchSettings.churchName}
             style={{ width: 64, height: 64, borderRadius: 16, objectFit: 'cover' }}
           />
-          <Clock size={30} color="var(--accent)" />
+          <Clock size={30} color="var(--accent-text)" />
           <h2>
             {currentUser.status === 'pending' ? 'Solicitud enviada' : 'Acceso no autorizado'}
           </h2>
@@ -118,7 +120,15 @@ function MainShell() {
 
   const handleSelectTab = (tab: AppTab) => {
     setOpenSongState(null);
+    setAgendaTarget(null);
     setActiveTab(tab);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+
+  const openAgenda = (target: AgendaTarget | null) => {
+    setAgendaTarget(target);
+    setActiveTab('schedule');
+    window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const liveSong = liveSession?.active ? songs.find((s) => s.id === liveSession.songId) : null;
@@ -133,7 +143,6 @@ function MainShell() {
           song={openSong}
           initialKey={openSongState.key}
           queue={openSongState.queue}
-          initialStageMode={openSongState.stageMode}
           followingLeader={followingLeader}
           onToggleFollowLeader={setFollowingLeader}
           onNavigateQueue={handleNavigateQueue}
@@ -144,6 +153,7 @@ function MainShell() {
           onEdit={(s) => {
             setOpenSongState(null);
             setActiveTab('songs');
+            setSongsSection('repertoire');
             setEditingSong(s);
           }}
         />
@@ -165,8 +175,8 @@ function MainShell() {
           <div className="live-bar no-print">
             <div className="row-wrap" style={{ flex: 1, minWidth: 0, flexWrap: 'nowrap' }}>
               <span className="live-dot" />
-              <span style={{ fontSize: '0.86rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                <strong>EN VIVO:</strong> {liveSession.leaderName} dirige <strong>{liveSong.title}</strong> ({liveSession.songKey})
+              <span style={{ fontSize: '0.9rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <strong>En vivo:</strong> {liveSession.leaderName} dirige <strong>{liveSong.title}</strong>
               </span>
             </div>
             <button
@@ -191,22 +201,26 @@ function MainShell() {
         )}
 
         {activeTab === 'home' ? (
-          <MusicianHome
+          <HomeView
             onOpenSong={handleOpenSong}
-            onGoProposals={() => setActiveTab('proposals')}
-            onGoSchedule={() => setActiveTab('schedule')}
-            onGoMore={() => setActiveTab('more')}
+            onOpenService={(id, edit) => openAgenda({ kind: 'service', id, edit })}
+            onOpenRehearsal={() => openAgenda({ kind: 'rehearsal' })}
+            onOpenNewSongs={() => {
+              setSongsSection('new');
+              handleSelectTab('songs');
+            }}
+            onOpenTeam={() => handleSelectTab('more')}
           />
         ) : activeTab === 'songs' ? (
           <SongsView
-            onOpenSong={(s, key) => handleOpenSong(s, key, null, true)}
+            section={songsSection}
+            onChangeSection={setSongsSection}
+            onOpenSong={handleOpenSong}
             editingSongExternal={editingSong}
             onClearEditingExternal={() => setEditingSong(null)}
           />
         ) : activeTab === 'schedule' ? (
-          <ScheduleView onOpenSong={handleOpenSong} />
-        ) : activeTab === 'proposals' ? (
-          <ProposalsView onOpenSong={handleOpenSong} />
+          <ScheduleView target={agendaTarget} onNavigate={openAgenda} onOpenSong={handleOpenSong} />
         ) : (
           <AdminDashboard />
         )}

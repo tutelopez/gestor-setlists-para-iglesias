@@ -110,7 +110,7 @@ export function AuthGate() {
                 }}
               >
                 <div className="row-wrap" style={{ flex: 1, flexWrap: 'nowrap', gap: 12 }}>
-                  <span className="spine-num" style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}>
+                  <span className="num-badge" style={{ background: 'var(--accent-soft)', color: 'var(--accent-text)' }}>
                     <Music size={18} strokeWidth={1.8} />
                   </span>
                   <div className="list-row-main">
@@ -132,7 +132,7 @@ export function AuthGate() {
                 }}
               >
                 <div className="row-wrap" style={{ flex: 1, flexWrap: 'nowrap', gap: 12 }}>
-                  <span className="spine-num" style={{ background: 'var(--surface-2)' }}>
+                  <span className="num-badge" style={{ background: 'var(--surface-2)' }}>
                     <ShieldCheck size={18} strokeWidth={1.8} />
                   </span>
                   <div className="list-row-main">
@@ -148,7 +148,7 @@ export function AuthGate() {
 
             {mode === 'demo' && (
               <div className="surface-tinted stack-sm">
-                <div className="muted" style={{ fontSize: '0.78rem', fontWeight: 600 }}>
+                <div className="muted" style={{ fontSize: '0.9rem', fontWeight: 600 }}>
                   Vista rápida de demostración
                 </div>
                 <div className="row-wrap">
@@ -345,7 +345,7 @@ export function AuthGate() {
                 <button
                   type="button"
                   className="btn btn-sm"
-                  style={{ border: 'none', background: 'transparent', color: 'var(--accent)' }}
+                  style={{ border: 'none', background: 'transparent', color: 'var(--accent-text)' }}
                   onClick={async () => {
                     setError('');
                     try {

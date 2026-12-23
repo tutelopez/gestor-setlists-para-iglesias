@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { type ReactNode, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Bell,
@@ -6,7 +6,6 @@ import {
   BellRing,
   Check,
   ChevronRight,
-  Crown,
   Database,
   Download,
   FileUp,
@@ -15,12 +14,10 @@ import {
   LogOut,
   Moon,
   MoreVertical,
-  Music,
   Palette,
   PlusSquare,
   Send,
   Share,
-  ShieldCheck,
   Smartphone,
   Sparkles,
   Sun,
@@ -29,6 +26,7 @@ import {
   UserPlus,
   Users,
   X,
+  type LucideIcon,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { analyzeSong } from '../lib/chords';
@@ -61,29 +59,81 @@ const PREF_SECTIONS: Array<{
   {
     title: 'Para el líder',
     items: [
-      { key: 'leaderDeclineAlerts', label: 'Bajas inmediatas', sub: 'Cuando alguien marca “No puedo” en un servicio o ensayo' },
-      { key: 'leaderAccessRequests', label: 'Solicitudes de ingreso', sub: 'Cuando un músico nuevo se registra' },
-      { key: 'leaderNewProposals', label: 'Propuestas y arreglos', sub: 'Canciones para domingo, ensayo o cambios de tono y letra' },
-      { key: 'leaderPreSummary', label: 'Resumen 24h antes', sub: 'Confirmados y pendientes del servicio y del ensayo' },
+      {
+        key: 'leaderDeclineAlerts',
+        label: 'Bajas inmediatas',
+        sub: 'Cuando alguien marca “No puedo” en un servicio o ensayo',
+      },
+      {
+        key: 'leaderAccessRequests',
+        label: 'Solicitudes de ingreso',
+        sub: 'Cuando un músico nuevo se registra',
+      },
+      {
+        key: 'leaderNewProposals',
+        label: 'Propuestas y arreglos',
+        sub: 'Canciones para domingo, ensayo o cambios de tono y letra',
+      },
+      {
+        key: 'leaderPreSummary',
+        label: 'Resumen 24h antes',
+        sub: 'Confirmados y pendientes del servicio y del ensayo',
+      },
     ],
   },
   {
     title: 'Para cada músico',
     items: [
-      { key: 'musicianAssignment', label: 'Te toca servir', sub: 'Al ser asignado en un instrumento o voz, y qué canciones le toca cantar' },
-      { key: 'musicianProposalFeedback', label: 'Respuesta a tu propuesta', sub: 'Cuando el líder aprueba tu canción o arreglo' },
-      { key: 'musicianPendingNudge', label: 'Confirmación pendiente (48h)', sub: 'Solo a quienes no respondieron todavía' },
-      { key: 'musicianVocalWarmup', label: 'Calentar la voz (1h antes)', sub: 'Solo a quienes cantan en ese servicio' },
+      {
+        key: 'musicianAssignment',
+        label: 'Te toca servir',
+        sub: 'Al ser asignado en un instrumento o voz, y qué canciones le toca cantar',
+      },
+      {
+        key: 'musicianProposalFeedback',
+        label: 'Respuesta a tu propuesta',
+        sub: 'Cuando el líder aprueba tu canción o arreglo',
+      },
+      {
+        key: 'musicianPendingNudge',
+        label: 'Confirmación pendiente (48h)',
+        sub: 'Solo a quienes no respondieron todavía',
+      },
+      {
+        key: 'musicianVocalWarmup',
+        label: 'Calentar la voz (1h antes)',
+        sub: 'Solo a quienes cantan en ese servicio',
+      },
     ],
   },
   {
     title: 'Para todos',
     items: [
-      { key: 'allSetlistPublished', label: 'Setlist publicada o modificada', sub: 'Al guardar la setlist con el aviso activado' },
-      { key: 'allRehearsalOverride', label: 'Cambio de día de ensayo', sub: 'Cuando el ensayo se mueve por única vez' },
-      { key: 'allNewStudySong', label: 'Canción nueva para estudiar', sub: 'Apenas se suma al próximo ensayo' },
-      { key: 'allLiveStage', label: 'Atril en vivo iniciado', sub: 'Cuando el líder empieza a dirigir' },
-      { key: 'allWeeklySongUpdated', label: 'Cambio en canción de la semana', sub: 'Tono o letra actualizados en la setlist próxima' },
+      {
+        key: 'allSetlistPublished',
+        label: 'Setlist publicada o modificada',
+        sub: 'Al guardar la setlist con el aviso activado',
+      },
+      {
+        key: 'allRehearsalOverride',
+        label: 'Cambio de día de ensayo',
+        sub: 'Cuando el ensayo se mueve por única vez',
+      },
+      {
+        key: 'allNewStudySong',
+        label: 'Canción nueva para estudiar',
+        sub: 'Apenas se suma al próximo ensayo',
+      },
+      {
+        key: 'allLiveStage',
+        label: 'Atril en vivo iniciado',
+        sub: 'Cuando el líder empieza a dirigir',
+      },
+      {
+        key: 'allWeeklySongUpdated',
+        label: 'Cambio en canción de la semana',
+        sub: 'Tono o letra actualizados en la setlist próxima',
+      },
     ],
   },
 ];
@@ -112,7 +162,6 @@ export function AdminDashboard() {
     updateChurchSettings,
     notifications,
     pushPermission,
-    registeredTokensCount,
     enableMobilePush,
     sendLeaderNotification,
     deleteNotification,
@@ -248,12 +297,16 @@ export function AdminDashboard() {
   // --- SUB-VIEW 1: CUSTOM LEADER PUSH ---
   if (subView === 'push' && isAdmin) {
     return (
-      <div className="stack">
+      <div className="stack narrow">
         <div className="row-wrap">
-          <button type="button" className="btn btn-sm btn-tinted" onClick={() => setSubView('menu')}>
+          <button
+            type="button"
+            className="btn btn-sm btn-tinted"
+            onClick={() => setSubView('menu')}
+          >
             <ArrowLeft size={16} /> Volver
           </button>
-          <h2>Notificaciones Push</h2>
+          <h2>Enviar un aviso</h2>
         </div>
 
         <div className="surface-panel stack">
@@ -353,7 +406,7 @@ export function AdminDashboard() {
             </div>
 
             <button type="submit" className="btn btn-primary btn-block" disabled={sendingPush}>
-              <Send size={16} /> {sendingPush ? 'Enviando...' : 'Enviar notificación al equipo'}
+              <Send size={16} /> {sendingPush ? 'Enviando...' : 'Enviar aviso al equipo'}
             </button>
           </form>
         </div>
@@ -367,7 +420,7 @@ export function AdminDashboard() {
                   <div className="list-row-main">
                     <div className="list-row-title">{n.title}</div>
                     <div className="list-row-sub">
-                      {n.body} · por {n.senderName}
+                      {n.body}. Lo envió {n.senderName}
                     </div>
                   </div>
                   <button
@@ -390,29 +443,36 @@ export function AdminDashboard() {
   // --- SUB-VIEW 1B: AUTOMATIC NOTIFICATION PREFERENCES & QUIET HOURS ---
   if (subView === 'prefs' && isAdmin) {
     return (
-      <div className="stack">
+      <div className="stack narrow">
         <div className="row-wrap">
-          <button type="button" className="btn btn-sm btn-tinted" onClick={() => setSubView('menu')}>
+          <button
+            type="button"
+            className="btn btn-sm btn-tinted"
+            onClick={() => setSubView('menu')}
+          >
             <ArrowLeft size={16} /> Volver
           </button>
           <h2>Avisos automáticos</h2>
         </div>
-        <p className="muted" style={{ margin: 0, fontSize: '0.86rem' }}>
-          Configuración para {activeGroup?.name || 'el grupo activo'}. Los avisos manuales del líder y el Atril en vivo siempre llegan.
+        <p className="muted" style={{ margin: 0, fontSize: '0.9rem' }}>
+          Configuración para {activeGroup?.name || 'el grupo activo'}. Los avisos manuales del líder
+          y el Atril en vivo siempre llegan.
         </p>
 
         <section className="surface-panel stack-sm">
           <label className="row-between" style={{ cursor: 'pointer' }}>
             <span>
               <strong style={{ fontSize: '0.92rem' }}>Horario silencioso</strong>
-              <span className="muted" style={{ display: 'block', fontSize: '0.8rem' }}>
+              <span className="muted" style={{ display: 'block', fontSize: '0.9rem' }}>
                 No enviar avisos automáticos en este rango
               </span>
             </span>
             <input
               type="checkbox"
               checked={prefsDraft.quietHoursEnabled}
-              onChange={(e) => setPrefsDraft({ ...prefsDraft, quietHoursEnabled: e.target.checked })}
+              onChange={(e) =>
+                setPrefsDraft({ ...prefsDraft, quietHoursEnabled: e.target.checked })
+              }
               style={{ width: 22, height: 22, minHeight: 22 }}
             />
           </label>
@@ -442,7 +502,7 @@ export function AdminDashboard() {
 
         {PREF_SECTIONS.map((section) => (
           <section key={section.title} className="stack-sm">
-            <h3 className="muted" style={{ fontSize: '0.84rem' }}>
+            <h3 className="muted" style={{ fontSize: '0.9rem' }}>
               {section.title}
             </h3>
             <div className="list-group">
@@ -487,19 +547,23 @@ export function AdminDashboard() {
   // --- SUB-VIEW 2: TEAM & ACCESS REQUESTS ---
   if (subView === 'team' && isAdmin) {
     return (
-      <div className="stack">
+      <div className="stack narrow">
         <div className="row-wrap">
-          <button type="button" className="btn btn-sm btn-tinted" onClick={() => setSubView('menu')}>
+          <button
+            type="button"
+            className="btn btn-sm btn-tinted"
+            onClick={() => setSubView('menu')}
+          >
             <ArrowLeft size={16} /> Volver
           </button>
-          <h2>Equipo y Solicitudes</h2>
+          <h2>Equipo y solicitudes</h2>
         </div>
 
         {/* Pending Requests */}
         <section className="stack-sm">
           <h3>Solicitudes pendientes ({pendingUsers.length})</h3>
           {pendingUsers.length === 0 ? (
-            <div className="surface-tinted muted" style={{ fontSize: '0.88rem' }}>
+            <div className="surface-tinted muted" style={{ fontSize: '0.9rem' }}>
               No hay solicitudes pendientes en este momento.
             </div>
           ) : (
@@ -656,7 +720,12 @@ export function AdminDashboard() {
                     aria-label={`Rol de ${u.displayName}`}
                     value={u.role}
                     onChange={(e) => updateUserRole(u.uid, e.target.value as UserRole)}
-                    style={{ width: 'auto', minHeight: 36, padding: '4px 10px', fontSize: '0.8rem' }}
+                    style={{
+                      width: 'auto',
+                      minHeight: 36,
+                      padding: '4px 10px',
+                      fontSize: '0.9rem',
+                    }}
                   >
                     <option value="musician">Músico</option>
                     <option value="admin">Líder</option>
@@ -664,7 +733,11 @@ export function AdminDashboard() {
                   </select>
                 ) : (
                   <span className="pill pill-accent">
-                    {u.role === 'superadmin' ? 'Superadmin' : u.role === 'admin' ? 'Líder' : 'Músico'}
+                    {u.role === 'superadmin'
+                      ? 'Superadmin'
+                      : u.role === 'admin'
+                        ? 'Líder'
+                        : 'Músico'}
                   </span>
                 )}
               </div>
@@ -681,10 +754,14 @@ export function AdminDashboard() {
       <div className="stack">
         <div className="row-between">
           <div className="row-wrap">
-            <button type="button" className="btn btn-sm btn-tinted" onClick={() => setSubView('menu')}>
+            <button
+              type="button"
+              className="btn btn-sm btn-tinted"
+              onClick={() => setSubView('menu')}
+            >
               <ArrowLeft size={16} /> Volver
             </button>
-            <h2>Grupos de Alabanza</h2>
+            <h2>Grupos de alabanza</h2>
           </div>
           {!isSuperadmin && (
             <span className="pill pill-accent">
@@ -773,7 +850,11 @@ export function AdminDashboard() {
                 onChange={(e) => setGroupDesc(e.target.value)}
               />
             </div>
-            <button type="submit" className="btn btn-primary btn-block" disabled={!canCreateMoreGroups}>
+            <button
+              type="submit"
+              className="btn btn-primary btn-block"
+              disabled={!canCreateMoreGroups}
+            >
               <FolderPlus size={16} />
               {canCreateMoreGroups
                 ? 'Crear grupo'
@@ -788,17 +869,21 @@ export function AdminDashboard() {
   // --- SUB-VIEW 4: FULL BACKUP & BULK IMPORT ---
   if (subView === 'backup' && isAdmin) {
     return (
-      <div className="stack">
+      <div className="stack narrow">
         <div className="row-wrap">
-          <button type="button" className="btn btn-sm btn-tinted" onClick={() => setSubView('menu')}>
+          <button
+            type="button"
+            className="btn btn-sm btn-tinted"
+            onClick={() => setSubView('menu')}
+          >
             <ArrowLeft size={16} /> Volver
           </button>
-          <h2>Respaldo e Importación</h2>
+          <h2>Respaldo e importación</h2>
         </div>
 
         <section className="surface-panel stack-sm">
-          <h3>Respaldo Total del Repertorio</h3>
-          <p className="muted" style={{ margin: 0, fontSize: '0.86rem' }}>
+          <h3>Respaldo de todo el repertorio</h3>
+          <p className="muted" style={{ margin: 0, fontSize: '0.9rem' }}>
             Incluye {songs.length} canciones, {groups.length} grupos, {services.length} servicios y{' '}
             {proposals.length} propuestas en un archivo JSON.
           </p>
@@ -830,15 +915,17 @@ export function AdminDashboard() {
                 }
               }}
             >
-              <Sparkles size={16} /> {seeding ? 'Cargando...' : 'Cargar repertorio cristiano de ejemplo'}
+              <Sparkles size={16} />{' '}
+              {seeding ? 'Cargando...' : 'Cargar repertorio cristiano de ejemplo'}
             </button>
           )}
         </section>
 
         <section className="surface-panel stack-sm">
           <h3>Importar canciones en bloque</h3>
-          <p className="muted" style={{ margin: 0, fontSize: '0.84rem' }}>
-            Separa varias canciones con <code>---</code>. Primera línea: <code>Título - Artista</code>.
+          <p className="muted" style={{ margin: 0, fontSize: '0.9rem' }}>
+            Separa varias canciones con <code>---</code>. Primera línea:{' '}
+            <code>Título - Artista</code>.
           </p>
           <form onSubmit={handleBulkImport} className="stack-sm">
             <div className="field">
@@ -875,12 +962,16 @@ export function AdminDashboard() {
   // --- SUB-VIEW 5: CHURCH BRANDING (SUPERADMIN / SAAS) ---
   if (subView === 'branding' && isSuperadmin) {
     return (
-      <div className="stack">
+      <div className="stack narrow">
         <div className="row-wrap">
-          <button type="button" className="btn btn-sm btn-tinted" onClick={() => setSubView('menu')}>
+          <button
+            type="button"
+            className="btn btn-sm btn-tinted"
+            onClick={() => setSubView('menu')}
+          >
             <ArrowLeft size={16} /> Volver
           </button>
-          <h2>Identidad de la Iglesia</h2>
+          <h2>Nombre, logo y color</h2>
         </div>
 
         <form
@@ -954,277 +1045,239 @@ export function AdminDashboard() {
   }
 
   // --- MAIN NATIVE HUB MENU (BOTH FOR LEADER/ADMIN AND FOR MUSICIANS) ---
+  const openSubView = (view: SubView) => {
+    setSubView(view);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+
   return (
     <div className="stack">
-      <h1>{isAdmin ? 'Panel del Líder' : 'Mi Perfil y Ajustes'}</h1>
+      <header className="stack-sm" style={{ gap: 6 }}>
+        <h1>{isAdmin ? 'Equipo' : currentUser?.displayName || 'Perfil'}</h1>
+        {currentUser && (
+          <p className="muted" style={{ margin: 0 }}>
+            {isAdmin
+              ? `${currentUser.displayName}, ${isSuperadmin ? 'superadmin' : 'líder'}`
+              : [currentUser.instrument, activeGroup?.name].filter(Boolean).join(', ')}
+            {` (${currentUser.email})`}
+          </p>
+        )}
+      </header>
 
-      {/* Profile Header Row */}
-      {currentUser && (
-        <div className="surface-panel row-between">
-          <div className="row-wrap" style={{ gap: 12 }}>
-            <span
-              className="spine-num"
-              style={{
-                width: 44,
-                height: 44,
-                background: 'var(--accent-soft)',
-                color: 'var(--accent)',
-              }}
-            >
-              {isSuperadmin ? (
-                <Crown size={20} />
-              ) : isAdmin ? (
-                <ShieldCheck size={20} />
-              ) : (
-                <Music size={20} />
-              )}
-            </span>
-            <div>
-              <div style={{ fontWeight: 700, fontSize: '1rem' }}>{currentUser.displayName}</div>
-              <div className="muted" style={{ fontSize: '0.82rem' }}>
-                {currentUser.email}
-                {currentUser.instrument ? ` · ${currentUser.instrument}` : ''}
+      <div className="columns">
+        {isAdmin && (
+          <div className="stack">
+            <section className="list-group">
+              <div className="list-head">
+                <h2>Personas</h2>
               </div>
-            </div>
-          </div>
-          <span className="pill pill-accent">
-            {isSuperadmin ? 'Superadmin' : isAdmin ? 'Líder' : 'Músico'}
-          </span>
-        </div>
-      )}
-
-      {/* Leader / Admin Management Group */}
-      {isAdmin && (
-        <section className="stack-sm">
-          <h3 className="muted" style={{ fontSize: '0.84rem' }}>
-            Gestión del ministerio
-          </h3>
-          <div className="list-group">
-            <button type="button" className="list-row" onClick={() => setSubView('push')}>
-              <div className="row-wrap" style={{ flex: 1, flexWrap: 'nowrap', gap: 12 }}>
-                <Bell size={18} color="var(--accent)" />
-                <div className="list-row-main">
-                  <div className="list-row-title">Enviar Notificación Push</div>
-                  <div className="list-row-sub">
-                    Aviso personalizado a los celulares
-                    {registeredTokensCount > 0 ? ` · ${registeredTokensCount} vinculados` : ''}
-                  </div>
-                </div>
-              </div>
-              <ChevronRight size={18} className="muted" />
-            </button>
-
-            <button type="button" className="list-row" onClick={() => setSubView('prefs')}>
-              <div className="row-wrap" style={{ flex: 1, flexWrap: 'nowrap', gap: 12 }}>
-                <BellRing size={18} color="var(--accent)" />
-                <div className="list-row-main">
-                  <div className="list-row-title">Avisos automáticos</div>
-                  <div className="list-row-sub">
-                    12 tipos de push · Silencio{' '}
-                    {notificationPrefs.quietHoursEnabled
-                      ? `${notificationPrefs.quietStart}–${notificationPrefs.quietEnd}`
-                      : 'desactivado'}
-                  </div>
-                </div>
-              </div>
-              <ChevronRight size={18} className="muted" />
-            </button>
-
-            <button type="button" className="list-row" onClick={() => setSubView('team')}>
-              <div className="row-wrap" style={{ flex: 1, flexWrap: 'nowrap', gap: 12 }}>
-                <Users size={18} color="var(--accent)" />
-                <div className="list-row-main">
-                  <div className="list-row-title">Equipo y Solicitudes</div>
-                  <div className="list-row-sub">
-                    {approvedUsers.length} integrantes activos · Altas y aprobaciones
-                  </div>
-                </div>
-              </div>
-              <div className="list-row-end">
+              <MenuRow
+                icon={Users}
+                title="Equipo y solicitudes"
+                detail={`${approvedUsers.length} integrantes`}
+                onOpen={() => openSubView('team')}
+              >
                 {pendingUsers.length > 0 && (
-                  <span className="pill pill-danger">{pendingUsers.length} nueva(s)</span>
+                  <span className="pill pill-warn">
+                    {pendingUsers.length === 1 ? '1 nueva' : `${pendingUsers.length} nuevas`}
+                  </span>
                 )}
-                <ChevronRight size={18} className="muted" />
+              </MenuRow>
+              <MenuRow
+                icon={FolderPlus}
+                title="Grupos de alabanza"
+                detail={`Ahora: ${activeGroup?.name || 'ninguno'}`}
+                onOpen={() => openSubView('groups')}
+              />
+            </section>
+            <section className="list-group">
+              <div className="list-head">
+                <h2>Avisos</h2>
               </div>
-            </button>
-
-            <button type="button" className="list-row" onClick={() => setSubView('groups')}>
+              <MenuRow
+                icon={Bell}
+                title="Enviar un aviso"
+                detail="Llega a los celulares y tablets del equipo"
+                onOpen={() => openSubView('push')}
+              />
+              <MenuRow
+                icon={BellRing}
+                title="Avisos automáticos"
+                detail={
+                  notificationPrefs.quietHoursEnabled
+                    ? `En silencio de ${notificationPrefs.quietStart} a ${notificationPrefs.quietEnd}`
+                    : 'Recordatorios de servicios y ensayos'
+                }
+                onOpen={() => openSubView('prefs')}
+              />
+            </section>
+            <section className="list-group">
+              <div className="list-head">
+                <h2>Iglesia</h2>
+              </div>
+              <MenuRow
+                icon={Database}
+                title="Respaldo e importación"
+                detail={`${songs.length} canciones`}
+                onOpen={() => openSubView('backup')}
+              />
+              {isSuperadmin && (
+                <MenuRow
+                  icon={Palette}
+                  title="Nombre, logo y color"
+                  detail={churchSettings.churchName}
+                  onOpen={() => openSubView('branding')}
+                />
+              )}
+            </section>
+          </div>
+        )}
+        <div className="stack">
+          {/* Device Preferences Group (Visible to Musicians AND Leaders) */}
+          <section className="list-group">
+            <div className="list-head">
+              <h2>Este celular o tablet</h2>
+            </div>
+            <div className="list-row">
               <div className="row-wrap" style={{ flex: 1, flexWrap: 'nowrap', gap: 12 }}>
-                <FolderPlus size={18} color="var(--accent)" />
-                <div className="list-row-main">
-                  <div className="list-row-title">Grupos de Alabanza</div>
-                  <div className="list-row-sub">
-                    Activo: {activeGroup?.name || 'Ninguno'} · Link de invitación
-                  </div>
-                </div>
-              </div>
-              <div className="list-row-end">
-                <span className="pill">
-                  {isSuperadmin ? `${groups.length}` : `${ownedGroups.length}/${MAX_GROUPS_PER_ADMIN}`}
+                <span className="row-icon">
+                  <Smartphone size={20} />
                 </span>
-                <ChevronRight size={18} className="muted" />
-              </div>
-            </button>
-
-            <button type="button" className="list-row" onClick={() => setSubView('backup')}>
-              <div className="row-wrap" style={{ flex: 1, flexWrap: 'nowrap', gap: 12 }}>
-                <Database size={18} color="var(--accent)" />
                 <div className="list-row-main">
-                  <div className="list-row-title">Respaldo Total e Importación</div>
+                  <div className="list-row-title">Instalar la app</div>
                   <div className="list-row-sub">
-                    Exportar JSON ({songs.length} canciones) o pegar letras en bloque
+                    {isInstalled
+                      ? 'Ya está en tu pantalla de inicio'
+                      : platform === 'ios'
+                        ? 'Para abrirla desde la pantalla de inicio'
+                        : 'Pantalla completa y uso sin conexión'}
                   </div>
                 </div>
               </div>
-              <ChevronRight size={18} className="muted" />
-            </button>
-
-            {isSuperadmin && (
-              <button type="button" className="list-row" onClick={() => setSubView('branding')}>
-                <div className="row-wrap" style={{ flex: 1, flexWrap: 'nowrap', gap: 12 }}>
-                  <Palette size={18} color="var(--accent)" />
-                  <div className="list-row-main">
-                    <div className="list-row-title">Identidad de la Iglesia</div>
-                    <div className="list-row-sub">
-                      {churchSettings.churchName} · Logo y color de marca
-                    </div>
-                  </div>
-                </div>
-                <ChevronRight size={18} className="muted" />
-              </button>
-            )}
-          </div>
-        </section>
-      )}
-
-      {/* Device Preferences Group (Visible to Musicians AND Leaders) */}
-      <section className="stack-sm">
-        <h3 className="muted" style={{ fontSize: '0.84rem' }}>
-          Este dispositivo
-        </h3>
-        <div className="list-group">
-          <div className="list-row">
-            <div className="row-wrap" style={{ flex: 1, flexWrap: 'nowrap', gap: 12 }}>
-              <Smartphone size={18} color="var(--accent)" />
-              <div className="list-row-main">
-                <div className="list-row-title">Instalar App (Android / iOS)</div>
-                <div className="list-row-sub">
-                  {isInstalled
-                    ? 'App instalada en tu pantalla de inicio'
-                    : platform === 'ios'
-                      ? 'Instálala en tu iPhone o iPad como app nativa'
-                      : 'Acceso directo a pantalla completa y uso sin conexión'}
-                </div>
-              </div>
-            </div>
-            {isInstalled ? (
-              <button
-                type="button"
-                className="btn btn-sm btn-ok"
-                onClick={() => installSheetRef.current?.showModal()}
-              >
-                <Check size={14} /> Instalada
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="btn btn-sm btn-primary"
-                onClick={async () => {
-                  if (canPromptNative) {
-                    const outcome = await triggerNativeInstall();
-                    if (outcome === 'accepted') {
-                      showToast('Instalando app en tu dispositivo');
-                      return;
+              {isInstalled ? (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ok"
+                  onClick={() => installSheetRef.current?.showModal()}
+                >
+                  <Check size={14} /> Instalada
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ink"
+                  onClick={async () => {
+                    if (canPromptNative) {
+                      const outcome = await triggerNativeInstall();
+                      if (outcome === 'accepted') {
+                        showToast('Instalando app en tu dispositivo');
+                        return;
+                      }
                     }
-                  }
-                  setGuideTab(platform === 'ios' ? 'ios' : 'android');
-                  installSheetRef.current?.showModal();
-                }}
-              >
-                <Download size={14} /> Instalar
-              </button>
-            )}
-          </div>
+                    setGuideTab(platform === 'ios' ? 'ios' : 'android');
+                    installSheetRef.current?.showModal();
+                  }}
+                >
+                  <Download size={14} /> Instalar
+                </button>
+              )}
+            </div>
 
-          <div className="list-row">
-            <div className="row-wrap" style={{ flex: 1, flexWrap: 'nowrap', gap: 12 }}>
-              <BellRing size={18} className="muted" />
-              <div className="list-row-main">
-                <div className="list-row-title">Notificaciones Push</div>
-                <div className="list-row-sub">
-                  {pushPermission === 'granted'
-                    ? 'Activadas para avisos y recordatorios 1h antes'
-                    : isIOSDevice() && !isStandalonePWA()
-                      ? 'En iPhone: instala primero con Agregar a inicio'
-                      : 'Recibe recordatorios del servicio en tu celular'}
+            <div className="list-row">
+              <div className="row-wrap" style={{ flex: 1, flexWrap: 'nowrap', gap: 12 }}>
+                <span className="row-icon">
+                  <BellRing size={20} />
+                </span>
+                <div className="list-row-main">
+                  <div className="list-row-title">Recibir avisos</div>
+                  <div className="list-row-sub">
+                    {pushPermission === 'granted'
+                      ? 'Te avisamos antes de cada servicio y ensayo'
+                      : isIOSDevice() && !isStandalonePWA()
+                        ? 'En iPhone y iPad, primero instala la app'
+                        : 'Aunque la app esté cerrada'}
+                  </div>
                 </div>
               </div>
+              <button
+                type="button"
+                className={`btn btn-sm ${pushPermission === 'granted' ? 'btn-ok' : 'btn-ink'}`}
+                onClick={enableMobilePush}
+              >
+                {pushPermission === 'granted' ? 'Activos' : 'Activar'}
+              </button>
             </div>
-            <button
-              type="button"
-              className={`btn btn-sm ${pushPermission === 'granted' ? 'btn-ok' : 'btn-primary'}`}
-              onClick={enableMobilePush}
+
+            <label className="list-row" style={{ cursor: 'pointer' }}>
+              <div className="row-wrap" style={{ flex: 1, flexWrap: 'nowrap', gap: 12 }}>
+                <span className="row-icon">
+                  <BellOff size={20} />
+                </span>
+                <div className="list-row-main">
+                  <div className="list-row-title">Silenciar recordatorios</div>
+                  <div className="list-row-sub">Los avisos del líder siguen llegando</div>
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={deviceMuteAutoAlerts}
+                onChange={(e) => setDeviceMuteAutoAlerts(e.target.checked)}
+                style={{ width: 22, height: 22, minHeight: 22, flexShrink: 0 }}
+              />
+            </label>
+
+            <div
+              className="list-row"
+              style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10 }}
             >
-              {pushPermission === 'granted' ? 'Activas' : 'Activar'}
-            </button>
-          </div>
-
-          <label className="list-row" style={{ cursor: 'pointer' }}>
-            <div className="row-wrap" style={{ flex: 1, flexWrap: 'nowrap', gap: 12 }}>
-              <BellOff size={18} className="muted" />
-              <div className="list-row-main">
-                <div className="list-row-title">Silenciar avisos automáticos aquí</div>
-                <div className="list-row-sub">
-                  Solo en este dispositivo · Los avisos del líder siguen llegando
-                </div>
+              <div className="row-wrap" style={{ gap: 12 }}>
+                {scheme === 'light' ? (
+                  <span className="row-icon">
+                    <Sun size={20} />
+                  </span>
+                ) : (
+                  <span className="row-icon">
+                    <Moon size={20} />
+                  </span>
+                )}
+                <span className="list-row-title">Apariencia</span>
+              </div>
+              <div className="segmented">
+                <button
+                  type="button"
+                  className={`segmented-btn ${scheme === 'dark' ? 'active' : ''}`}
+                  onClick={() => applyTheme('dark')}
+                >
+                  Oscuro
+                </button>
+                <button
+                  type="button"
+                  className={`segmented-btn ${scheme === 'light' ? 'active' : ''}`}
+                  onClick={() => applyTheme('light')}
+                >
+                  Claro
+                </button>
+                <button
+                  type="button"
+                  className={`segmented-btn ${scheme === 'light dark' ? 'active' : ''}`}
+                  onClick={() => applyTheme('light dark')}
+                >
+                  Automático
+                </button>
               </div>
             </div>
-            <input
-              type="checkbox"
-              checked={deviceMuteAutoAlerts}
-              onChange={(e) => setDeviceMuteAutoAlerts(e.target.checked)}
-              style={{ width: 22, height: 22, minHeight: 22, flexShrink: 0 }}
-            />
-          </label>
 
-          <div className="list-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10 }}>
-            <div className="row-wrap" style={{ gap: 12 }}>
-              {scheme === 'light' ? <Sun size={18} className="muted" /> : <Moon size={18} className="muted" />}
-              <span className="list-row-title">Apariencia</span>
-            </div>
-            <div className="segmented">
-              <button
-                type="button"
-                className={`segmented-btn ${scheme === 'dark' ? 'active' : ''}`}
-                onClick={() => applyTheme('dark')}
-              >
-                Oscuro (Escenario)
-              </button>
-              <button
-                type="button"
-                className={`segmented-btn ${scheme === 'light' ? 'active' : ''}`}
-                onClick={() => applyTheme('light')}
-              >
-                Claro (Día)
-              </button>
-              <button
-                type="button"
-                className={`segmented-btn ${scheme === 'light dark' ? 'active' : ''}`}
-                onClick={() => applyTheme('light dark')}
-              >
-                Auto
-              </button>
-            </div>
-          </div>
-
-          <button type="button" className="list-row" onClick={logout}>
-            <div className="row-wrap" style={{ gap: 12, color: 'var(--danger)' }}>
-              <LogOut size={18} />
-              <span style={{ fontWeight: 600 }}>Cerrar sesión</span>
-            </div>
-          </button>
+            <button type="button" className="list-row" onClick={logout}>
+              <div className="row-wrap" style={{ gap: 12, color: 'var(--danger)' }}>
+                <span className="row-icon">
+                  <LogOut size={20} />
+                </span>
+                <span style={{ fontWeight: 700 }}>Cerrar sesión</span>
+              </div>
+            </button>
+          </section>
         </div>
-      </section>
+      </div>
 
       {/* Install App Bottom Sheet (Android & iOS Guide) */}
       <dialog ref={installSheetRef} aria-labelledby="install-sheet-title">
@@ -1277,7 +1330,7 @@ export function AdminDashboard() {
               <div className="list-group">
                 <div className="list-row">
                   <div className="row-wrap" style={{ gap: 12, flexWrap: 'nowrap' }}>
-                    <span className="spine-num">1</span>
+                    <span className="num-badge">1</span>
                     <div className="list-row-main">
                       <div className="list-row-title">Abre el menú de Chrome</div>
                       <div className="list-row-sub">
@@ -1290,7 +1343,7 @@ export function AdminDashboard() {
 
                 <div className="list-row">
                   <div className="row-wrap" style={{ gap: 12, flexWrap: 'nowrap' }}>
-                    <span className="spine-num">2</span>
+                    <span className="num-badge">2</span>
                     <div className="list-row-main">
                       <div className="list-row-title">Toca “Instalar aplicación”</div>
                       <div className="list-row-sub">
@@ -1298,7 +1351,7 @@ export function AdminDashboard() {
                       </div>
                     </div>
                   </div>
-                  <Download size={18} color="var(--accent)" />
+                  <Download size={18} color="var(--accent-text)" />
                 </div>
               </div>
             </div>
@@ -1306,7 +1359,7 @@ export function AdminDashboard() {
             <div className="list-group">
               <div className="list-row">
                 <div className="row-wrap" style={{ gap: 12, flexWrap: 'nowrap' }}>
-                  <span className="spine-num">1</span>
+                  <span className="num-badge">1</span>
                   <div className="list-row-main">
                     <div className="list-row-title">Toca el botón Compartir</div>
                     <div className="list-row-sub">
@@ -1314,12 +1367,12 @@ export function AdminDashboard() {
                     </div>
                   </div>
                 </div>
-                <Share size={18} color="var(--accent)" />
+                <Share size={18} color="var(--accent-text)" />
               </div>
 
               <div className="list-row">
                 <div className="row-wrap" style={{ gap: 12, flexWrap: 'nowrap' }}>
-                  <span className="spine-num">2</span>
+                  <span className="num-badge">2</span>
                   <div className="list-row-main">
                     <div className="list-row-title">Elige “Agregar a inicio”</div>
                     <div className="list-row-sub">
@@ -1327,16 +1380,17 @@ export function AdminDashboard() {
                     </div>
                   </div>
                 </div>
-                <PlusSquare size={18} color="var(--accent)" />
+                <PlusSquare size={18} color="var(--accent-text)" />
               </div>
 
               <div className="list-row">
                 <div className="row-wrap" style={{ gap: 12, flexWrap: 'nowrap' }}>
-                  <span className="spine-num">3</span>
+                  <span className="num-badge">3</span>
                   <div className="list-row-main">
                     <div className="list-row-title">Confirma en “Agregar”</div>
                     <div className="list-row-sub">
-                      Quedará en tu pantalla con el logo de {churchSettings.churchName} y activará las notificaciones push
+                      Quedará en tu pantalla con el logo de {churchSettings.churchName} y podrás
+                      recibir avisos
                     </div>
                   </div>
                 </div>
@@ -1347,5 +1401,35 @@ export function AdminDashboard() {
         </div>
       </dialog>
     </div>
+  );
+}
+
+function MenuRow({
+  icon: Icon,
+  title,
+  detail,
+  onOpen,
+  children,
+}: {
+  icon: LucideIcon;
+  title: string;
+  detail: string;
+  onOpen: () => void;
+  children?: ReactNode;
+}) {
+  return (
+    <button type="button" className="list-row" onClick={onOpen}>
+      <span className="row-icon">
+        <Icon size={20} />
+      </span>
+      <span className="list-row-main">
+        <span className="list-row-title">{title}</span>
+        <span className="list-row-sub" style={{ display: 'block' }}>
+          {detail}
+        </span>
+      </span>
+      {children}
+      <ChevronRight size={20} className="muted" />
+    </button>
   );
 }

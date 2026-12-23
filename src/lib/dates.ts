@@ -138,3 +138,24 @@ export function getNextRehearsalOccurrence(
   };
 }
 
+
+const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** "Domingo, 27 de diciembre" */
+export function formatLongDate(iso: string): string {
+  return capitalize(formatSpanishDate(iso));
+}
+
+/** "Domingo 27" */
+export function formatDayName(iso: string): string {
+  const d = parseISODate(iso);
+  const weekday = new Intl.DateTimeFormat('es-ES', { weekday: 'long' }).format(d);
+  return `${capitalize(weekday)} ${d.getDate()}`;
+}
+
+/** "Diciembre", with the year when it isn't the current one */
+export function formatMonthTitle(iso: string, from = new Date()): string {
+  const d = parseISODate(iso);
+  const month = capitalize(new Intl.DateTimeFormat('es-ES', { month: 'long' }).format(d));
+  return d.getFullYear() === from.getFullYear() ? month : `${month} de ${d.getFullYear()}`;
+}
