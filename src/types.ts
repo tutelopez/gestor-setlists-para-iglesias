@@ -34,6 +34,18 @@ export interface UserProfile {
   createdAt: string;
 }
 
+/** Someone a leader added by email, who enters without waiting for approval. */
+export interface MemberInvite {
+  /** In lower case; it is also the document's id. */
+  email: string;
+  displayName: string;
+  role: 'admin' | 'musician';
+  instrument?: string;
+  groupId: string;
+  invitedByUid: string;
+  createdAt: string;
+}
+
 export interface WorshipGroup {
   id: string;
   name: string;

@@ -7,6 +7,7 @@ import {
   signInWithPopup,
   signOut,
   updateProfile,
+  type User as FirebaseUser,
 } from 'firebase/auth';
 import {
   arrayRemove,
@@ -47,6 +48,7 @@ import {
   withLeadVocal,
 } from '../lib/vocals';
 import { keepAnswers } from '../lib/unavailability';
+import { groupsOnApproval, isOldInvite } from '../lib/members';
 import { withOrder } from '../lib/songOrder';
 import { getNextRehearsalOccurrence, getNextSundayISO, parseISODate, toISODate, type ComputedNextRehearsal } from '../lib/dates';
 import {
@@ -56,6 +58,7 @@ import {
   type CrewConfirmationStatus,
   type GroupNotificationPrefs,
   type LeaderNotification,
+  type MemberInvite,
   type LiveSession,
   type NotificationAudience,
   type NotificationCategory,
@@ -110,7 +113,10 @@ interface LocalStore {
   personalNotes?: PersonalSongNotes[];
   notificationPrefs?: GroupNotificationPrefs[];
   unavailability?: Unavailability[];
+  invites?: MemberInvite[];
 }
+
+export type MemberChanges = Partial<Pick<UserProfile, 'instrument' | 'groupIds' | 'role'>>;
 
 export function buildDefaultNotificationPrefs(groupId: string): GroupNotificationPrefs {
   return {
@@ -247,11 +253,15 @@ export interface AppContextValue {
   deleteGroup: (groupId: string) => Promise<void>;
 
   // Users & Access Requests
-  approveUser: (uid: string, groupId?: string) => Promise<void>;
+  /** Lets in someone who asked to join, or someone who had lost their access. */
+  approveUser: (uid: string) => Promise<void>;
   rejectUser: (uid: string) => Promise<void>;
-  updateUserRole: (uid: string, role: UserRole) => Promise<void>;
-  addUserToGroup: (uid: string, groupId: string) => Promise<void>;
-  preAuthorizeUser: (email: string, displayName: string, role: 'admin' | 'musician', instrument: string, groupId: string) => Promise<void>;
+  updateMember: (uid: string, changes: MemberChanges) => Promise<boolean>;
+  removeMemberAccess: (uid: string) => Promise<boolean>;
+  inviteMember: (invite: Omit<MemberInvite, 'invitedByUid' | 'createdAt'>) => Promise<boolean>;
+  deleteInvite: (email: string) => Promise<void>;
+  /** Removes a profile made by the old way of adding members, which nobody can sign in to. */
+  deleteOldInvite: (uid: string) => Promise<void>;
 
   // Songs
   saveSong: (song: Omit<Song, 'id' | 'createdBy' | 'updatedAt' | 'timesPlayed'> & { id?: string }) => Promise<Song>;
@@ -293,6 +303,7 @@ export interface AppContextValue {
 
   // Dates when members can't serve: a musician gets only their own, a leader everyone's
   unavailability: Unavailability[];
+  invites: MemberInvite[];
   /** False when it could not be saved. */
   addUnavailability: (entry: {
     startDate: string;
@@ -454,6 +465,49 @@ function formatAuthError(err: unknown): string {
     default:
       return err instanceof Error ? err.message : 'Ocurrió un error al autenticar.';
   }
+}
+
+interface ProfileResult {
+  profile: UserProfile;
+  /** The account is new: its profile was just created. */
+  created: boolean;
+}
+
+async function loadOrCreateProfile(
+  fbUser: FirebaseUser,
+  choices: Partial<UserProfile>
+): Promise<ProfileResult> {
+  const userRef = doc(db!, 'users', fbUser.uid);
+  const snap = await getDoc(userRef);
+  if (snap.exists()) return { profile: snap.data() as UserProfile, created: false };
+
+  const email = fbUser.email || '';
+  const inviteRef = email ? doc(db!, 'invites', email.toLowerCase()) : null;
+  const inviteSnap = inviteRef ? await getDoc(inviteRef).catch(() => null) : null;
+  const invite = inviteSnap?.exists() ? (inviteSnap.data() as MemberInvite) : null;
+  // Anyone can sign up with someone else's email and a password: only a verified one lets in
+  const joins = Boolean(invite && fbUser.emailVerified);
+
+  const profile = stripUndefined<UserProfile>({
+    uid: fbUser.uid,
+    email,
+    displayName:
+      invite?.displayName ||
+      choices.displayName ||
+      fbUser.displayName ||
+      email.split('@')[0] ||
+      'Usuario',
+    photoURL: fbUser.photoURL || undefined,
+    role: invite?.role || choices.role || 'musician',
+    status: joins ? 'approved' : 'pending',
+    instrument: invite?.instrument || choices.instrument,
+    groupIds: joins ? [invite!.groupId] : [],
+    requestedGroupId: invite?.groupId || choices.requestedGroupId,
+    createdAt: new Date().toISOString(),
+  });
+  await setDoc(userRef, profile);
+  if (joins) await deleteDoc(inviteRef!).catch(() => {}); // Already used
+  return { profile, created: true };
 }
 
 function emptyCrew(): Record<string, string> {
@@ -636,6 +690,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, [mode]);
 
+  // Signing in and the auth listener both need the profile of a new account: it is created
+  // once, with what the person chose in the form, and both wait for the same one
+  const signupChoices = React.useRef<Partial<UserProfile>>({});
+  const profileRequest = React.useRef<{ uid: string; result: Promise<ProfileResult> } | null>(null);
+
+  const ensureProfile = (fbUser: FirebaseUser): Promise<ProfileResult> => {
+    if (profileRequest.current?.uid !== fbUser.uid) {
+      const result = loadOrCreateProfile(fbUser, signupChoices.current);
+      profileRequest.current = { uid: fbUser.uid, result };
+      result.catch(() => {
+        profileRequest.current = null; // The next attempt starts again
+      });
+    }
+    return profileRequest.current!.result;
+  };
+
   // 1) Firebase Auth listener
   useEffect(() => {
     if (mode !== 'firebase' || !auth || !db) {
@@ -645,6 +715,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     const unsubAuth = onAuthStateChanged(auth, async (fbUser) => {
       if (!fbUser) {
+        profileRequest.current = null;
         setCurrentUserUid(null);
         setStore({ users: [], groups: [], songs: [], services: [], proposals: [] });
         setLoading(false);
@@ -655,30 +726,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const userRef = doc(db!, 'users', fbUser.uid);
         // The saved profile opens the app at once, even offline; the listener below updates it
         const saved = await getDocFromCache(userRef).catch(() => null);
-        const snap = saved?.exists() ? saved : await getDoc(userRef);
-        if (!snap.exists()) {
-          const profile = stripUndefined<UserProfile>({
-            uid: fbUser.uid,
-            email: fbUser.email || '',
-            displayName: fbUser.displayName || fbUser.email?.split('@')[0] || 'Usuario',
-            photoURL: fbUser.photoURL || undefined,
-            role: 'musician',
-            status: 'pending',
-            groupIds: [],
-            createdAt: new Date().toISOString(),
-          });
-          await setDoc(userRef, profile);
-          setStore((prev) => ({
-            ...prev,
-            users: [...prev.users.filter((u) => u.uid !== profile.uid), profile],
-          }));
-        } else {
-          const existing = snap.data() as UserProfile;
-          setStore((prev) => ({
-            ...prev,
-            users: [...prev.users.filter((u) => u.uid !== existing.uid), existing],
-          }));
-        }
+        const profile = saved?.exists()
+          ? (saved.data() as UserProfile)
+          : (await ensureProfile(fbUser)).profile;
+        setStore((prev) => ({
+          ...prev,
+          users: [...prev.users.filter((u) => u.uid !== profile.uid), profile],
+        }));
       } catch (err) {
         console.error('Error sincronizando perfil de usuario:', err);
       }
@@ -879,14 +933,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, [mode, currentUserUid, currentUser?.status]);
 
+  const isLeader = currentUser?.role === 'admin' || currentUser?.role === 'superadmin';
+
   // The rules only answer a musician who asks for their own dates
-  const seesAllDates = currentUser?.role === 'admin' || currentUser?.role === 'superadmin';
   useEffect(() => {
     if (mode !== 'firebase' || !db || !currentUserUid || currentUser?.status !== 'approved') return;
     return onSnapshot(
       query(
         collection(db, 'unavailability'),
-        seesAllDates
+        isLeader
           ? where('endDate', '>=', toISODate(new Date()))
           : where('uid', '==', currentUserUid)
       ),
@@ -896,7 +951,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       },
       (err) => console.warn('Unavailability listener:', err.message)
     );
-  }, [mode, currentUserUid, currentUser?.status, seesAllDates]);
+  }, [mode, currentUserUid, currentUser?.status, isLeader]);
+
+  // People added by email who haven't signed in yet: only leaders can list them
+  useEffect(() => {
+    if (mode !== 'firebase' || !db || currentUser?.status !== 'approved' || !isLeader) return;
+    return onSnapshot(
+      collection(db, 'invites'),
+      (snap) => {
+        const list = snap.docs.map((d) => d.data() as MemberInvite);
+        setStore((prev) => ({ ...prev, invites: list }));
+      },
+      (err) => console.warn('Invites listener:', err.message)
+    );
+  }, [mode, currentUserUid, currentUser?.status, isLeader]);
 
   // 4) Real-time Live Stage Session listener for activeGroupId
   useEffect(() => {
@@ -1227,6 +1295,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     );
   };
 
+  // #2 Notify Leaders of new access request
+  const notifyAccessRequest = (profile: UserProfile) => {
+    void dispatchSmartNotification({
+      groupId: profile.requestedGroupId || activeGroupId || 'all',
+      title: 'Nueva solicitud de ingreso',
+      body: `${profile.displayName} (${
+        profile.role === 'admin' ? 'Líder' : profile.instrument || 'Músico'
+      }) solicitó acceso al ministerio.`,
+      targetAudience: 'leaders',
+      category: 'leader_access_request',
+      senderUid: profile.uid,
+      senderName: profile.displayName,
+    });
+  };
+
   const loginWithGoogle = async (intendedRole: 'admin' | 'musician', requestedGroupId?: string) => {
     if (mode === 'demo') {
       loginDemoAs(intendedRole);
@@ -1234,34 +1317,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     if (!auth || !db || !googleProvider) return;
     try {
+      signupChoices.current = { role: intendedRole, requestedGroupId: requestedGroupId || undefined };
       const cred = await signInWithPopup(auth, googleProvider);
-      const fbUser = cred.user;
-      const userRef = doc(db, 'users', fbUser.uid);
-      const snap = await getDoc(userRef);
-      if (!snap.exists()) {
-        const profile = stripUndefined<UserProfile>({
-          uid: fbUser.uid,
-          email: fbUser.email || '',
-          displayName: fbUser.displayName || fbUser.email?.split('@')[0] || 'Usuario',
-          photoURL: fbUser.photoURL || undefined,
-          role: intendedRole,
-          status: 'pending',
-          groupIds: [],
-          requestedGroupId: requestedGroupId || undefined,
-          createdAt: new Date().toISOString(),
-        });
-        await setDoc(userRef, profile);
-        // #2 Notify Leaders of new access request
-        void dispatchSmartNotification({
-          groupId: requestedGroupId || activeGroupId || 'all',
-          title: 'Nueva solicitud de ingreso',
-          body: `${profile.displayName} (${intendedRole === 'admin' ? 'Líder' : 'Músico'}) solicitó acceso al ministerio.`,
-          targetAudience: 'leaders',
-          category: 'leader_access_request',
-          senderUid: profile.uid,
-          senderName: profile.displayName,
-        });
-      }
+      const { profile, created } = await ensureProfile(cred.user);
+      if (created && profile.status === 'pending') notifyAccessRequest(profile);
       showToast('Sesión iniciada con Google');
     } catch (err) {
       throw new Error(formatAuthError(err));
@@ -1339,32 +1398,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     if (!auth || !db) return;
     try {
-      const cred = await createUserWithEmailAndPassword(auth, cleanEmail, payload.password);
-      await updateProfile(cred.user, { displayName: payload.displayName.trim() });
-      const profile = stripUndefined<UserProfile>({
-        uid: cred.user.uid,
-        email: cleanEmail,
+      signupChoices.current = {
         displayName: payload.displayName.trim(),
         role: payload.role,
-        status: 'pending',
         instrument: payload.instrument?.trim() || undefined,
-        groupIds: [],
         requestedGroupId: payload.requestedGroupId || undefined,
-        createdAt: new Date().toISOString(),
-      });
-      await setDoc(doc(db, 'users', cred.user.uid), profile);
-      // #2 Notify Leaders of new access request
-      void dispatchSmartNotification({
-        groupId: payload.requestedGroupId || activeGroupId || 'all',
-        title: 'Nueva solicitud de ingreso',
-        body: `${profile.displayName} (${
-          payload.role === 'admin' ? 'Líder' : profile.instrument || 'Músico'
-        }) solicitó acceso al ministerio.`,
-        targetAudience: 'leaders',
-        category: 'leader_access_request',
-        senderUid: profile.uid,
-        senderName: profile.displayName,
-      });
+      };
+      const cred = await createUserWithEmailAndPassword(auth, cleanEmail, payload.password);
+      const { profile } = await ensureProfile(cred.user);
+      await updateProfile(cred.user, { displayName: profile.displayName });
+      notifyAccessRequest(profile);
       showToast('Registro completado. Tu solicitud quedó pendiente de aprobación.', 'info');
     } catch (err) {
       throw new Error(formatAuthError(err));
@@ -1485,107 +1528,132 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   // --- USERS & ACCESS APPROVAL ---
-  const approveUser = async (uid: string, groupId?: string) => {
-    const target = store.users.find((u) => u.uid === uid);
-    if (!target) return;
-    const assignedGroup = groupId || target.requestedGroupId || activeGroupId;
-    const nextGroups = assignedGroup
-      ? Array.from(new Set([...target.groupIds, assignedGroup]))
-      : target.groupIds;
-
+  const changeUser = async (uid: string, changes: Partial<UserProfile>): Promise<boolean> => {
     if (mode === 'firebase' && db) {
-      await updateDoc(doc(db, 'users', uid), { status: 'approved', groupIds: nextGroups });
-      if (assignedGroup) {
-        const g = store.groups.find((gr) => gr.id === assignedGroup);
-        if (g) {
-          await updateDoc(doc(db, 'groups', assignedGroup), {
-            memberIds: Array.from(new Set([...g.memberIds, uid])),
-          });
-        }
+      try {
+        await updateDoc(doc(db, 'users', uid), changes);
+      } catch (err) {
+        console.warn('No se pudo cambiar el integrante:', err);
+        showToast('No se pudo guardar el cambio. Intenta de nuevo.', 'err');
+        return false;
       }
     } else {
       setStore((prev) => ({
         ...prev,
-        users: prev.users.map((u) =>
-          u.uid === uid ? { ...u, status: 'approved', groupIds: nextGroups } : u
-        ),
-        groups: prev.groups.map((g) =>
-          g.id === assignedGroup
-            ? { ...g, memberIds: Array.from(new Set([...g.memberIds, uid])) }
-            : g
-        ),
+        users: prev.users.map((u) => (u.uid === uid ? { ...u, ...changes } : u)),
       }));
     }
+    return true;
+  };
+
+  const approveUser = async (uid: string) => {
+    const target = store.users.find((u) => u.uid === uid);
+    if (!target) return;
+    const groupIds = groupsOnApproval(target, store.groups, activeGroupId);
+    if (!(await changeUser(uid, { status: 'approved', groupIds }))) return;
     showToast(`Acceso aprobado para ${target.displayName}`);
+    const email = target.email.toLowerCase();
+    if (store.invites?.some((i) => i.email === email)) await removeInvite(email);
   };
 
   const rejectUser = async (uid: string) => {
-    if (mode === 'firebase' && db) {
-      await updateDoc(doc(db, 'users', uid), { status: 'rejected' });
-    } else {
-      setStore((prev) => ({
-        ...prev,
-        users: prev.users.map((u) => (u.uid === uid ? { ...u, status: 'rejected' } : u)),
-      }));
-    }
-    showToast('Solicitud rechazada', 'info');
+    if (await changeUser(uid, { status: 'rejected' })) showToast('Solicitud rechazada', 'info');
   };
 
-  const updateUserRole = async (uid: string, role: UserRole) => {
-    if (currentUser?.role !== 'superadmin') {
-      showToast('Solo el Superadmin puede cambiar roles.', 'err');
-      return;
-    }
-    if (mode === 'firebase' && db) {
-      await updateDoc(doc(db, 'users', uid), { role, status: 'approved' });
-    } else {
-      setStore((prev) => ({
-        ...prev,
-        users: prev.users.map((u) => (u.uid === uid ? { ...u, role, status: 'approved' } : u)),
-      }));
-    }
-    showToast('Rol actualizado');
+  const updateMember = async (uid: string, changes: MemberChanges) => {
+    const saved = await changeUser(uid, changes);
+    if (saved) showToast('Integrante actualizado');
+    return saved;
   };
 
-  const addUserToGroup = async (uid: string, groupId: string) => {
-    const target = store.users.find((u) => u.uid === uid);
-    if (!target) return;
-    const nextGroups = Array.from(new Set([...target.groupIds, groupId]));
+  const removeMemberAccess = async (uid: string) => {
+    if (!(await changeUser(uid, { status: 'rejected' }))) return false;
     if (mode === 'firebase' && db) {
-      await updateDoc(doc(db, 'users', uid), { groupIds: nextGroups });
-    } else {
-      setStore((prev) => ({
-        ...prev,
-        users: prev.users.map((u) => (u.uid === uid ? { ...u, groupIds: nextGroups } : u)),
-      }));
+      // Without this, the team's notifications would still reach their phone
+      await deleteDoc(doc(db, 'pushTokens', `${uid}_web`)).catch((err) =>
+        console.warn('No se pudieron quitar sus avisos:', err)
+      );
     }
-    showToast('Integrante asignado al grupo');
+    showToast('Ya no tiene acceso a la app', 'info');
+    return true;
   };
 
-  const preAuthorizeUser = async (
-    email: string,
-    displayName: string,
-    role: 'admin' | 'musician',
-    instrument: string,
-    groupId: string
-  ) => {
-    const cleanEmail = email.trim().toLowerCase();
-    const newProfile: UserProfile = {
-      uid: makeId('pre'),
-      email: cleanEmail,
-      displayName: displayName.trim(),
-      role: currentUser?.role === 'superadmin' ? role : 'musician',
-      status: 'approved',
-      instrument: instrument.trim() || undefined,
-      groupIds: groupId ? [groupId] : [],
+  const inviteMember: AppContextValue['inviteMember'] = async (data) => {
+    const email = data.email.trim().toLowerCase();
+    const existing = store.users.find(
+      (u) => u.email.toLowerCase() === email && !isOldInvite(u)
+    );
+    if (existing) {
+      showToast(
+        existing.status === 'pending'
+          ? `${existing.displayName} ya se registró: apruébalo en las solicitudes.`
+          : `${existing.displayName} ya tiene cuenta: está en "${existing.status === 'approved' ? 'Equipo activo' : 'Sin acceso'}".`,
+        'err'
+      );
+      return false;
+    }
+    const invite = stripUndefined<MemberInvite>({
+      email,
+      displayName: data.displayName.trim(),
+      role: currentUser?.role === 'superadmin' ? data.role : 'musician',
+      instrument: data.instrument?.trim() || undefined,
+      groupId: data.groupId,
+      invitedByUid: currentUser?.uid || 'system',
       createdAt: new Date().toISOString(),
-    };
+    });
     if (mode === 'firebase' && db) {
-      await setDoc(doc(db, 'users', newProfile.uid), newProfile);
+      try {
+        await setDoc(doc(db, 'invites', email), invite);
+      } catch (err) {
+        console.warn('No se pudo dar de alta:', err);
+        showToast('No se pudo dar de alta. Intenta de nuevo.', 'err');
+        return false;
+      }
     } else {
-      setStore((prev) => ({ ...prev, users: [...prev.users, newProfile] }));
+      setStore((prev) => ({
+        ...prev,
+        invites: [...(prev.invites || []).filter((i) => i.email !== email), invite],
+      }));
     }
-    showToast(`Usuario ${newProfile.displayName} creado y autorizado`);
+    showToast(`${invite.displayName} ya puede entrar con ${email}`);
+    return true;
+  };
+
+  const removeInvite = async (email: string): Promise<boolean> => {
+    if (mode === 'firebase' && db) {
+      try {
+        await deleteDoc(doc(db, 'invites', email));
+      } catch (err) {
+        console.warn('No se pudo quitar el alta:', err);
+        return false;
+      }
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        invites: (prev.invites || []).filter((i) => i.email !== email),
+      }));
+    }
+    return true;
+  };
+
+  const deleteInvite = async (email: string) => {
+    if (await removeInvite(email)) showToast('Alta quitada', 'info');
+    else showToast('No se pudo quitar. Intenta de nuevo.', 'err');
+  };
+
+  const deleteOldInvite = async (uid: string) => {
+    if (mode === 'firebase' && db) {
+      try {
+        await deleteDoc(doc(db, 'users', uid));
+      } catch (err) {
+        console.warn('No se pudo quitar el alta:', err);
+        showToast('No se pudo quitar. Intenta de nuevo.', 'err');
+        return;
+      }
+    } else {
+      setStore((prev) => ({ ...prev, users: prev.users.filter((u) => u.uid !== uid) }));
+    }
+    showToast('Alta quitada', 'info');
   };
 
   // --- SONGS ---
@@ -3357,9 +3425,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         deleteGroup,
         approveUser,
         rejectUser,
-        updateUserRole,
-        addUserToGroup,
-        preAuthorizeUser,
+        updateMember,
+        removeMemberAccess,
+        inviteMember,
+        deleteInvite,
+        deleteOldInvite,
         saveSong,
         deleteSong,
         updateSongKey,
@@ -3375,6 +3445,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         recordServicePlayed,
         toggleCrewConfirmation,
         unavailability: store.unavailability || [],
+        invites: store.invites || [],
         addUnavailability,
         deleteUnavailability,
         liveSession,

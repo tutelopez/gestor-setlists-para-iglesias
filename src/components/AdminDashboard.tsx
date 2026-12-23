@@ -34,8 +34,10 @@ import { analyzeSong } from '../lib/chords';
 import { isIOSDevice, isStandalonePWA } from '../lib/push';
 import { usePwaInstall } from '../lib/pwa';
 import { copyTextToClipboard } from '../lib/whatsapp';
+import { isOldInvite, membersOf } from '../lib/members';
 import { EditGroupSheet } from './EditGroupSheet';
-import { CREW_ROLES, MAX_GROUPS_PER_ADMIN, type SongTempo, type UserRole } from '../types';
+import { TeamView } from './TeamView';
+import { MAX_GROUPS_PER_ADMIN, type SongTempo } from '../types';
 import { APP_NAME, logoSrc } from '../lib/brand';
 
 type SubView = 'menu' | 'push' | 'prefs' | 'team' | 'groups' | 'backup' | 'branding';
@@ -154,10 +156,6 @@ export function AdminDashboard() {
     createGroup,
     updateGroup,
     deleteGroup,
-    approveUser,
-    rejectUser,
-    updateUserRole,
-    preAuthorizeUser,
     importSongsBatch,
     exportBackupJSON,
     importBackupJSON,
@@ -222,18 +220,12 @@ export function AdminDashboard() {
   const ownedGroups = groups.filter((g) => g.adminId === currentUser?.uid);
   const canCreateMoreGroups = isSuperadmin || ownedGroups.length < MAX_GROUPS_PER_ADMIN;
   const pendingUsers = users.filter((u) => u.status === 'pending');
-  const approvedUsers = users.filter((u) => u.status === 'approved');
+  const approvedUsers = users.filter((u) => u.status === 'approved' && !isOldInvite(u));
 
   // Forms state
   const [groupName, setGroupName] = useState('');
   const [groupDesc, setGroupDesc] = useState('');
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
-
-  const [newEmail, setNewEmail] = useState('');
-  const [newName, setNewName] = useState('');
-  const [newRole, setNewRole] = useState<'admin' | 'musician'>('musician');
-  const [newInstrument, setNewInstrument] = useState<string>(CREW_ROLES[0]);
-  const [newGroupId, setNewGroupId] = useState<string>(activeGroupId || groups[0]?.id || '');
 
   const [pushTitle, setPushTitle] = useState('');
   const [pushBody, setPushBody] = useState('');
@@ -550,211 +542,14 @@ export function AdminDashboard() {
   }
 
   // --- SUB-VIEW 2: TEAM & ACCESS REQUESTS ---
-  if (subView === 'team' && isAdmin) {
-    return (
-      <div className="stack narrow">
-        <div className="row-wrap">
-          <button
-            type="button"
-            className="btn btn-sm btn-tinted"
-            onClick={() => setSubView('menu')}
-          >
-            <ArrowLeft size={16} /> Volver
-          </button>
-          <h2>Equipo y solicitudes</h2>
-        </div>
-
-        {/* Pending Requests */}
-        <section className="stack-sm">
-          <h3>Solicitudes pendientes ({pendingUsers.length})</h3>
-          {pendingUsers.length === 0 ? (
-            <div className="surface-tinted muted" style={{ fontSize: '0.9rem' }}>
-              No hay solicitudes pendientes en este momento.
-            </div>
-          ) : (
-            <div className="list-group">
-              {pendingUsers.map((u) => (
-                <div key={u.uid} className="list-row">
-                  <div className="list-row-main">
-                    <div className="list-row-title">
-                      {u.displayName}{' '}
-                      <span className="pill pill-warn">
-                        {u.role === 'admin' ? 'Pide ser Líder' : 'Músico'}
-                      </span>
-                    </div>
-                    <div className="list-row-sub">
-                      {u.email}
-                      {u.instrument ? ` · ${u.instrument}` : ''}
-                    </div>
-                  </div>
-                  {(isSuperadmin || u.role === 'musician') && (
-                    <div className="list-row-end">
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-ok"
-                        onClick={() => approveUser(u.uid, u.requestedGroupId || activeGroupId)}
-                      >
-                        <Check size={14} /> Aprobar
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-icon btn-danger"
-                        aria-label="Rechazar"
-                        onClick={() => rejectUser(u.uid)}
-                      >
-                        <X size={14} />
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-
-        {/* Pre-authorize / Add Member */}
-        <section className="surface-panel stack-sm">
-          <h3>Dar de alta integrante</h3>
-          <form
-            className="stack-sm"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              if (!newEmail.trim() || !newName.trim()) return;
-              await preAuthorizeUser(
-                newEmail,
-                newName,
-                newRole,
-                newInstrument,
-                newGroupId || activeGroupId
-              );
-              setNewEmail('');
-              setNewName('');
-            }}
-          >
-            <div className="grid-2">
-              <div className="field">
-                <label htmlFor="add-name">Nombre</label>
-                <input
-                  id="add-name"
-                  type="text"
-                  required
-                  placeholder="Ej. Ana López"
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="add-email">Correo Google / Email</label>
-                <input
-                  id="add-email"
-                  type="email"
-                  required
-                  placeholder="ana@gmail.com"
-                  value={newEmail}
-                  onChange={(e) => setNewEmail(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div className="grid-2">
-              <div className="field">
-                <label htmlFor="add-inst">Instrumento</label>
-                <select
-                  id="add-inst"
-                  value={newInstrument}
-                  onChange={(e) => setNewInstrument(e.target.value)}
-                >
-                  {CREW_ROLES.map((r) => (
-                    <option key={r} value={r}>
-                      {r}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="field">
-                <label htmlFor="add-grp">Grupo</label>
-                <select
-                  id="add-grp"
-                  value={newGroupId}
-                  onChange={(e) => setNewGroupId(e.target.value)}
-                >
-                  {groups.map((g) => (
-                    <option key={g.id} value={g.id}>
-                      {g.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {isSuperadmin && (
-              <div className="field">
-                <label htmlFor="add-role">Rol</label>
-                <select
-                  id="add-role"
-                  value={newRole}
-                  onChange={(e) => setNewRole(e.target.value as 'admin' | 'musician')}
-                >
-                  <option value="musician">Integrante (Músico)</option>
-                  <option value="admin">Líder / Administrador</option>
-                </select>
-              </div>
-            )}
-
-            <button type="submit" className="btn btn-primary btn-block">
-              <UserPlus size={16} /> Autorizar integrante
-            </button>
-          </form>
-        </section>
-
-        {/* Approved Team */}
-        <section className="stack-sm">
-          <h3>Equipo activo ({approvedUsers.length})</h3>
-          <div className="list-group">
-            {approvedUsers.map((u) => (
-              <div key={u.uid} className="list-row">
-                <div className="list-row-main">
-                  <div className="list-row-title">{u.displayName}</div>
-                  <div className="list-row-sub">
-                    {u.email}
-                    {u.instrument ? ` · ${u.instrument}` : ''}
-                  </div>
-                </div>
-                {isSuperadmin && u.uid !== currentUser?.uid ? (
-                  <select
-                    aria-label={`Rol de ${u.displayName}`}
-                    value={u.role}
-                    onChange={(e) => updateUserRole(u.uid, e.target.value as UserRole)}
-                    style={{
-                      width: 'auto',
-                      minHeight: 36,
-                      padding: '4px 10px',
-                      fontSize: '0.9rem',
-                    }}
-                  >
-                    <option value="musician">Músico</option>
-                    <option value="admin">Líder</option>
-                    <option value="superadmin">Superadmin</option>
-                  </select>
-                ) : (
-                  <span className="pill pill-accent">
-                    {u.role === 'superadmin'
-                      ? 'Superadmin'
-                      : u.role === 'admin'
-                        ? 'Líder'
-                        : 'Músico'}
-                  </span>
-                )}
-              </div>
-            ))}
-          </div>
-        </section>
-      </div>
-    );
-  }
+  if (subView === 'team' && isAdmin) return <TeamView onBack={() => setSubView('menu')} />;
 
   // --- SUB-VIEW 3: WORSHIP GROUPS (MAX 3 PER LEADER) ---
   if (subView === 'groups' && isAdmin) {
+    const countMembers = (groupId: string) => {
+      const count = membersOf(users, groupId).length;
+      return count === 1 ? '1 integrante' : `${count} integrantes`;
+    };
     const editingGroup = groups.find((g) => g.id === editingGroupId);
     return (
       <div className="stack">
@@ -782,8 +577,7 @@ export function AdminDashboard() {
               <div className="list-row-main">
                 <div className="list-row-title">{g.name}</div>
                 <div className="list-row-sub">
-                  {g.description || 'Equipo de alabanza'} · {g.memberIds.length}{' '}
-                  {g.memberIds.length === 1 ? 'integrante' : 'integrantes'}
+                  {g.description || 'Equipo de alabanza'} · {countMembers(g.id)}
                 </div>
               </div>
               <div className="list-row-end">

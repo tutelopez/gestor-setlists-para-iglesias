@@ -180,7 +180,7 @@ export function Header({ activeTab, onSelectTab }: HeaderProps) {
                   <div className="list-row-main">
                     <div className="list-row-title">{g.name}</div>
                     <div className="list-row-sub">
-                      {g.description || `${g.memberIds.length} integrante(s)`}
+                      {g.description || 'Equipo de alabanza'}
                     </div>
                   </div>
                   {active && <Check size={18} color="var(--accent-text)" />}
