@@ -310,12 +310,12 @@ a {
 @media (prefers-reduced-motion: no-preference) {
   .home-bg .staff {
     animation:
-      staff-flow 45s linear infinite,
-      staff-sway 7s ease-in-out infinite alternate;
+      staff-flow 10s linear infinite,
+      staff-sway 3s ease-in-out infinite alternate;
   }
 
   .home-bg .bottom .staff {
-    animation-duration: 60s, 9s;
+    animation-duration: 13s, 4s;
     animation-direction: reverse, alternate;
   }
 }
@@ -328,10 +328,10 @@ a {
 
 @keyframes staff-sway {
   from {
-    translate: 0 -7px;
+    translate: 0 -12px;
   }
   to {
-    translate: 0 7px;
+    translate: 0 12px;
   }
 }
 
