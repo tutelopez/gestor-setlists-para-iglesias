@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { ChevronRight, Crown, Eye, EyeOff, Music, ShieldCheck, Users } from 'lucide-react';
 import { OfflineBar } from './OfflineBar';
 import { useApp } from '../context/AppContext';
 import { CREW_ROLES } from '../types';
 import { APP_NAME, logoSrc } from '../lib/brand';
+import { FASTEST_SIGNUP } from '../lib/signInGuard';
 
 export function AuthGate() {
   const {
@@ -35,7 +36,11 @@ export function AuthGate() {
     inviteGroupId || groups[0]?.id || ''
   );
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  // Anti-spam: a field people don't see, and the time since the form was opened
+  const [website, setWebsite] = useState('');
+  const openedAt = useRef(Date.now());
 
   const handleGoogle = async () => {
     setError('');
@@ -52,6 +57,10 @@ export function AuthGate() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    if (authTab === 'register' && (website || Date.now() - openedAt.current < FASTEST_SIGNUP)) {
+      setError('No pudimos crear la cuenta. Espera unos segundos e intenta de nuevo.');
+      return;
+    }
     setBusy(true);
     try {
       if (authTab === 'login') {
@@ -221,6 +230,18 @@ export function AuthGate() {
             <form onSubmit={handleSubmit} className="stack-sm">
               {authTab === 'register' && (
                 <>
+                  <div className="offscreen" aria-hidden="true">
+                    <label htmlFor="reg-website">No completes este campo</label>
+                    <input
+                      id="reg-website"
+                      name="website"
+                      type="text"
+                      tabIndex={-1}
+                      autoComplete="off"
+                      value={website}
+                      onChange={(e) => setWebsite(e.target.value)}
+                    />
+                  </div>
                   <div className="field">
                     <label htmlFor="reg-name">Nombre</label>
                     <input
@@ -228,6 +249,7 @@ export function AuthGate() {
                       name="displayName"
                       type="text"
                       required
+                      maxLength={80}
                       autoComplete="name"
                       placeholder="Ej. David Morales"
                       value={displayName}
@@ -299,9 +321,9 @@ export function AuthGate() {
                     name="password"
                     type={showPass ? 'text' : 'password'}
                     required
-                    minLength={6}
+                    minLength={authTab === 'register' ? 8 : undefined}
                     autoComplete={authTab === 'register' ? 'new-password' : 'current-password'}
-                    placeholder="Mínimo 6 caracteres"
+                    placeholder={authTab === 'register' ? 'Mínimo 8 caracteres' : undefined}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     style={{ paddingRight: 46 }}
@@ -334,6 +356,12 @@ export function AuthGate() {
                 </div>
               )}
 
+              {notice && !error && (
+                <div role="status" className="surface-tinted" style={{ fontSize: '0.92rem' }}>
+                  {notice}
+                </div>
+              )}
+
               <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
                 {busy
                   ? 'Procesando...'
@@ -351,8 +379,12 @@ export function AuthGate() {
                   style={{ border: 'none', background: 'transparent', color: 'var(--accent-text)' }}
                   onClick={async () => {
                     setError('');
+                    setNotice('');
                     try {
                       await resetPassword(email);
+                      setNotice(
+                        'Si ese correo tiene cuenta, te llegará un enlace para cambiar la contraseña. Revisa también el correo no deseado.'
+                      );
                     } catch (err) {
                       setError(err instanceof Error ? err.message : 'Error enviando enlace.');
                     }

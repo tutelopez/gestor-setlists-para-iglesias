@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useMemo, useState } from '
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
+  sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
@@ -39,6 +40,16 @@ import {
 import { liveSessionRemainingMs } from '../lib/live';
 import { auth, db, googleProvider, isFirebaseConfigured } from '../lib/firebase';
 import { buildSeedData, SUPERADMIN_EMAIL } from '../lib/seed';
+import {
+  afterFailure,
+  afterSignUp,
+  emailWait,
+  loadGuard,
+  saveGuard,
+  signInWait,
+  signUpWait,
+  waitLabel,
+} from '../lib/signInGuard';
 import { getSemitoneDiff, parseAndTransposeLyrics } from '../lib/chords';
 import {
   cleanVocalists,
@@ -101,6 +112,8 @@ import { APP_NAME, DEFAULT_LOGO } from '../lib/brand';
 const STORAGE_KEY = 'ipc_setlists_state_v1';
 const DEMO_USER_KEY = 'ipc_demo_uid_v1';
 const SETTINGS_KEY = 'ipc_church_settings_v1';
+/** What a new person chose in the sign-up form, kept until they confirm their email. */
+const SIGNUP_KEY = 'ipc_signup_v1';
 
 const DEFAULT_CHURCH_SETTINGS: ChurchSettings = {
   churchName: 'Iglesia Puerta del Cielo',
@@ -253,6 +266,11 @@ export interface AppContextValue {
   loginWithEmail: (email: string, password: string) => Promise<void>;
   registerWithEmail: (payload: RegisterPayload) => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
+  /** Email of a new account that still has to confirm it; without that it can't ask to join. */
+  unverifiedEmail: string | null;
+  resendVerification: () => Promise<void>;
+  /** Looks again, and lets the person in once the email is confirmed. */
+  checkEmailVerified: () => Promise<boolean>;
   loginDemoAs: (role: UserRole) => void;
   logout: () => Promise<void>;
 
@@ -455,8 +473,27 @@ function stripUndefined<T extends object>(obj: T): T {
   return out as T;
 }
 
+const WRONG_PASSWORD_CODES = [
+  'auth/invalid-credential',
+  'auth/wrong-password',
+  'auth/user-not-found',
+];
+
+function authErrorCode(err: unknown): string {
+  return (err as { code?: string })?.code || '';
+}
+
+function readSignupChoices(email: string): Partial<UserProfile> {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SIGNUP_KEY) || '{}');
+    return saved.email === email.toLowerCase() ? saved.choices : {};
+  } catch {
+    return {};
+  }
+}
+
 function formatAuthError(err: unknown): string {
-  const code = (err as { code?: string })?.code || '';
+  const code = authErrorCode(err);
   switch (code) {
     case 'auth/invalid-credential':
     case 'auth/wrong-password':
@@ -465,13 +502,25 @@ function formatAuthError(err: unknown): string {
     case 'auth/email-already-in-use':
       return 'Ese correo ya está registrado. Cambia a "Ya tengo cuenta" o entra con Google.';
     case 'auth/weak-password':
-      return 'La contraseña debe tener al menos 6 caracteres.';
+    case 'auth/password-does-not-meet-requirements':
+      return 'Esa contraseña es fácil de adivinar. Usa una más larga.';
+    case 'auth/invalid-email':
+      return 'Revisa el correo: parece mal escrito.';
+    case 'auth/too-many-requests':
+      return 'Hubo demasiados intentos. Espera unos minutos y vuelve a probar.';
+    case 'auth/user-disabled':
+      return 'Esta cuenta está desactivada. Comunícate con el líder de alabanza.';
+    case 'auth/network-request-failed':
+      return 'No hay conexión. Revisa tu internet e intenta de nuevo.';
+    case 'auth/popup-blocked':
+      return 'El navegador bloqueó la ventana de Google. Permite las ventanas emergentes e intenta de nuevo.';
     case 'auth/unauthorized-domain':
       return 'Dominio no autorizado en Firebase Auth. Agrégalo en Authentication → Settings → Authorized domains.';
     case 'auth/popup-closed-by-user':
       return 'Se cerró la ventana de Google antes de completar el ingreso.';
     default:
-      return err instanceof Error ? err.message : 'Ocurrió un error al autenticar.';
+      console.warn('Error al autenticar:', err);
+      return 'No se pudo completar el ingreso. Intenta de nuevo.';
   }
 }
 
@@ -481,20 +530,24 @@ interface ProfileResult {
   created: boolean;
 }
 
+/** Null when the account is new and its email is not confirmed yet: it gets no profile. */
 async function loadOrCreateProfile(
   fbUser: FirebaseUser,
-  choices: Partial<UserProfile>
-): Promise<ProfileResult> {
+  signupChoices: Partial<UserProfile>
+): Promise<ProfileResult | null> {
   const userRef = doc(db!, 'users', fbUser.uid);
   const snap = await getDoc(userRef);
   if (snap.exists()) return { profile: snap.data() as UserProfile, created: false };
 
+  if (!fbUser.emailVerified) return null;
+  // The session may be from before the email was confirmed, and the rules look at that
+  await fbUser.getIdToken(true);
+
   const email = fbUser.email || '';
+  const choices = { ...readSignupChoices(email), ...signupChoices };
   const inviteRef = email ? doc(db!, 'invites', email.toLowerCase()) : null;
   const inviteSnap = inviteRef ? await getDoc(inviteRef).catch(() => null) : null;
   const invite = inviteSnap?.exists() ? (inviteSnap.data() as MemberInvite) : null;
-  // Anyone can sign up with someone else's email and a password: only a verified one lets in
-  const joins = Boolean(invite && fbUser.emailVerified);
 
   const profile = stripUndefined<UserProfile>({
     uid: fbUser.uid,
@@ -507,14 +560,19 @@ async function loadOrCreateProfile(
       'Usuario',
     photoURL: fbUser.photoURL || undefined,
     role: invite?.role || choices.role || 'musician',
-    status: joins ? 'approved' : 'pending',
+    status: invite ? 'approved' : 'pending',
     instrument: invite?.instrument || choices.instrument,
-    groupIds: joins ? [invite!.groupId] : [],
+    groupIds: invite ? [invite.groupId] : [],
     requestedGroupId: invite?.groupId || choices.requestedGroupId,
     createdAt: new Date().toISOString(),
   });
   await setDoc(userRef, profile);
-  if (joins) await deleteDoc(inviteRef!).catch(() => {}); // Already used
+  if (invite) await deleteDoc(inviteRef!).catch(() => {}); // Already used
+  try {
+    localStorage.removeItem(SIGNUP_KEY);
+  } catch {
+    // ignore
+  }
   return { profile, created: true };
 }
 
@@ -701,17 +759,33 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // Signing in and the auth listener both need the profile of a new account: it is created
   // once, with what the person chose in the form, and both wait for the same one
   const signupChoices = React.useRef<Partial<UserProfile>>({});
-  const profileRequest = React.useRef<{ uid: string; result: Promise<ProfileResult> } | null>(null);
+  const profileRequest = React.useRef<{
+    uid: string;
+    result: Promise<ProfileResult | null>;
+  } | null>(null);
+  const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
 
-  const ensureProfile = (fbUser: FirebaseUser): Promise<ProfileResult> => {
+  const ensureProfile = (fbUser: FirebaseUser): Promise<ProfileResult | null> => {
     if (profileRequest.current?.uid !== fbUser.uid) {
       const result = loadOrCreateProfile(fbUser, signupChoices.current);
       profileRequest.current = { uid: fbUser.uid, result };
-      result.catch(() => {
-        profileRequest.current = null; // The next attempt starts again
-      });
+      const startAgain = () => {
+        profileRequest.current = null;
+      };
+      result.then((res) => {
+        if (!res) startAgain(); // Once the email is confirmed
+        else if (res.created && res.profile.status === 'pending') notifyAccessRequest(res.profile);
+      }, startAgain);
     }
     return profileRequest.current!.result;
+  };
+
+  const showProfile = (profile: UserProfile) => {
+    setUnverifiedEmail(null);
+    setStore((prev) => ({
+      ...prev,
+      users: [...prev.users.filter((u) => u.uid !== profile.uid), profile],
+    }));
   };
 
   // 1) Firebase Auth listener
@@ -725,6 +799,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!fbUser) {
         profileRequest.current = null;
         setCurrentUserUid(null);
+        setUnverifiedEmail(null);
         setStore({ users: [], groups: [], songs: [], services: [], proposals: [] });
         setLoading(false);
         return;
@@ -736,11 +811,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const saved = await getDocFromCache(userRef).catch(() => null);
         const profile = saved?.exists()
           ? (saved.data() as UserProfile)
-          : (await ensureProfile(fbUser)).profile;
-        setStore((prev) => ({
-          ...prev,
-          users: [...prev.users.filter((u) => u.uid !== profile.uid), profile],
-        }));
+          : (await ensureProfile(fbUser))?.profile;
+        if (!profile) {
+          setUnverifiedEmail(fbUser.email || '');
+          setLoading(false);
+          return;
+        }
+        showProfile(profile);
       } catch (err) {
         console.error('Error sincronizando perfil de usuario:', err);
       }
@@ -761,9 +838,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (mode !== 'firebase' || !db || !currentUserUid) return;
 
+    let hadAccess = currentUser?.status === 'approved';
     const unsubSelf = onSnapshot(
       doc(db, 'users', currentUserUid),
       (snap) => {
+        if (snap.data()?.status === 'approved') hadAccess = true;
+        else if (hadAccess && !snap.metadata.fromCache) {
+          // Their access was taken away: the team's songs and data leave this device too
+          void forgetSavedData();
+          return;
+        }
         if (!snap.exists()) return;
         const selfProfile = snap.data() as UserProfile;
         setStore((prev) => ({
@@ -773,23 +857,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       },
       (err) => console.warn('Self user listener:', err.message)
     );
-
-    const unsubGroups = onSnapshot(
-      collection(db, 'groups'),
-      (snap) => {
-        const list = snap.docs.map((d) => d.data() as WorshipGroup);
-        setStore((prev) => ({ ...prev, groups: list }));
-      },
-      (err) => console.warn('Groups listener:', err.message)
-    );
-
-    return () => {
-      unsubSelf();
-      unsubGroups();
-    };
+    return () => unsubSelf();
   }, [mode, currentUserUid]);
 
-  // 3) Approved-only collection listeners (songs, services, proposals, all users)
+  // 3) Approved-only collection listeners (groups, songs, services, proposals, all users)
   const prefsListRef = React.useRef<GroupNotificationPrefs[]>([]);
   const deviceMuteRef = React.useRef<boolean>(deviceMuteAutoAlerts);
   const activeGroupIdRef = React.useRef<string>('');
@@ -802,6 +873,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (mode !== 'firebase' || !db || !currentUserUid || currentUser?.status !== 'approved') return;
 
+    const unsubGroups = onSnapshot(
+      collection(db, 'groups'),
+      (snap) => {
+        const list = snap.docs.map((d) => d.data() as WorshipGroup);
+        setStore((prev) => ({ ...prev, groups: list }));
+      },
+      (err) => console.warn('Groups listener:', err.message)
+    );
     const unsubUsers = onSnapshot(
       collection(db, 'users'),
       (snap) => {
@@ -928,6 +1007,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
 
     return () => {
+      unsubGroups();
       unsubUsers();
       unsubSongs();
       unsubServices();
@@ -1088,6 +1168,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
    * server-side FCM token resolution & Quiet Hours filtering via Netlify Function `send-push`.
    */
   const dispatchSmartNotification = async (params: {
+    id?: string;
     groupId: string;
     title: string;
     body: string;
@@ -1112,7 +1193,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const sName = params.senderName || currentUser?.displayName || churchSettings.churchName;
 
     const notif = stripUndefined<LeaderNotification>({
-      id: makeId('ntf'),
+      id: params.id || makeId('ntf'),
       groupId: gid,
       title: params.title.trim().slice(0, 120),
       body: params.body.trim().slice(0, 600),
@@ -1318,7 +1399,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // #2 Notify Leaders of new access request
   const notifyAccessRequest = (profile: UserProfile) => {
     void dispatchSmartNotification({
-      groupId: profile.requestedGroupId || activeGroupId || 'all',
+      id: `join_${profile.uid}`, // The rules accept one request per account, with this ID
+      groupId: profile.requestedGroupId || 'all',
       title: 'Nueva solicitud de ingreso',
       body: `${profile.displayName} (${
         profile.role === 'admin' ? 'Líder' : profile.instrument || 'Músico'
@@ -1339,8 +1421,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       signupChoices.current = { role: intendedRole, requestedGroupId: requestedGroupId || undefined };
       const cred = await signInWithPopup(auth, googleProvider);
-      const { profile, created } = await ensureProfile(cred.user);
-      if (created && profile.status === 'pending') notifyAccessRequest(profile);
+      await ensureProfile(cred.user);
       showToast('Sesión iniciada con Google');
     } catch (err) {
       throw new Error(formatAuthError(err));
@@ -1360,10 +1441,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       throw new Error('Usuario no encontrado en modo demo. Regístrate o usa los botones de acceso rápido.');
     }
     if (!auth) return;
+    const wait = signInWait(loadGuard(), Date.now());
+    if (wait) throw new Error(`Hubo varios intentos fallidos. Espera ${waitLabel(wait)} y vuelve a probar.`);
     try {
+      signupChoices.current = {};
       await signInWithEmailAndPassword(auth, cleanEmail, password);
+      saveGuard({ ...loadGuard(), failures: 0 });
       showToast('Sesión iniciada correctamente');
     } catch (err) {
+      if (WRONG_PASSWORD_CODES.includes(authErrorCode(err))) {
+        saveGuard(afterFailure(loadGuard(), Date.now()));
+      }
       throw new Error(formatAuthError(err));
     }
   };
@@ -1376,9 +1464,46 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     if (!auth) return;
+    waitBetweenEmails();
     try {
       await sendPasswordResetEmail(auth, cleanEmail);
-      showToast('Te enviamos un correo para restablecer tu contraseña.', 'info');
+    } catch (err) {
+      // Saying that an email has no account would tell anyone who is on the team
+      if (authErrorCode(err) !== 'auth/user-not-found') throw new Error(formatAuthError(err));
+    }
+    saveGuard({ ...loadGuard(), lastEmail: Date.now() });
+  };
+
+  const waitBetweenEmails = () => {
+    const wait = emailWait(loadGuard(), Date.now());
+    if (wait) throw new Error(`Ya enviamos un correo. Espera ${waitLabel(wait)} para pedir otro.`);
+  };
+
+  const sendVerification = async (fbUser: FirebaseUser) => {
+    await sendEmailVerification(fbUser, { url: window.location.origin });
+    saveGuard({ ...loadGuard(), lastEmail: Date.now() });
+  };
+
+  const resendVerification = async () => {
+    if (!auth?.currentUser) return;
+    waitBetweenEmails();
+    try {
+      await sendVerification(auth.currentUser);
+    } catch (err) {
+      throw new Error(formatAuthError(err));
+    }
+  };
+
+  const checkEmailVerified = async (): Promise<boolean> => {
+    const fbUser = auth?.currentUser;
+    if (!fbUser) return false;
+    try {
+      await fbUser.reload();
+      const result = await ensureProfile(fbUser);
+      if (!result) return false;
+      showProfile(result.profile);
+      setCurrentUserUid(fbUser.uid);
+      return true;
     } catch (err) {
       throw new Error(formatAuthError(err));
     }
@@ -1417,21 +1542,43 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
 
     if (!auth || !db) return;
+    const wait = signUpWait(loadGuard(), Date.now());
+    if (wait) {
+      throw new Error(`Se crearon varias cuentas en este dispositivo. Espera ${waitLabel(wait)}.`);
+    }
     try {
-      signupChoices.current = {
+      const choices: Partial<UserProfile> = {
         displayName: payload.displayName.trim(),
         role: payload.role,
         instrument: payload.instrument?.trim() || undefined,
         requestedGroupId: payload.requestedGroupId || undefined,
       };
+      signupChoices.current = choices;
+      try {
+        localStorage.setItem(SIGNUP_KEY, JSON.stringify({ email: cleanEmail, choices }));
+      } catch {
+        // Without it, only the instrument and the group have to be chosen again by the leader
+      }
       const cred = await createUserWithEmailAndPassword(auth, cleanEmail, payload.password);
-      const { profile } = await ensureProfile(cred.user);
-      await updateProfile(cred.user, { displayName: profile.displayName });
-      notifyAccessRequest(profile);
-      showToast('Registro completado. Tu solicitud quedó pendiente de aprobación.', 'info');
+      saveGuard(afterSignUp(loadGuard(), Date.now()));
+      // Kept in the account, in case the email is confirmed on another device
+      await updateProfile(cred.user, { displayName: payload.displayName.trim() });
+      await sendVerification(cred.user);
     } catch (err) {
       throw new Error(formatAuthError(err));
     }
+  };
+
+  /** Nothing of this person stays on a shared tablet. Firestore needs a reload after this. */
+  const forgetSavedData = async () => {
+    if (!db) return;
+    try {
+      await terminate(db);
+      await clearIndexedDbPersistence(db);
+    } catch (err) {
+      console.warn('No se pudo borrar la copia guardada:', err);
+    }
+    window.location.reload();
   };
 
   const logout = async () => {
@@ -1444,14 +1591,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ]));
       await signOut(auth);
       if (allSent) {
-        // Nothing of this person stays on a shared tablet. Firestore needs a reload after this
-        try {
-          await terminate(db);
-          await clearIndexedDbPersistence(db);
-        } catch (err) {
-          console.warn('No se pudo borrar la copia guardada:', err);
-        }
-        window.location.reload();
+        await forgetSavedData();
         return;
       }
     }
@@ -3503,6 +3643,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         loginWithEmail,
         registerWithEmail,
         resetPassword,
+        unverifiedEmail,
+        resendVerification,
+        checkEmailVerified,
         loginDemoAs,
         logout,
         createGroup,
