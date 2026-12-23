@@ -279,11 +279,6 @@ service cloud.firestore {
       return isAuthenticated() && request.auth.uid == userId;
     }
 
-    function uidUnchanged() {
-      return !('uid' in request.resource.data) ||
-             request.resource.data.uid == request.auth.uid;
-    }
-
     function uidNotModified() {
       return !('uid' in request.resource.data) ||
              request.resource.data.uid == resource.data.uid;
@@ -297,46 +292,100 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
     }
 
-    function hasClaimRole(roles) {
+    // The profile is the only source of roles: a role kept in the token would still
+    // work after the person's access is taken away.
+    function hasApprovedRole(roles) {
       return isAuthenticated() &&
-             'role' in request.auth.token &&
-             request.auth.token.role in roles;
+             userDocExists() &&
+             getUserData().status == 'approved' &&
+             getUserData().role in roles;
     }
 
     function isApprovedSuperadmin() {
-      return isAuthenticated() && (
-        hasClaimRole(['superadmin']) ||
-        (userDocExists() &&
-         getUserData().status == 'approved' &&
-         getUserData().role == 'superadmin')
-      );
+      return hasApprovedRole(['superadmin']);
     }
 
     function isApprovedAdmin() {
-      return isAuthenticated() && (
-        hasClaimRole(['superadmin', 'admin']) ||
-        (userDocExists() &&
-         getUserData().status == 'approved' &&
-         getUserData().role in ['superadmin', 'admin'])
-      );
+      return hasApprovedRole(['superadmin', 'admin']);
     }
 
     function isApprovedMusician() {
-      return isAuthenticated() && (
-        hasClaimRole(['musician']) ||
-        (userDocExists() &&
-         getUserData().status == 'approved' &&
-         getUserData().role == 'musician')
-      );
+      return hasApprovedRole(['musician']);
     }
 
     function isApprovedUser() {
-      return isAuthenticated() && (
-        hasClaimRole(['superadmin', 'admin', 'musician']) ||
-        (userDocExists() &&
-         getUserData().status == 'approved' &&
-         getUserData().role in ['superadmin', 'admin', 'musician'])
-      );
+      return hasApprovedRole(['superadmin', 'admin', 'musician']);
+    }
+
+    // Anyone can sign up with someone else's email and a password, so an email only
+    // counts once it is verified. Google accounts always are.
+    function hasVerifiedEmail(email) {
+      return isAuthenticated() &&
+             request.auth.token.get('email_verified', false) == true &&
+             request.auth.token.get('email', '').lower() == email.lower();
+    }
+
+    function isOwnName(name) {
+      return name == getUserData().displayName;
+    }
+
+    // The list only gains or loses the person's own uid
+    function togglesOnlySelf(field) {
+      let before = resource.data.get(field, []).toSet();
+      let after = request.resource.data.get(field, []).toSet();
+      return before.difference(after).union(after.difference(before))
+               .hasOnly([request.auth.uid].toSet());
+    }
+
+    function listsOnlySelf(field) {
+      return request.resource.data.get(field, []).hasOnly([request.auth.uid]);
+    }
+
+    // The alerts a musician's own actions trigger (same list as netlify/lib/push-auth.mts)
+    function isMusicianAlert(data) {
+      return (data.get('targetAudience', '') == 'leaders' &&
+              data.get('category', '') in ['leader_decline', 'leader_new_proposal']) ||
+             (data.get('targetAudience', '') == 'all' &&
+              data.get('category', '') == 'all_new_study_song');
+    }
+
+    // Someone who just signed up tells the leaders once: the ID is fixed and notifications
+    // can't be changed, so a second one is refused.
+    function isOwnJoinRequest(data, notifId) {
+      return notifId == 'join_' + request.auth.uid &&
+             userDocExists() &&
+             getUserData().status == 'pending' &&
+             data.get('targetAudience', '') == 'leaders' &&
+             data.get('category', '') == 'leader_access_request' &&
+             data.title == 'Nueva solicitud de ingreso' &&
+             data.body.size() <= 250;
+    }
+
+    // Answers for roles that exist in the service, with one of the known values
+    function answersExistingRoles() {
+      let before = resource.data.get('crewConfirmations', {});
+      let after = request.resource.data.get('crewConfirmations', {});
+      return after.diff(before).affectedKeys().hasOnly(resource.data.crew.keys()) &&
+             after.values().hasOnly(['confirmed', 'declined', 'pending']);
+    }
+
+    // For another date the attendance starts again, with only this person in it
+    function answersOwnAttendance() {
+      let sameDate = request.resource.data.get('attendanceDate', '') ==
+                     resource.data.get('attendanceDate', '');
+      let before = sameDate ? resource.data.get('attendance', {}) : {};
+      return request.resource.data.get('attendance', {}).diff(before)
+               .affectedKeys().hasOnly([request.auth.uid]);
+    }
+
+    // The first answer to a rehearsal nobody configured creates it, with the app's defaults
+    function isDefaultRehearsal(data) {
+      return data.weekday == 6 &&
+             data.time == '18:30' &&
+             data.autoNotifyEnabled == true &&
+             data.keys().hasOnly(['groupId', 'weekday', 'time', 'autoNotifyEnabled',
+                                  'attendanceDate', 'attendance', 'updatedAt']) &&
+             data.get('attendance', {}).keys().hasOnly([request.auth.uid]);
     }
 
     // ===============================================================
@@ -472,20 +521,11 @@ service cloud.firestore {
              isValidDateOrIsoString(data.createdAt);
     }
 
-    function hasEmail(email) {
-      return isAuthenticated() &&
-             'email' in request.auth.token &&
-             request.auth.token.email.lower() == email;
-    }
-
-    // The new profile is exactly what a leader set for this person's email. The email must be
-    // verified: anyone can sign up with someone else's email and a password.
+    // The new profile is exactly what a leader set for this person's email.
     function joinsWithInvite(data) {
       let email = request.auth.token.email;
       let invite = get(/databases/$(database)/documents/invites/$(email.lower())).data;
-      return request.auth.token.email_verified == true &&
-             data.email == email &&
-             data.status == 'approved' &&
+      return data.status == 'approved' &&
              data.role == invite.role &&
              data.groupIds == [invite.groupId];
     }
@@ -876,22 +916,26 @@ service cloud.firestore {
                      isApprovedAdmin() ||
                      (isApprovedMusician() && resource.data.status == 'approved');
 
+      // Whoever creates their own profile needs a verified email, and it must be theirs.
       // Newly signed-in user can self-register ONLY as 'pending' with role
       // 'admin' or 'musician' and empty groupIds (never 'superadmin' or 'approved').
       // Approved superadmin may also create user docs, and someone a leader added by email
       // creates theirs already approved, with the role and group the leader chose.
       allow create: if isValidUser(request.resource.data, uid) && (
                        (isOwner(uid) &&
-                        uidUnchanged() &&
+                        hasVerifiedEmail(request.resource.data.email) &&
                         request.resource.data.status == 'pending' &&
                         request.resource.data.role in ['admin', 'musician'] &&
                         request.resource.data.groupIds.size() == 0) ||
                        isApprovedSuperadmin() ||
-                       (isOwner(uid) && joinsWithInvite(request.resource.data))
+                       (isOwner(uid) &&
+                        hasVerifiedEmail(request.resource.data.email) &&
+                        joinsWithInvite(request.resource.data))
                      );
 
       // Update rules prevent self-escalation and enforce role hierarchy:
-      // - Owner: only safe profile fields (displayName, instrument, photoURL, requestedGroupId).
+      // - Owner: only safe profile fields (instrument, photoURL, requestedGroupId). Not the name:
+      //   it signs their notices and proposals, and says who serves in each role.
       // - Approved admin: only manage musician status, groupIds, instrument, and requestedGroupId (no role changes).
       // - Approved superadmin: full user management except immutable identity fields.
       allow update: if isValidUser(request.resource.data, uid) &&
@@ -899,7 +943,7 @@ service cloud.firestore {
                        areImmutableFieldsUnchanged(['uid', 'email', 'createdAt']) && (
                          (isOwner(uid) &&
                           request.resource.data.diff(resource.data).affectedKeys()
-                            .hasOnly(['displayName', 'instrument', 'photoURL', 'requestedGroupId'])) ||
+                            .hasOnly(['instrument', 'photoURL', 'requestedGroupId'])) ||
                          (isApprovedAdmin() &&
                           resource.data.role == 'musician' &&
                           request.resource.data.role == 'musician' &&
@@ -914,8 +958,8 @@ service cloud.firestore {
 
     // 2. Groups
     match /groups/{groupId} {
-      // Authenticated users can read groups to select one when requesting access.
-      allow read: if isAuthenticated();
+      // The sign-up form shows no groups, so only the team reads them.
+      allow read: if isApprovedUser();
 
       // Only approved admin (for their own adminId) or superadmin can create groups.
       allow create: if isValidGroup(request.resource.data, groupId) && (
@@ -959,19 +1003,14 @@ service cloud.firestore {
       allow create: if isApprovedAdmin() &&
                        isValidService(request.resource.data, serviceId);
 
+      // Musicians only answer whether the people in the service can come.
       allow update: if isValidService(request.resource.data, serviceId) &&
                        areImmutableFieldsUnchanged(['id']) && (
                          isApprovedAdmin() ||
                          (isApprovedUser() &&
                           request.resource.data.diff(resource.data).affectedKeys()
                             .hasOnly(['crewConfirmations', 'updatedAt']) &&
-                          areImmutableFieldsUnchanged([
-                            'groupId', 'date', 'title', 'notes', 'items', 'crew',
-                            'type', 'time', 'endDate', 'eventName',
-                            'autoNotifyEnabled', 'reminderSentAt',
-                            'leaderSummarySentAt', 'pendingNudgeSentAt',
-                            'vocalWarmupSentAt'
-                          ]))
+                          answersExistingRoles())
                        );
 
       allow delete: if isApprovedAdmin();
@@ -986,6 +1025,8 @@ service cloud.firestore {
       allow create: if isApprovedUser() &&
                        isValidProposal(request.resource.data, proposalId) &&
                        request.resource.data.proposedByUid == request.auth.uid &&
+                       isOwnName(request.resource.data.proposedByName) &&
+                       listsOnlySelf('votes') &&
                        request.resource.data.status == 'pending' &&
                        (!('reviewedByUid' in request.resource.data) ||
                         request.resource.data.reviewedByUid == null) &&
@@ -993,7 +1034,7 @@ service cloud.firestore {
                         request.resource.data.reviewedAt == null);
 
       // Approved admin/superadmin can review/approve/reject proposals;
-      // any approved user can vote on a pending proposal (modifying ONLY votes).
+      // any approved user can add or remove their own vote on a pending proposal.
       allow update: if isValidProposal(request.resource.data, proposalId) &&
                        areImmutableFieldsUnchanged([
                          'id', 'groupId', 'proposedByUid', 'proposedByName', 'createdAt'
@@ -1007,7 +1048,8 @@ service cloud.firestore {
                           )) ||
                          (isApprovedUser() &&
                           resource.data.status == 'pending' &&
-                          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['votes']))
+                          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['votes']) &&
+                          togglesOnlySelf('votes'))
                        );
 
       // Approved admin/superadmin can delete any proposal;
@@ -1060,17 +1102,17 @@ service cloud.firestore {
       // Any approved user can read notifications.
       allow read: if isApprovedUser();
 
-      // Approved users (admins and musicians) can create event notifications under their own UID;
-      // newly signed-up pending users can ONLY create a 'leader_access_request' notification
-      // targeted exclusively to 'leaders' under their own UID.
+      // Everyone signs with their own UID and, except the leaders, with their own name.
+      // Leaders can send any notice; musicians, only the alerts of their own actions; and
+      // someone who just signed up, one request to join.
       allow create: if isValidNotification(request.resource.data, notifId) &&
                        request.resource.data.senderUid == request.auth.uid && (
-                         isApprovedUser() ||
-                         (isAuthenticated() &&
-                          'targetAudience' in request.resource.data &&
-                          request.resource.data.targetAudience == 'leaders' &&
-                          'category' in request.resource.data &&
-                          request.resource.data.category == 'leader_access_request')
+                         isApprovedAdmin() ||
+                         (isApprovedMusician() &&
+                          isOwnName(request.resource.data.senderName) &&
+                          isMusicianAlert(request.resource.data)) ||
+                         (isOwnJoinRequest(request.resource.data, notifId) &&
+                          isOwnName(request.resource.data.senderName))
                        );
 
       // Notifications are immutable once sent.
@@ -1125,17 +1167,19 @@ service cloud.firestore {
       allow read: if isApprovedUser();
 
       // Approved admins or approved users (initializing the default rehearsal doc on first RSVP) can create.
-      allow create: if (isApprovedAdmin() || isApprovedUser()) &&
-                       isValidRehearsalConfig(request.resource.data, groupId);
+      allow create: if isValidRehearsalConfig(request.resource.data, groupId) &&
+                       (isApprovedAdmin() ||
+                        (isApprovedUser() && isDefaultRehearsal(request.resource.data)));
 
       // Approved admins can perform full config updates;
-      // approved users can update ONLY attendanceDate, attendance, and updatedAt.
+      // approved users can only answer for themselves.
       allow update: if isValidRehearsalConfig(request.resource.data, groupId) &&
                        areImmutableFieldsUnchanged(['groupId']) && (
                          isApprovedAdmin() ||
                          (isApprovedUser() &&
                           request.resource.data.diff(resource.data).affectedKeys()
-                            .hasOnly(['attendanceDate', 'attendance', 'updatedAt']))
+                            .hasOnly(['attendanceDate', 'attendance', 'updatedAt']) &&
+                          answersOwnAttendance())
                        );
 
       allow delete: if isApprovedAdmin();
@@ -1152,11 +1196,14 @@ service cloud.firestore {
                        isValidRehearsalSong(request.resource.data, itemId) &&
                        (isApprovedAdmin() ||
                         (request.resource.data.proposedByUid == request.auth.uid &&
+                         isOwnName(request.resource.data.proposedByName) &&
+                         listsOnlySelf('votes') &&
+                         listsOnlySelf('studiedByUids') &&
                          request.resource.data.status == 'proposed'));
 
       // Approved admin/superadmin can perform full validated updates (preserving immutable fields);
-      // any approved user can cast/toggle votes or mark studied progress on a 'proposed' or 'studying' item
-      // (modifying ONLY votes, studiedByUids, and updatedAt).
+      // any approved user can add or remove their own vote or studied mark on a 'proposed' or
+      // 'studying' item.
       allow update: if isValidRehearsalSong(request.resource.data, itemId) &&
                        areImmutableFieldsUnchanged([
                          'id', 'groupId', 'proposedByUid', 'proposedByName', 'createdAt'
@@ -1165,7 +1212,9 @@ service cloud.firestore {
                          (isApprovedUser() &&
                           resource.data.status in ['proposed', 'studying'] &&
                           request.resource.data.diff(resource.data).affectedKeys()
-                            .hasOnly(['votes', 'studiedByUids', 'updatedAt']))
+                            .hasOnly(['votes', 'studiedByUids', 'updatedAt']) &&
+                          togglesOnlySelf('votes') &&
+                          togglesOnlySelf('studiedByUids'))
                        );
 
       // Approved admin/superadmin can delete any rehearsal song;
@@ -1185,6 +1234,7 @@ service cloud.firestore {
       allow create: if isApprovedUser() &&
                        isValidSongEdit(request.resource.data, editId) &&
                        request.resource.data.proposedByUid == request.auth.uid &&
+                       isOwnName(request.resource.data.proposedByName) &&
                        request.resource.data.status == 'pending';
 
       // Only approved admin/superadmin can review/update song edits (preserving immutable fields).
@@ -1231,7 +1281,7 @@ service cloud.firestore {
 
     // 15. Invites: a leader adds musicians by email; only the superadmin adds leaders.
     match /invites/{email} {
-      allow read: if isApprovedAdmin() || hasEmail(email);
+      allow read: if isApprovedAdmin() || hasVerifiedEmail(email);
 
       allow create, update: if isValidInvite(request.resource.data, email) &&
                                request.resource.data.invitedByUid == request.auth.uid &&
@@ -1243,10 +1293,10 @@ service cloud.firestore {
       // The person's own is deleted once they have joined
       allow delete: if isApprovedSuperadmin() ||
                        (isApprovedAdmin() && resource.data.role == 'musician') ||
-                       hasEmail(email);
+                       hasVerifiedEmail(email);
     }
 
-    // Default deny all other paths
+    // Default deny all other paths, including pushLimits: only the server counts notices there
     match /{document=**} {
       allow read, write: if false;
     }

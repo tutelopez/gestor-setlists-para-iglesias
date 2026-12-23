@@ -206,7 +206,6 @@ VITE_FIREBASE_STORAGE_BUCKET=ipc-ministerio-alabanza.firebasestorage.app
 VITE_FIREBASE_MESSAGING_SENDER_ID=...
 VITE_FIREBASE_APP_ID=...
 VITE_FIREBASE_VAPID_KEY=...          # Opcional: habilita tokens FCM en segundo plano
-VITE_SUPERADMIN_EMAIL=...            # Correo del Superadmin
 VITE_PUSH_API_URL=https://ipc-setlists-iglesia.netlify.app/.netlify/functions/send-push
 ```
 > Sin `.env.local`, la app arranca automáticamente en **Modo Demo local** (`localStorage`).

@@ -8,7 +8,12 @@ const google = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const attacker = generateKeyPairSync('rsa', { modulusLength: 2048 });
 
 const user = (role: string, status: string) => ({
-  fields: { role: { stringValue: role }, status: { stringValue: status } },
+  fields: {
+    role: { stringValue: role },
+    status: { stringValue: status },
+    displayName: { stringValue: 'Ana' },
+    instrument: { stringValue: 'Piano' },
+  },
 });
 const users: Record<string, unknown> = {
   leader: user('admin', 'approved'),
@@ -20,6 +25,7 @@ const users: Record<string, unknown> = {
 const deviceToken = 'device-token-for-the-leader-0001';
 
 let sent: any[] = [];
+let counts: Record<string, number> = {};
 const realFetch = globalThis.fetch;
 
 before(() => {
@@ -38,6 +44,13 @@ before(() => {
     if (hostname === 'fcm.googleapis.com') {
       sent.push(JSON.parse(String(init?.body)).message);
       return Response.json({});
+    }
+    if (pathname.endsWith('/documents:commit')) {
+      const [write] = JSON.parse(String(init?.body)).writes;
+      const key = `${write.update.name.split('/').pop()}.${write.updateTransforms[0].fieldPath}`;
+      counts[key] = (counts[key] || 0) + 1;
+      const transformResults = [{ integerValue: String(counts[key]) }];
+      return Response.json({ writeResults: [{ transformResults }] });
     }
     const single = /\/documents\/users\/(.+)$/.exec(pathname);
     if (single) {
@@ -60,6 +73,7 @@ after(() => {
 });
 beforeEach(() => {
   sent = [];
+  counts = {};
 });
 
 function idToken(uid: string, claims = {}, key: KeyObject = google.privateKey, header = {}) {
@@ -137,6 +151,38 @@ test('people not approved yet can only ask to join', async () => {
   assert.equal((await call(idToken('pendingLeader'))).status, 403);
   assert.equal((await call(idToken('rejected'), request)).status, 403);
   assert.equal((await call(idToken('noProfile'), request)).status, 403);
+});
+
+test('a request to join says what the profile says, and only a few times', async () => {
+  const request = {
+    title: 'Ganaste un premio',
+    body: 'Entra a evil.example',
+    category: 'leader_access_request',
+    targetAudience: 'leaders',
+  };
+  const token = idToken('newcomer');
+  const statuses = [];
+  for (let i = 0; i < 5; i++) statuses.push((await call(token, request)).status);
+  assert.deepEqual(statuses, [200, 200, 200, 429, 429]);
+  assert.equal(sent.length, 3);
+  assert.deepEqual(sent[0].notification, {
+    title: 'Nueva solicitud de ingreso',
+    body: 'Ana (Piano) solicitó acceso al ministerio.',
+  });
+});
+
+test('a musician cannot flood the leaders', async () => {
+  const token = idToken('musician');
+  const alert = { ...manual, category: 'leader_decline', targetAudience: 'leaders' };
+  const results = await Promise.all(Array.from({ length: 40 }, () => call(token, alert)));
+  assert.equal(results.filter((r) => r.status === 429).length, 10);
+  assert.equal(sent.length, 30);
+  assert.equal((await call(idToken('leader'))).status, 200);
+});
+
+test('malformed bodies are refused without an error', async () => {
+  assert.equal((await call(idToken('leader'), { title: 5, body: { a: 1 } })).status, 400);
+  assert.equal((await call(idToken('leader'), null as unknown as object)).status, 400);
 });
 
 test('notifications never link outside the app', async () => {

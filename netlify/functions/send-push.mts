@@ -5,7 +5,14 @@
  * Callers must send their Firebase ID token (`Authorization: Bearer <token>`).
  */
 
-import { canSendPush, isLeader, verifyFirebaseIdToken, type Audience } from '../lib/push-auth.mts';
+import {
+  canSendPush,
+  isLeader,
+  verifyFirebaseIdToken,
+  type Audience,
+  type Caller,
+} from '../lib/push-auth.mts';
+import { withinPushLimit } from '../lib/push-limit.mts';
 
 interface ServiceAccount {
   project_id: string;
@@ -146,6 +153,14 @@ function corsHeaders(req: Request): Record<string, string> {
   };
 }
 
+const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
+
+/** The leaders' phones only show what the profile says, not a text chosen by a stranger. */
+function joinRequestBody(caller: Caller, instrument: string): string {
+  const as = caller.role === 'admin' ? 'Líder' : instrument || 'Músico';
+  return `${caller.name || 'Alguien'} (${as}) solicitó acceso al ministerio.`;
+}
+
 /** Notifications may only open the app itself. */
 function safeLink(url: string | undefined): string {
   try {
@@ -180,18 +195,19 @@ export default async (req: Request) => {
   };
   try {
     body = await req.json();
+    if (!body || typeof body !== 'object') throw new Error('Not an object');
   } catch {
     return Response.json({ error: 'Invalid JSON' }, { status: 400, headers });
   }
 
-  const title = (body.title || '').trim().slice(0, 120);
-  const message = (body.body || '').trim().slice(0, 600);
-  const url = safeLink(body.url);
+  let title = text(body.title).slice(0, 120);
+  let message = text(body.body).slice(0, 600);
+  const url = safeLink(text(body.url));
   const targetAudience = body.targetAudience;
-  const groupId = (body.groupId || 'all').trim();
+  const groupId = text(body.groupId) || 'all';
   const targetUids = Array.isArray(body.targetUids) ? body.targetUids.filter(Boolean) : [];
-  const excludeUid = (body.excludeUid || '').trim();
-  const category = (body.category || 'manual').trim();
+  const excludeUid = text(body.excludeUid);
+  const category = text(body.category) || 'manual';
 
   if (!title || !message) {
     return Response.json({ error: 'Missing title or body' }, { status: 400, headers });
@@ -236,9 +252,17 @@ export default async (req: Request) => {
       uid: callerUid,
       role: strVal(callerDoc.fields, 'role'),
       status: strVal(callerDoc.fields, 'status'),
+      name: strVal(callerDoc.fields, 'displayName').slice(0, 100),
     };
     if (!canSendPush(caller, category, targetAudience)) {
       return Response.json({ error: 'Forbidden' }, { status: 403, headers });
+    }
+    if (!(await withinPushLimit(sa.project_id, accessToken, caller))) {
+      return Response.json({ error: 'Too many notifications' }, { status: 429, headers });
+    }
+    if (category === 'leader_access_request') {
+      title = 'Nueva solicitud de ingreso';
+      message = joinRequestBody(caller, strVal(callerDoc.fields, 'instrument').slice(0, 100));
     }
     const bypassQuietHours =
       isLeader(caller) &&
@@ -366,9 +390,7 @@ export default async (req: Request) => {
       { headers }
     );
   } catch (err) {
-    return Response.json(
-      { ok: false, error: err instanceof Error ? err.message : 'FCM dispatch failed' },
-      { status: 500, headers }
-    );
+    console.error('send-push:', err);
+    return Response.json({ ok: false, error: 'FCM dispatch failed' }, { status: 500, headers });
   }
 };

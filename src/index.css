@@ -1661,3 +1661,12 @@ dialog::backdrop {
     background: transparent !important;
   }
 }
+
+/* Hidden without display: none, which spam programs look for */
+.offscreen {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
