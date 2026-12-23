@@ -33,8 +33,8 @@ export async function showDeviceNotification(title: string, body: string, url = 
     if (reg && 'showNotification' in reg) {
       await reg.showNotification(title, {
         body,
-        icon: '/ipc-logo.jpg',
-        badge: '/ipc-logo.jpg',
+        icon: '/logo-192.png',
+        badge: '/badge-96.png',
         data: { url },
       });
       return;
@@ -44,7 +44,7 @@ export async function showDeviceNotification(title: string, body: string, url = 
   }
 
   try {
-    new Notification(title, { body, icon: '/ipc-logo.jpg' });
+    new Notification(title, { body, icon: '/logo-192.png' });
   } catch {
     // ignore in restricted environments
   }

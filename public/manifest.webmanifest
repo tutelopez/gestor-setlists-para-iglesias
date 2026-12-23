@@ -1,18 +1,15 @@
 {
-  "name": "Iglesia Puerta del Cielo · Setlists",
-  "short_name": "IPC Setlists",
+  "name": "IPC Alabanza",
+  "short_name": "IPC Alabanza",
   "description": "Repertorio musical, acordes con transposición, modo escenario sincronizado y cronograma dominical.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f1f2f4",
-  "theme_color": "#f1f2f4",
+  "background_color": "#15161a",
+  "theme_color": "#15161a",
   "lang": "es",
   "icons": [
-    {
-      "src": "/ipc-logo.jpg",
-      "sizes": "512x512",
-      "type": "image/jpeg",
-      "purpose": "any maskable"
-    }
+    { "src": "/logo-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/logo-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }

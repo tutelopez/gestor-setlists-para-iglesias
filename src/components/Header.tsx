@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { isIOSDevice, isStandalonePWA } from '../lib/push';
+import { logoSrc } from '../lib/brand';
 
 export type AppTab = 'home' | 'schedule' | 'songs' | 'more';
 
@@ -87,7 +88,7 @@ export function Header({ activeTab, onSelectTab }: HeaderProps) {
       <header className="topbar no-print">
         <div className="topbar-left">
           <img
-            src={churchSettings.logoUrl || '/ipc-logo.jpg'}
+            src={logoSrc(churchSettings.logoUrl)}
             alt={churchSettings.churchName}
             className="topbar-logo"
           />

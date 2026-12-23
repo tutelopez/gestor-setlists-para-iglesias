@@ -3,6 +3,7 @@ import { ChevronRight, Crown, Eye, EyeOff, Music, ShieldCheck, Users } from 'luc
 import { OfflineBar } from './OfflineBar';
 import { useApp } from '../context/AppContext';
 import { CREW_ROLES } from '../types';
+import { APP_NAME, logoSrc } from '../lib/brand';
 
 export function AuthGate() {
   const {
@@ -77,19 +78,18 @@ export function AuthGate() {
       <div className="auth-card stack">
         <div className="stack-sm" style={{ alignItems: 'center', textAlign: 'center' }}>
           <img
-            src={churchSettings.logoUrl || '/ipc-logo.jpg'}
+            src={logoSrc(churchSettings.logoUrl)}
             alt={`Logo ${churchSettings.churchName}`}
             style={{
-              width: 72,
-              height: 72,
+              width: 128,
+              height: 128,
               borderRadius: 18,
               objectFit: 'cover',
-              border: '2px solid var(--accent)',
-              boxShadow: 'var(--shadow-sm)',
             }}
           />
           <div>
-            <h1>{churchSettings.churchName}</h1>
+            <h1>{APP_NAME}</h1>
+            <p style={{ margin: '4px 0 0', fontWeight: 600 }}>{churchSettings.churchName}</p>
             <p className="muted" style={{ margin: '4px 0 0', fontSize: '0.92rem' }}>
               {churchSettings.subtitle || 'Repertorio, Atril en Vivo y Setlists'}
             </p>
