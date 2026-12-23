@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { ChevronRight, Crown, Eye, EyeOff, Music, ShieldCheck, Users } from 'lucide-react';
 import { OfflineBar } from './OfflineBar';
 import { useApp } from '../context/AppContext';
-import { CREW_ROLES } from '../types';
+import { RolePicker } from './RolePicker';
 import { APP_NAME, logoSrc } from '../lib/brand';
 import { FASTEST_SIGNUP } from '../lib/signInGuard';
 
@@ -31,7 +31,7 @@ export function AuthGate() {
   const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [displayName, setDisplayName] = useState('');
-  const [instrument, setInstrument] = useState<string>(CREW_ROLES[0]);
+  const [instrument, setInstrument] = useState('');
   const [requestedGroupId, setRequestedGroupId] = useState<string>(
     inviteGroupId || groups[0]?.id || ''
   );
@@ -59,6 +59,10 @@ export function AuthGate() {
     setError('');
     if (authTab === 'register' && (website || Date.now() - openedAt.current < FASTEST_SIGNUP)) {
       setError('No pudimos crear la cuenta. Espera unos segundos e intenta de nuevo.');
+      return;
+    }
+    if (authTab === 'register' && !instrument) {
+      setError('Elige al menos un instrumento o una voz.');
       return;
     }
     setBusy(true);
@@ -257,42 +261,25 @@ export function AuthGate() {
                     />
                   </div>
 
-                  <div className="grid-2">
+                  <RolePicker value={instrument} onChange={setInstrument} />
+
+                  {selectedRole === 'musician' && groups.length > 0 && (
                     <div className="field">
-                      <label htmlFor="reg-instrument">Instrumento o voz</label>
+                      <label htmlFor="reg-group">Grupo</label>
                       <select
-                        id="reg-instrument"
-                        name="instrument"
-                        value={instrument}
-                        onChange={(e) => setInstrument(e.target.value)}
+                        id="reg-group"
+                        name="requestedGroupId"
+                        value={requestedGroupId}
+                        onChange={(e) => setRequestedGroupId(e.target.value)}
                       >
-                        {CREW_ROLES.map((r) => (
-                          <option key={r} value={r}>
-                            {r}
+                        {groups.map((g) => (
+                          <option key={g.id} value={g.id}>
+                            {g.name}
                           </option>
                         ))}
-                        <option value="Dirección / Líder">Dirección / Líder</option>
                       </select>
                     </div>
-
-                    {selectedRole === 'musician' && groups.length > 0 && (
-                      <div className="field">
-                        <label htmlFor="reg-group">Grupo</label>
-                        <select
-                          id="reg-group"
-                          name="requestedGroupId"
-                          value={requestedGroupId}
-                          onChange={(e) => setRequestedGroupId(e.target.value)}
-                        >
-                          {groups.map((g) => (
-                            <option key={g.id} value={g.id}>
-                              {g.name}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    )}
-                  </div>
+                  )}
                 </>
               )}
 

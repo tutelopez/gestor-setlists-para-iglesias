@@ -19,6 +19,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   StickyNote,
+  Tag,
   Trash2,
   UserRound,
   Volume2,
@@ -48,6 +49,7 @@ import { MUSICAL_KEYS, type PersonalNote, type ServiceSongItem, type Song } from
 import { ChordSheet, renderChordToken } from './ChordSheet';
 import { InsertNoteButton, NoteSheet } from './SongNotes';
 import { ActionSheet, type SheetAction } from './Sheet';
+import { SongLabelsSheet } from './SongLabels';
 import { LeadPill } from './SongRow';
 import { SongAudioSheet } from './SongAudioSheet';
 import { SongOrderSheet } from './SongOrderSheet';
@@ -138,6 +140,7 @@ export function SongDetail({
   } | null>(null);
   const [showOrderSheet, setShowOrderSheet] = useState(false);
   const [showAudioSheet, setShowAudioSheet] = useState(false);
+  const [showLabelsSheet, setShowLabelsSheet] = useState(false);
   const [showWholeSong, setShowWholeSong] = useState(false);
   const [noteSongId, setNoteSongId] = useState(song.id);
   if (noteSongId !== song.id) {
@@ -146,6 +149,7 @@ export function SongDetail({
     setNoteDraft(null);
     setShowOrderSheet(false);
     setShowAudioSheet(false);
+    setShowLabelsSheet(false);
     setShowWholeSong(false);
   }
 
@@ -492,6 +496,12 @@ export function SongDetail({
   });
   if (isAdmin && isRepertoireSong) {
     menu.push({
+      icon: Tag,
+      title: 'Voz y temáticas',
+      detail: 'Quién la canta, en qué tono y sus etiquetas',
+      run: () => setShowLabelsSheet(true),
+    });
+    menu.push({
       icon: Headphones,
       title: hasVersion(audio) ? 'Cambiar el audio de referencia' : 'Poner audio de referencia',
       detail: 'Link a la versión que van a tocar',
@@ -635,6 +645,16 @@ export function SongDetail({
                   </span>
                 ))}
               </div>
+            )}
+
+            {isAdmin && isRepertoireSong && !queue && (!song.vocalists?.length || !song.tags?.length) && (
+              <button
+                type="button"
+                className="btn btn-sm btn-tinted no-print"
+                onClick={() => setShowLabelsSheet(true)}
+              >
+                <Tag size={18} /> Voz y temáticas
+              </button>
             )}
           </div>
 
@@ -934,6 +954,9 @@ export function SongDetail({
           onSave={handleSaveOrder}
           onClose={() => setShowOrderSheet(false)}
         />
+      )}
+      {showLabelsSheet && (
+        <SongLabelsSheet song={song} onClose={() => setShowLabelsSheet(false)} />
       )}
       {showAudioSheet && (
         <SongAudioSheet

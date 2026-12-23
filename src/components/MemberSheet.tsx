@@ -1,12 +1,11 @@
 import { Check, UserX } from 'lucide-react';
 import { useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { CREW_ROLES, type UserProfile, type UserRole } from '../types';
+import type { UserProfile, UserRole } from '../types';
+import { RolePicker } from './RolePicker';
 import { Sheet } from './Sheet';
 
-const INSTRUMENTS: string[] = [...CREW_ROLES, 'Dirección / Líder'];
-
-/** Sheet to change someone's instrument, groups and role, or to take away their access. */
+/** Sheet to change someone's instruments and voices, groups and role, or to take away their access. */
 export function MemberSheet({ member, onClose }: { member: UserProfile; onClose: () => void }) {
   const { currentUser, groups, updateMember, removeMemberAccess } = useApp();
   const [instrument, setInstrument] = useState(member.instrument || '');
@@ -15,11 +14,6 @@ export function MemberSheet({ member, onClose }: { member: UserProfile; onClose:
   );
   const [role, setRole] = useState<UserRole>(member.role);
   const [saving, setSaving] = useState(false);
-
-  const instruments =
-    member.instrument && !INSTRUMENTS.includes(member.instrument)
-      ? [member.instrument, ...INSTRUMENTS]
-      : INSTRUMENTS;
 
   const run = async (action: () => Promise<boolean>) => {
     setSaving(true);
@@ -46,21 +40,7 @@ export function MemberSheet({ member, onClose }: { member: UserProfile; onClose:
           );
         }}
       >
-        <div className="field">
-          <label htmlFor="member-inst">Instrumento o voz</label>
-          <select
-            id="member-inst"
-            value={instrument}
-            onChange={(e) => setInstrument(e.target.value)}
-          >
-            {!member.instrument && <option value="">Sin elegir</option>}
-            {instruments.map((r) => (
-              <option key={r} value={r}>
-                {r}
-              </option>
-            ))}
-          </select>
-        </div>
+        <RolePicker value={instrument} onChange={setInstrument} />
 
         <div className="field" role="group" aria-labelledby="member-groups-label">
           <span id="member-groups-label" style={{ fontWeight: 600 }}>
@@ -111,7 +91,7 @@ export function MemberSheet({ member, onClose }: { member: UserProfile; onClose:
         <button
           type="submit"
           className="btn btn-primary btn-block"
-          disabled={saving || groupIds.length === 0}
+          disabled={saving || groupIds.length === 0 || Boolean(member.instrument && !instrument)}
         >
           {saving ? 'Guardando...' : 'Guardar'}
         </button>
