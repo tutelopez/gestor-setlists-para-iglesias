@@ -222,7 +222,7 @@ a {
     min-width: 0;
   }
 
-  .split-detail > .back-btn {
+  .split-detail > .back-btn:not(.always) {
     display: none;
   }
 
@@ -252,16 +252,6 @@ a {
   width: 100%;
   max-width: 720px;
   margin-inline: auto;
-}
-
-/* Text on the page background that opens a hidden part */
-.fold {
-  display: flex;
-  align-items: center;
-  min-height: 48px;
-  color: var(--muted);
-  font-weight: 700;
-  cursor: pointer;
 }
 
 /* Compact Top Bar */
