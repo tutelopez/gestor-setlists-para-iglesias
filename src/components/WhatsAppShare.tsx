@@ -10,6 +10,7 @@ import {
   openWhatsAppWithMessage,
   pendingCrew,
 } from '../lib/whatsapp';
+import { isForNextRehearsal } from '../lib/rehearsal';
 import type { ServicePlan } from '../types';
 
 interface WhatsAppShareProps {
@@ -81,7 +82,10 @@ export function WhatsAppShare({
       buildWhatsAppRehearsalMessage(
         nextRehearsal.date,
         nextRehearsal.time,
-        rehearsalSongs.filter((s) => !activeGroupId || s.groupId === activeGroupId),
+        rehearsalSongs.filter(
+          (s) =>
+            (!activeGroupId || s.groupId === activeGroupId) && isForNextRehearsal(s, nextRehearsal)
+        ),
         groupName,
         rehearsalConfig.notes
       ),
