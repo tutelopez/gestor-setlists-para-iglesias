@@ -7,6 +7,7 @@ import { AppProvider, useApp } from './context/AppContext';
 import { AuthGate } from './components/AuthGate';
 import { Header, type AppTab } from './components/Header';
 import { OfflineBar } from './components/OfflineBar';
+import { HomeBackground } from './components/HomeBackground';
 import { HomeView } from './components/HomeView';
 import { AdminDashboard } from './components/AdminDashboard';
 import { SongsView, type SongsSection } from './components/SongsView';
@@ -196,7 +197,8 @@ function MainShell() {
   }
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell${activeTab === 'home' ? ' on-home' : ''}`}>
+      {activeTab === 'home' && <HomeBackground />}
       <Header activeTab={activeTab} onSelectTab={handleSelectTab} />
 
       <main className="app-main stack">
