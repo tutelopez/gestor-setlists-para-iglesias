@@ -50,7 +50,7 @@ import {
   withLeadVocal,
 } from '../lib/vocals';
 import { keepAnswers } from '../lib/unavailability';
-import { groupsOnApproval, isOldInvite } from '../lib/members';
+import { groupsOnApproval, isOldInvite, receivesLeaderNotices } from '../lib/members';
 import { withOrder } from '../lib/songOrder';
 import {
   fromSundayProposal,
@@ -186,7 +186,7 @@ function isNotificationForUser(n: LeaderNotification, user: UserProfile | null):
   if (!user) return false;
   const audience = n.targetAudience || 'all';
   if (audience === 'leaders') {
-    return user.role === 'admin' || user.role === 'superadmin';
+    return receivesLeaderNotices(user, n.groupId);
   }
   if (audience === 'uids') {
     return Array.isArray(n.targetUids) && n.targetUids.includes(user.uid);
@@ -793,9 +793,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const prefsListRef = React.useRef<GroupNotificationPrefs[]>([]);
   const deviceMuteRef = React.useRef<boolean>(deviceMuteAutoAlerts);
   const activeGroupIdRef = React.useRef<string>('');
+  const currentUserRef = React.useRef<UserProfile | null>(null);
   prefsListRef.current = store.notificationPrefs || [];
   deviceMuteRef.current = deviceMuteAutoAlerts;
   activeGroupIdRef.current = activeGroupId;
+  currentUserRef.current = currentUser;
 
   useEffect(() => {
     if (mode !== 'firebase' || !db || !currentUserUid || currentUser?.status !== 'approved') return;
@@ -846,7 +848,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             isNew &&
             n.createdAt > mountTimeRef.current &&
             n.senderUid !== currentUserUid &&
-            isNotificationForUser(n, currentUser)
+            isNotificationForUser(n, currentUserRef.current)
           ) {
             const isUrgent = n.category === 'manual' || n.category === 'all_live_stage';
             const gid = n.groupId && n.groupId !== 'all' ? n.groupId : activeGroupIdRef.current;
