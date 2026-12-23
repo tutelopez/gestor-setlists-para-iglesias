@@ -1,9 +1,8 @@
 import type { ServicePlan, Song, SongProposal, UserProfile, WorshipGroup } from '../types';
 import { getUpcomingSundays } from './dates';
 
-export const SUPERADMIN_EMAIL =
-  (import.meta.env.VITE_SUPERADMIN_EMAIL as string | undefined)?.trim().toLowerCase() ||
-  'superadmin@puertadelcielo.org';
+/** Only for the demo. The real superadmin's role is in their Firestore profile. */
+export const SUPERADMIN_EMAIL = 'superadmin@puertadelcielo.org';
 
 export function buildSeedData() {
   const sundays = getUpcomingSundays(6);

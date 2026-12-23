@@ -5,6 +5,7 @@ import { logoSrc } from './lib/brand';
 import { serviceIdFromUrl } from './lib/whatsapp';
 import { AppProvider, useApp } from './context/AppContext';
 import { AuthGate } from './components/AuthGate';
+import { VerifyEmail } from './components/VerifyEmail';
 import { Header, type AppTab } from './components/Header';
 import { OfflineBar } from './components/OfflineBar';
 import { HomeBackground } from './components/HomeBackground';
@@ -20,6 +21,7 @@ function MainShell() {
     loading,
     offline,
     currentUser,
+    unverifiedEmail,
     songs,
     services,
     liveSession,
@@ -81,6 +83,10 @@ function MainShell() {
 
   if (loading) {
     return <Splash />;
+  }
+
+  if (unverifiedEmail !== null) {
+    return <VerifyEmail />;
   }
 
   if (!currentUser) {

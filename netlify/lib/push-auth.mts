@@ -10,6 +10,7 @@ export interface Caller {
   uid: string;
   role: string;
   status: string;
+  name: string;
 }
 
 const JWKS_URL =
