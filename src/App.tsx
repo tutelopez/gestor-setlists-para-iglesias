@@ -12,7 +12,7 @@ import { ProposalsView } from './components/ProposalsView';
 import type { Song } from './types';
 
 function MainShell() {
-  const { loading, currentUser, songs, services, liveSession, churchSettings, logout, toast } =
+  const { loading, currentUser, songs, services, liveSession, stopLiveStage, churchSettings, logout, toast } =
     useApp();
   const [activeTab, setActiveTab] = useState<AppTab>('home');
   const [openSongState, setOpenSongState] = useState<{
@@ -108,6 +108,8 @@ function MainShell() {
     if (!openSongState?.queue) return;
     const item = openSongState.queue.items[nextIndex];
     if (!item) return;
+    // Moving on their own stops the sync; the atril then offers to follow the leader again
+    setFollowingLeader(false);
     setOpenSongState({
       ...openSongState,
       songId: item.songId,
@@ -122,9 +124,8 @@ function MainShell() {
   };
 
   const liveSong = liveSession?.active ? songs.find((s) => s.id === liveSession.songId) : null;
-  const showLiveBanner = Boolean(
-    liveSession?.active && liveSong && liveSession.leaderUid !== currentUser.uid && !openSong
-  );
+  const showLiveBanner = Boolean(liveSession?.active && liveSong && !openSong);
+  const isLeadingLive = Boolean(liveSession?.active && liveSession.leaderUid === currentUser.uid);
 
   if (openSong && openSongState) {
     return (
@@ -165,15 +166,20 @@ function MainShell() {
           <div className="live-bar no-print">
             <div className="row-wrap" style={{ flex: 1, minWidth: 0, flexWrap: 'nowrap' }}>
               <span className="live-dot" />
-              <span style={{ fontSize: '0.86rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                <strong>EN VIVO:</strong> {liveSession.leaderName} dirige <strong>{liveSong.title}</strong> ({liveSession.songKey})
+              <span style={{ fontSize: '0.86rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: isLeadingLive ? 'normal' : 'nowrap' }}>
+                <strong>EN VIVO:</strong> {isLeadingLive ? 'sigues dirigiendo' : `${liveSession.leaderName} dirige`} <strong>{liveSong.title}</strong> ({liveSession.songKey})
               </span>
             </div>
+            {isLeadingLive && (
+              <button type="button" className="btn btn-sm btn-danger" onClick={() => void stopLiveStage()}>
+                Detener
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-sm btn-primary"
               onClick={() => {
-                setFollowingLeader(true);
+                setFollowingLeader(!isLeadingLive);
                 const svc = liveSession.serviceId
                   ? services.find((s) => s.id === liveSession.serviceId)
                   : undefined;
@@ -185,7 +191,7 @@ function MainShell() {
                 );
               }}
             >
-              <Radio size={14} /> Seguir
+              <Radio size={14} /> {isLeadingLive ? 'Volver' : 'Seguir'}
             </button>
           </div>
         )}
