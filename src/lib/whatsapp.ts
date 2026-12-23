@@ -1,5 +1,85 @@
-import { formatSpanishDate } from './dates';
-import { CREW_ROLES, type RehearsalSong, type ServicePlan, type Song } from '../types';
+import { formatSpanishDate } from './dates.ts';
+import { CREW_ROLES, type RehearsalSong, type ServicePlan, type Song } from '../types.ts';
+import { normalizeText, splitPeople } from './vocals.ts';
+
+const SERVICE_PARAM = 'servicio';
+
+function appOrigin(): string {
+  return typeof window !== 'undefined'
+    ? window.location.origin
+    : 'https://ipc-ministerio-alabanza.web.app';
+}
+
+/** Link that opens the app on one service, so its people can confirm. */
+export function serviceUrl(serviceId: string): string {
+  return `${appOrigin()}/?${SERVICE_PARAM}=${encodeURIComponent(serviceId)}`;
+}
+
+/** Service id carried by a link made with `serviceUrl`, e.g. from `window.location.search`. */
+export function serviceIdFromUrl(search: string): string | null {
+  return new URLSearchParams(search).get(SERVICE_PARAM);
+}
+
+function serviceWhen(service: Pick<ServicePlan, 'date' | 'time'>): string {
+  const label = formatSpanishDate(service.date);
+  const time = service.time ? ` · ${service.time} hs` : '';
+  return `${label.charAt(0).toUpperCase()}${label.slice(1)}${time}`;
+}
+
+export interface PendingPerson {
+  name: string;
+  roles: string[];
+}
+
+/** People assigned to a service who have not said yes or no yet, each one listed once. */
+export function pendingCrew(
+  service: Pick<ServicePlan, 'crew' | 'crewConfirmations'>
+): PendingPerson[] {
+  const byName = new Map<string, PendingPerson>();
+  for (const role of CREW_ROLES) {
+    if ((service.crewConfirmations?.[role] || 'pending') !== 'pending') continue;
+    for (const name of splitPeople(service.crew?.[role] || '')) {
+      const id = normalizeText(name);
+      const person = byName.get(id) || { name, roles: [] };
+      person.roles.push(role);
+      byName.set(id, person);
+    }
+  }
+  return Array.from(byName.values());
+}
+
+export function buildWhatsAppPendingMessage(
+  service: ServicePlan,
+  groupName = 'Alabanza Domingos'
+): string {
+  const people = pendingCrew(service);
+  return [
+    `⏳ *Faltan confirmar (${people.length})*`,
+    `📌 *${service.title}*`,
+    `📅 *${serviceWhen(service)}*`,
+    `🙌 Grupo: _${groupName}_`,
+    '',
+    ...people.map((p) => `• *${p.name}* · ${p.roles.join(', ')}`),
+    '',
+    '👉 *Entra y toca Confirmo o No puedo:*',
+    serviceUrl(service.id),
+  ].join('\n');
+}
+
+export function buildWhatsAppConfirmMessage(
+  service: ServicePlan,
+  groupName = 'Alabanza Domingos'
+): string {
+  return [
+    `✅ *Confirma tu asistencia*`,
+    `📌 *${service.title}*`,
+    `📅 *${serviceWhen(service)}*`,
+    `🙌 Grupo: _${groupName}_`,
+    '',
+    '👉 *Entra y toca Confirmo o No puedo:*',
+    serviceUrl(service.id),
+  ].join('\n');
+}
 
 export function buildWhatsAppRehearsalMessage(
   rehearsalDate: string,
@@ -10,10 +90,7 @@ export function buildWhatsAppRehearsalMessage(
 ): string {
   const dateLabel = formatSpanishDate(rehearsalDate);
   const capDate = dateLabel.charAt(0).toUpperCase() + dateLabel.slice(1);
-  const appUrl =
-    typeof window !== 'undefined'
-      ? window.location.origin
-      : 'https://ipc-ministerio-alabanza.web.app';
+  const appUrl = appOrigin();
 
   const newSongs = studySongs.filter((s) => s.kind === 'new_song' && s.status === 'studying');
   const repSongs = studySongs.filter(
@@ -62,17 +139,13 @@ export function buildWhatsAppSetlistMessage(
   groupName = 'Alabanza Domingos'
 ): string {
   const songMap = new Map(songs.map((s) => [s.id, s]));
-  const dateLabel = formatSpanishDate(service.date);
-  const capitalizedDate = dateLabel.charAt(0).toUpperCase() + dateLabel.slice(1);
-  const appUrl = typeof window !== 'undefined' ? window.location.origin : 'https://ipc-setlists-iglesia.netlify.app';
-
-  const timeLabel = service.time ? ` · ${service.time} hs` : '';
+  const appUrl = appOrigin();
   const typePrefix = service.type === 'event' ? '✨ *Evento Especial*' : '🎵 *Iglesia Puerta del Cielo*';
 
   const lines: string[] = [
     typePrefix,
     `📌 *${service.title}*`,
-    `📅 *${capitalizedDate}${timeLabel}*`,
+    `📅 *${serviceWhen(service)}*`,
     `🙌 Grupo: _${groupName}_`,
   ];
 
@@ -90,7 +163,7 @@ export function buildWhatsAppSetlistMessage(
     lines.push('', '🎹 *Servidores:*', ...assignedCrew);
   }
 
-  lines.push('', `🎶 *Canciones del domingo (${service.items.length}):*`);
+  lines.push('', `🎶 *Canciones (${service.items.length}):*`);
 
   if (service.items.length === 0) {
     lines.push('_(Aún sin canciones asignadas)_');
