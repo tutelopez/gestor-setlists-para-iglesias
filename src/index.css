@@ -816,6 +816,15 @@ button.list-row:active,
   color: var(--bg);
 }
 
+.chip svg {
+  vertical-align: -3px;
+}
+
+.chip:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 /* Segmented Control */
 .segmented {
   display: flex;

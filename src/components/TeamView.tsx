@@ -2,8 +2,9 @@ import { ArrowLeft, Check, ChevronRight, UserPlus, X } from 'lucide-react';
 import { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { groupNames, isOldInvite } from '../lib/members';
-import { CREW_ROLES, type UserProfile } from '../types';
+import type { UserProfile } from '../types';
 import { MemberSheet } from './MemberSheet';
+import { RolePicker } from './RolePicker';
 
 const ROLE_LABELS = { superadmin: 'Superadmin', admin: 'Líder', musician: 'Músico' } as const;
 
@@ -32,7 +33,7 @@ export function TeamView({ onBack }: { onBack: () => void }) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<'admin' | 'musician'>('musician');
-  const [instrument, setInstrument] = useState<string>(CREW_ROLES[0]);
+  const [instrument, setInstrument] = useState('');
   const [groupId, setGroupId] = useState(activeGroupId || groups[0]?.id || '');
   const [saving, setSaving] = useState(false);
   const [openUid, setOpenUid] = useState<string | null>(null);
@@ -163,6 +164,7 @@ export function TeamView({ onBack }: { onBack: () => void }) {
             if (!saved) return;
             setEmail('');
             setName('');
+            setInstrument('');
           }}
         >
           <div className="grid-2">
@@ -191,31 +193,16 @@ export function TeamView({ onBack }: { onBack: () => void }) {
             </div>
           </div>
 
-          <div className="grid-2">
-            <div className="field">
-              <label htmlFor="add-inst">Instrumento</label>
-              <select
-                id="add-inst"
-                value={instrument}
-                onChange={(e) => setInstrument(e.target.value)}
-              >
-                {CREW_ROLES.map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="add-grp">Grupo</label>
-              <select id="add-grp" value={groupId} onChange={(e) => setGroupId(e.target.value)}>
-                {groups.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+          <RolePicker value={instrument} onChange={setInstrument} />
+          <div className="field">
+            <label htmlFor="add-grp">Grupo</label>
+            <select id="add-grp" value={groupId} onChange={(e) => setGroupId(e.target.value)}>
+              {groups.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name}
+                </option>
+              ))}
+            </select>
           </div>
 
           {isSuperadmin && (
@@ -232,7 +219,7 @@ export function TeamView({ onBack }: { onBack: () => void }) {
             </div>
           )}
 
-          <button type="submit" className="btn btn-primary btn-block" disabled={saving}>
+          <button type="submit" className="btn btn-primary btn-block" disabled={saving || !instrument}>
             <UserPlus size={16} /> {saving ? 'Guardando...' : 'Dar de alta'}
           </button>
         </form>
