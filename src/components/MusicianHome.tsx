@@ -31,6 +31,7 @@ import {
 import { CREW_ROLES, WEEKDAY_NAMES, type RehearsalSong, type Song } from '../types';
 import type { StageQueueContext } from './SongDetail';
 import { ChordSheet } from './ChordSheet';
+import { LeadReplacements } from './LeadReplacements';
 
 interface MusicianHomeProps {
   onOpenSong: (
@@ -315,6 +316,8 @@ export function MusicianHome({
         </div>
       )}
 
+      {nextService && <LeadReplacements service={nextService} />}
+
       {/* Signature Move: Setlist Program Spine */}
       {nextService && nextService.items.length > 0 && (
         <section className="surface-panel" style={{ padding: '8px 14px' }}>
@@ -360,8 +363,8 @@ export function MusicianHome({
                       {item.notes ? ` · ${item.notes}` : ''}
                     </div>
                     {item.leadVocal && (
-                      <span className="pill pill-accent lead-pill">
-                        <Mic2 size={12} aria-label="Voz principal" /> {item.leadVocal}
+                      <span className="pill lead-pill">
+                        <Mic2 size={14} aria-label="Voz principal" /> {item.leadVocal}
                       </span>
                     )}
                   </div>

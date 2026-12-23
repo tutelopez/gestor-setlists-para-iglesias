@@ -20,7 +20,15 @@ import {
 import { auth, db, googleProvider, isFirebaseConfigured } from '../lib/firebase';
 import { buildSeedData, SUPERADMIN_EMAIL } from '../lib/seed';
 import { getSemitoneDiff, parseAndTransposeLyrics } from '../lib/chords';
-import { cleanVocalists, findVocalist, MAX_TAGS, uniqueNames } from '../lib/vocals';
+import {
+  cleanVocalists,
+  findVocalist,
+  leadsToReplace,
+  MAX_TAGS,
+  songsByLead,
+  uniqueNames,
+  withLeadVocal,
+} from '../lib/vocals';
 import { getNextRehearsalOccurrence, getNextSundayISO, parseISODate, toISODate, type ComputedNextRehearsal } from '../lib/dates';
 import {
   CREW_ROLES,
@@ -224,6 +232,7 @@ export interface AppContextValue {
     plan: ServicePlan,
     options?: { notifySetlist?: boolean }
   ) => Promise<void>;
+  replaceLeadVocal: (serviceId: string, itemIndex: number, name: string) => Promise<void>;
   nudgeUnconfirmedCrew: (serviceId: string) => Promise<number>;
   deleteServicePlan: (serviceId: string) => Promise<void>;
   createEventPlans: (payload: {
@@ -1502,6 +1511,51 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
   };
 
+  // Tells each singer which songs they lead and in which key
+  const notifyLeadSingers = (service: ServicePlan, items: ServicePlan['items']) => {
+    const groupUsers = store.users.filter(
+      (u) =>
+        u.status === 'approved' &&
+        (u.groupIds.length === 0 || u.groupIds.includes(service.groupId))
+    );
+    for (const [uid, titles] of songsByLead(items, store.songs, groupUsers)) {
+      if (uid === currentUser?.uid) continue;
+      void dispatchSmartNotification({
+        groupId: service.groupId,
+        title: `Tus canciones · ${service.title} (${service.date})`,
+        body: `Eres la voz principal en: ${titles.join(' · ')}. Ya puedes practicarlas en el Atril.`,
+        targetAudience: 'uids',
+        targetUids: [uid],
+        category: 'musician_assigned',
+      });
+    }
+  };
+
+  const replaceLeadVocal: AppContextValue['replaceLeadVocal'] = async (
+    serviceId,
+    itemIndex,
+    name
+  ) => {
+    if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'superadmin')) return;
+    const svc = store.services.find((s) => s.id === serviceId);
+    const item = svc?.items[itemIndex];
+    if (!svc || !item) return;
+    const song = store.songs.find((s) => s.id === item.songId);
+    const nextItem = withLeadVocal(item, song, name);
+    const items = svc.items.map((it, i) => (i === itemIndex ? nextItem : it));
+    const updatedAt = new Date().toISOString();
+    if (mode === 'firebase' && db) {
+      await updateDoc(doc(db, 'services', serviceId), { items, updatedAt });
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        services: prev.services.map((s) => (s.id === serviceId ? { ...s, items, updatedAt } : s)),
+      }));
+    }
+    showToast(`${name} canta "${song?.title || 'la canción'}" en ${nextItem.key}`);
+    notifyLeadSingers(svc, [nextItem]);
+  };
+
   const saveServicePlan: AppContextValue['saveServicePlan'] = async (plan, options) => {
     const prevService = store.services.find((s) => s.id === plan.id);
     const updated: ServicePlan = { ...plan, updatedAt: new Date().toISOString() };
@@ -1570,6 +1624,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         targetAudience: 'all',
         category: 'all_setlist_published',
       });
+      notifyLeadSingers(updated, updated.items);
     }
   };
 
@@ -1758,10 +1813,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // #1 Immediate alert to Leaders when a musician declines ("No puedo") on a service
     if (status === 'declined') {
       const personLabel = svc.crew?.[role] || currentUser?.displayName || 'Un integrante';
+      const uncovered = leadsToReplace(
+        { ...svc, crewConfirmations: { [role]: 'declined' } },
+        store.songs
+      ).map(({ song, options }) =>
+        options.length
+          ? `${song.title} (también la canta ${options.map((v) => v.name).join(', ')})`
+          : song.title
+      );
       void dispatchSmartNotification({
         groupId: svc.groupId,
         title: `Baja para ${svc.title} (${svc.date})`,
-        body: `${personLabel} (${role}) indicó que no podrá servir. Revisa la agenda para asignar reemplazo.`,
+        body: `${personLabel} (${role}) indicó que no podrá servir. ${
+          uncovered.length ? `Tenía: ${uncovered.join(' · ')}. ` : ''
+        }Revisa la agenda para asignar reemplazo.`,
         targetAudience: 'leaders',
         category: 'leader_decline',
       });
@@ -2944,6 +3009,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updateSongKey,
         importSongsBatch,
         saveServicePlan,
+        replaceLeadVocal,
         nudgeUnconfirmedCrew,
         deleteServicePlan,
         createEventPlans,

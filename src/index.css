@@ -650,6 +650,19 @@ button.list-row:active,
 }
 
 .lead-pill {
+  padding: 5px 12px;
+  font-size: 0.86rem;
+  font-weight: 700;
+  background: var(--accent-strong);
+  color: var(--accent-on);
+}
+
+.lead-pill-lg {
+  padding: 8px 16px;
+  font-size: 1.02rem;
+}
+
+.list-row-main > .lead-pill {
   margin-top: 6px;
 }
 

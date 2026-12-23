@@ -1,4 +1,4 @@
-import type { ServiceSongItem, Song, SongVocalist } from '../types';
+import type { ServicePlan, ServiceSongItem, Song, SongVocalist } from '../types';
 
 export const MAX_VOCALISTS = 20;
 export const MAX_TAGS = 12;
@@ -147,4 +147,61 @@ export function warmupRecipients<T extends WarmupUser>(
   return Array.from(new Map(matched.map((u) => [u.uid, u])).values()).filter(
     (u) => !declined.has(u.uid)
   );
+}
+
+export interface LeadToReplace {
+  index: number; // Position in the setlist
+  song: Song;
+  leadVocal: string;
+  options: SongVocalist[]; // Others who sing it, each with their key
+}
+
+/** Songs left without a lead because their singer said they can't make it. */
+export function leadsToReplace(
+  service: Pick<ServicePlan, 'items' | 'crew' | 'crewConfirmations'>,
+  songs: Song[]
+): LeadToReplace[] {
+  const declined = VOICE_ROLES.filter(
+    (role) => service.crewConfirmations?.[role] === 'declined'
+  ).flatMap((role) => splitPeople(service.crew?.[role] || ''));
+  if (!declined.length) return [];
+  const cannot = (name: string) =>
+    declined.some(
+      (person) => matchUsersByName(person, [{ uid: name, displayName: name }]).length > 0
+    );
+
+  const result: LeadToReplace[] = [];
+  service.items.forEach((item, index) => {
+    const song = songs.find((s) => s.id === item.songId);
+    if (!song || !item.leadVocal || !splitPeople(item.leadVocal).some(cannot)) return;
+    result.push({
+      index,
+      song,
+      leadVocal: item.leadVocal,
+      options: (song.vocalists || []).filter((v) => !cannot(v.name)),
+    });
+  });
+  return result;
+}
+
+/** What each account leads in a setlist, e.g. { uid: ["Te doy gloria (C)"] }. */
+export function songsByLead(
+  items: ServiceSongItem[],
+  songs: Song[],
+  groupUsers: MatchableUser[]
+): Map<string, string[]> {
+  const result = new Map<string, string[]>();
+  for (const item of items) {
+    const song = songs.find((s) => s.id === item.songId);
+    if (!song || !item.leadVocal) continue;
+    const uids = new Set(
+      splitPeople(item.leadVocal).flatMap((name) =>
+        matchUsersByName(name, groupUsers).map((u) => u.uid)
+      )
+    );
+    for (const uid of uids) {
+      result.set(uid, [...(result.get(uid) || []), `${song.title} (${item.key})`]);
+    }
+  }
+  return result;
 }

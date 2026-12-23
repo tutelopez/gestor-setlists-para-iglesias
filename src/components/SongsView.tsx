@@ -304,9 +304,16 @@ export function SongsView({
         </div>
         {Boolean(song.vocalists?.length || song.tags?.length) && (
           <div className="row-wrap" style={{ gap: 5, marginTop: 6 }}>
-            {song.vocalists?.map((v) => (
-              <span key={`v-${v.name}`} className="pill pill-accent">
-                <Mic2 size={12} aria-label="Voz principal" /> {v.name} · {v.key}
+            {song.vocalists?.map((v, idx) => (
+              <span
+                key={`v-${v.name}`}
+                className={`pill ${
+                  (activeVoice ? findVocalist(song, activeVoice) === v : idx === 0)
+                    ? 'lead-pill'
+                    : 'pill-accent'
+                }`}
+              >
+                <Mic2 size={13} aria-label="Voz principal" /> {v.name} · {v.key}
               </span>
             ))}
             {song.tags?.map((tag) => (
