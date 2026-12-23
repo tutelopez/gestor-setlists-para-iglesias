@@ -44,6 +44,11 @@ export interface WorshipGroup {
   createdAt: string;
 }
 
+export interface SongVocalist {
+  name: string;
+  key: string;
+}
+
 export interface Song {
   id: string;
   groupId?: string;
@@ -55,6 +60,8 @@ export interface Song {
   bpm?: number;
   youtubeUrl?: string;
   rehearsalNotes?: string;
+  vocalists?: SongVocalist[]; // Who sings it and in which key; the first one is the usual lead
+  tags?: string[]; // Themes, e.g. "Agradecimiento"
   lyricsChords: string;
   timesPlayed: number;
   lastPlayedAt?: string;
@@ -67,6 +74,7 @@ export type CrewConfirmationStatus = 'confirmed' | 'declined' | 'pending';
 export interface ServiceSongItem {
   songId: string;
   key: string;
+  leadVocal?: string; // Who sings it in this service
   notes?: string;
 }
 
@@ -89,6 +97,7 @@ export interface ServicePlan {
   reminderSentAt?: string;
   leaderSummarySentAt?: string;
   pendingNudgeSentAt?: string;
+  vocalWarmupSentAt?: string;
   updatedAt: string;
 }
 
@@ -156,6 +165,7 @@ export type NotificationCategory =
   | 'musician_assigned'
   | 'musician_proposal_feedback'
   | 'musician_pending_nudge'
+  | 'musician_vocal_warmup'
   | 'all_setlist_published'
   | 'all_rehearsal_override'
   | 'all_new_study_song'
@@ -187,6 +197,7 @@ export interface GroupNotificationPrefs {
   musicianAssignment: boolean;
   musicianProposalFeedback: boolean;
   musicianPendingNudge: boolean;
+  musicianVocalWarmup: boolean;
   allSetlistPublished: boolean;
   allRehearsalOverride: boolean;
   allNewStudySong: boolean;

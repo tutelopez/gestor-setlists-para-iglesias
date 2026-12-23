@@ -1,0 +1,124 @@
+import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
+import { after, before, beforeEach, test } from 'node:test';
+import handler from '../functions/scheduled-reminders.mts';
+
+const NOW = Date.parse('2026-12-27T12:00:00Z'); // 09:00 in Argentina
+const DOCS = 'projects/demo-project/databases/(default)/documents';
+
+const enc = (v: any): any => {
+  if (typeof v === 'string') return { stringValue: v };
+  if (typeof v === 'boolean') return { booleanValue: v };
+  if (Array.isArray(v)) return { arrayValue: { values: v.map(enc) } };
+  return { mapValue: { fields: encFields(v) } };
+};
+const encFields = (o: object) =>
+  Object.fromEntries(Object.entries(o).map(([k, v]) => [k, enc(v)]));
+
+let db: Record<string, Record<string, any>>;
+let sent: { token: string; title: string; body: string }[];
+const realFetch = globalThis.fetch;
+const realNow = Date.now;
+
+const run = async (atMs = NOW) => {
+  Date.now = () => atMs;
+  await handler();
+};
+const warmups = () => sent.filter((m) => /voz/i.test(m.title));
+const reminders = () => sent.filter((m) => m.title.startsWith('En 1 hora'));
+
+before(() => {
+  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  process.env.FIREBASE_SERVICE_ACCOUNT_JSON = JSON.stringify({
+    project_id: 'demo-project',
+    client_email: 'sa@example.com',
+    private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }),
+  });
+  globalThis.fetch = (async (input: string, init?: RequestInit) => {
+    const url = new URL(input); // like the real fetch, rejects anything but a full URL
+    const body = init?.body && url.hostname !== 'oauth2.googleapis.com'
+      ? JSON.parse(String(init.body))
+      : undefined;
+    if (url.hostname === 'oauth2.googleapis.com') return Response.json({ access_token: 'x' });
+    if (url.hostname === 'fcm.googleapis.com') {
+      sent.push({ token: body.message.token, ...body.message.notification });
+      return Response.json({});
+    }
+    assert.equal(url.hostname, 'firestore.googleapis.com');
+    const [collection, id] = url.pathname.replace(`/v1/${DOCS}/`, '').split('/');
+    if (init?.method === 'PATCH') {
+      Object.assign(db[collection][id], body.fields);
+      return Response.json({});
+    }
+    if (init?.method === 'POST') {
+      (db[collection] ??= {})[url.searchParams.get('documentId')!] = body.fields;
+      return Response.json({});
+    }
+    return Response.json({
+      documents: Object.entries(db[collection] || {}).map(([docId, fields]) => ({
+        name: `${DOCS}/${collection}/${docId}`,
+        fields,
+      })),
+    });
+  }) as typeof fetch;
+});
+
+beforeEach(() => {
+  sent = [];
+  const person = (uid: string, displayName: string, instrument: string, groupIds = ['g1']) =>
+    encFields({ uid, displayName, instrument, role: 'musician', status: 'approved', groupIds });
+  const token = (uid: string) =>
+    encFields({ uid, token: `device-token-belonging-to-${uid}`, groupId: 'g1' });
+  db = {
+    services: {
+      svc1: encFields({
+        id: 'svc1',
+        groupId: 'g1',
+        date: '2026-12-27',
+        time: '10:00',
+        title: 'Culto',
+        items: [{ songId: 's1', key: 'C', leadVocal: 'Juli' }],
+        crew: { 'Voz principal': 'Juli', Piano: 'Mateo' },
+      }),
+    },
+    songs: { s1: encFields({ id: 's1', title: 'Te doy gloria' }) },
+    users: {
+      juli: person('juli', 'Julieta Paz', 'Voz principal'),
+      mateo: person('mateo', 'Mateo', 'Piano'),
+      other: person('other', 'Juli Sosa', 'Voz principal', ['g2']),
+    },
+    pushTokens: { a: token('juli'), b: token('mateo') },
+  };
+});
+
+after(() => {
+  globalThis.fetch = realFetch;
+  Date.now = realNow;
+});
+
+test('one hour before, only the singers are told to warm up', async () => {
+  await run();
+  assert.deepEqual(warmups().map((m) => m.token), ['device-token-belonging-to-juli']);
+  assert.match(warmups()[0].body, /Te doy gloria \(C\)/);
+  assert.equal(reminders().length, 2);
+  const bell = Object.values(db.notifications).find(
+    (n) => n.category.stringValue === 'musician_vocal_warmup'
+  )!;
+  assert.deepEqual(bell.targetUids, enc(['juli']));
+});
+
+test('later runs do not repeat a reminder that was already sent', async () => {
+  await run();
+  await run(NOW + 15 * 60_000);
+  assert.equal(warmups().length, 1);
+  assert.equal(reminders().length, 2);
+});
+
+test('no warm-up too early, or when the leader turned it off', async () => {
+  await run(NOW - 60 * 60_000);
+  assert.equal(warmups().length, 0);
+  db.notificationPrefs = { g1: encFields({ groupId: 'g1', musicianVocalWarmup: false }) };
+  await run();
+  assert.equal(warmups().length, 0);
+  assert.equal(reminders().length, 2);
+});

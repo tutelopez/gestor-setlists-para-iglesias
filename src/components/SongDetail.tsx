@@ -8,6 +8,7 @@ import {
   Edit3,
   ExternalLink,
   GitPullRequest,
+  Mic2,
   Minus,
   Pause,
   Play,
@@ -270,6 +271,7 @@ export function SongDetail({
   };
 
   const songMap = useMemo(() => new Map(songs.map((s) => [s.id, s])), [songs]);
+  const leadVocal = queue?.items[queue.index]?.leadVocal;
   const hasPrev = Boolean(queue && queue.index > 0);
   const hasNext = Boolean(queue && queue.index < queue.items.length - 1);
   const prevSongTitle = hasPrev && queue ? songMap.get(queue.items[queue.index - 1].songId)?.title : '';
@@ -414,6 +416,38 @@ export function SongDetail({
               Tono {concertKey}
             </span>
           </div>
+
+          {/* Lead voice of this service + each singer's key (tap to switch) */}
+          {Boolean(leadVocal || song.vocalists?.length) && (
+            <div className="row-wrap" style={{ gap: 6 }}>
+              {leadVocal && (
+                <span className="pill pill-accent">
+                  <Mic2 size={12} /> Voz principal: {leadVocal}
+                </span>
+              )}
+              {(song.vocalists || []).map((v) => (
+                <button
+                  key={v.name}
+                  type="button"
+                  className={`btn btn-sm no-print ${v.key === concertKey ? 'btn-soft' : 'btn-tinted'}`}
+                  aria-label={`Ver en el tono de ${v.name}: ${v.key}`}
+                  onClick={() => setSemitones(getSemitoneDiff(song.originalKey, v.key))}
+                >
+                  {v.name} · {v.key}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {song.tags && song.tags.length > 0 && (
+            <div className="row-wrap no-print" style={{ gap: 6 }}>
+              {song.tags.map((tag) => (
+                <span key={tag} className="pill">
+                  {tag}
+                </span>
+              ))}
+            </div>
+          )}
 
           {/* Rehearsal Note Strip */}
           {song.rehearsalNotes?.trim() && (

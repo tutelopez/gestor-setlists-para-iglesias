@@ -52,6 +52,8 @@ service cloud.firestore {
     //   - youtubeUrl: string | null (optional, valid http(s) URL or empty, <= 2048 chars)
     //   - lyricsChords: string (required, 0..50000 chars)
     //   - rehearsalNotes: string | null (optional, <= 2000 chars)
+    //   - vocalists: list<{name, key}> | null (optional, <= 20 items, first = usual lead)
+    //   - tags: list<string> | null (optional, <= 12 items)
     //   - timesPlayed: number (required, 0..100000)
     //   - lastPlayedAt: string | null (optional, ISO 8601 / YYYY-MM-DD or empty, <= 64 chars)
     //   - createdBy: string (required, immutable, 1..128 chars)
@@ -65,7 +67,7 @@ service cloud.firestore {
     //   - date: string (required, ISO 8601 / YYYY-MM-DD, <= 64 chars)
     //   - title: string (required, 1..150 chars)
     //   - notes: string | null (optional, <= 5000 chars)
-    //   - items: list (required, <= 100 items)
+    //   - items: list<{songId, key, leadVocal?, notes?}> (required, <= 100 items)
     //   - crew: map (required, <= 50 entries)
     //   - crewConfirmations: map | null (optional, <= 50 entries)
     //   - type: string | null (optional, enum: 'sunday' | 'event')
@@ -76,6 +78,7 @@ service cloud.firestore {
     //   - reminderSentAt: string | null (optional, ISO 8601 / YYYY-MM-DD or empty, <= 64 chars)
     //   - leaderSummarySentAt: string | null (optional, ISO 8601 / YYYY-MM-DD or empty, <= 64 chars)
     //   - pendingNudgeSentAt: string | null (optional, ISO 8601 / YYYY-MM-DD or empty, <= 64 chars)
+    //   - vocalWarmupSentAt: string | null (optional, ISO 8601 / YYYY-MM-DD or empty, <= 64 chars)
     //   - updatedAt: string (required, ISO 8601 / YYYY-MM-DD, <= 64 chars)
     //
     // Collection: proposals
@@ -149,6 +152,7 @@ service cloud.firestore {
     //   - musicianAssignment: bool (required)
     //   - musicianProposalFeedback: bool (required)
     //   - musicianPendingNudge: bool (required)
+    //   - musicianVocalWarmup: bool (optional)
     //   - allSetlistPublished: bool (required)
     //   - allRehearsalOverride: bool (required)
     //   - allNewStudySong: bool (required)
@@ -442,6 +446,7 @@ service cloud.firestore {
       return hasOnlyAllowedFields(data, [
                'id', 'groupId', 'title', 'artist', 'originalKey', 'preferredKey',
                'tempo', 'bpm', 'youtubeUrl', 'lyricsChords', 'rehearsalNotes',
+               'vocalists', 'tags',
                'timesPlayed', 'lastPlayedAt', 'createdBy', 'updatedAt'
              ]) &&
              hasRequiredFields(data, [
@@ -461,6 +466,8 @@ service cloud.firestore {
              isValidOptionalUrl(data, 'youtubeUrl') &&
              isBoundedString(data.lyricsChords, 0, 50000) &&
              isValidOptionalString(data, 'rehearsalNotes', 2000) &&
+             isValidOptionalList(data, 'vocalists', 20) &&
+             isValidOptionalList(data, 'tags', 12) &&
              data.timesPlayed is number &&
              data.timesPlayed >= 0 &&
              data.timesPlayed <= 100000 &&
@@ -476,7 +483,7 @@ service cloud.firestore {
                'type', 'time', 'endDate', 'eventName',
                'autoNotifyEnabled', 'reminderSentAt',
                'leaderSummarySentAt', 'pendingNudgeSentAt',
-               'updatedAt'
+               'vocalWarmupSentAt', 'updatedAt'
              ]) &&
              hasRequiredFields(data, [
                'id', 'groupId', 'date', 'title', 'items', 'crew', 'updatedAt'
@@ -501,6 +508,7 @@ service cloud.firestore {
              isValidOptionalDateString(data, 'reminderSentAt') &&
              isValidOptionalDateString(data, 'leaderSummarySentAt') &&
              isValidOptionalDateString(data, 'pendingNudgeSentAt') &&
+             isValidOptionalDateString(data, 'vocalWarmupSentAt') &&
              isValidDateOrIsoString(data.updatedAt);
     }
 
@@ -605,6 +613,7 @@ service cloud.firestore {
                'leaderDeclineAlerts', 'leaderAccessRequests',
                'leaderNewProposals', 'leaderPreSummary',
                'musicianAssignment', 'musicianProposalFeedback', 'musicianPendingNudge',
+               'musicianVocalWarmup',
                'allSetlistPublished', 'allRehearsalOverride', 'allNewStudySong',
                'allLiveStage', 'allWeeklySongUpdated', 'updatedAt'
              ]) &&
@@ -628,6 +637,7 @@ service cloud.firestore {
              data.musicianAssignment is bool &&
              data.musicianProposalFeedback is bool &&
              data.musicianPendingNudge is bool &&
+             (!('musicianVocalWarmup' in data) || data.musicianVocalWarmup is bool) &&
              data.allSetlistPublished is bool &&
              data.allRehearsalOverride is bool &&
              data.allNewStudySong is bool &&
@@ -861,7 +871,8 @@ service cloud.firestore {
                             'groupId', 'date', 'title', 'notes', 'items', 'crew',
                             'type', 'time', 'endDate', 'eventName',
                             'autoNotifyEnabled', 'reminderSentAt',
-                            'leaderSummarySentAt', 'pendingNudgeSentAt'
+                            'leaderSummarySentAt', 'pendingNudgeSentAt',
+                            'vocalWarmupSentAt'
                           ]))
                        );
 

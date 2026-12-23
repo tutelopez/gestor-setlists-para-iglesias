@@ -4,6 +4,7 @@ import {
   Edit3,
   ExternalLink,
   FileUp,
+  Mic2,
   Plus,
   Search,
   Sparkles,
@@ -20,10 +21,19 @@ import {
   type ExternalLyricsResult,
   type ExternalMetadataResult,
 } from '../lib/chords';
-import { MUSICAL_KEYS, type Song, type SongTempo } from '../types';
+import {
+  findVocalist,
+  MAX_TAGS,
+  MAX_VOCALISTS,
+  normalizeText,
+  splitPeople,
+  uniqueNames,
+  VOICE_ROLES,
+} from '../lib/vocals';
+import { MUSICAL_KEYS, type Song, type SongTempo, type SongVocalist } from '../types';
 
 interface SongsViewProps {
-  onOpenSong: (song: Song) => void;
+  onOpenSong: (song: Song, key?: string) => void;
   editingSongExternal?: Song | null;
   onClearEditingExternal?: () => void;
 }
@@ -33,11 +43,13 @@ export function SongsView({
   editingSongExternal,
   onClearEditingExternal,
 }: SongsViewProps) {
-  const { currentUser, songs, saveSong, deleteSong, showToast } = useApp();
+  const { currentUser, users, songs, services, activeGroupId, saveSong, deleteSong, showToast } = useApp();
   const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'superadmin';
 
   const [query, setQuery] = useState('');
   const [tempoFilter, setTempoFilter] = useState<'all' | SongTempo>('all');
+  const [voiceFilter, setVoiceFilter] = useState('');
+  const [tagFilter, setTagFilter] = useState('');
   const [sortBy, setSortBy] = useState<'az' | 'least'>('az');
 
   // Bottom sheet <dialog>
@@ -51,6 +63,9 @@ export function SongsView({
   const [youtubeUrl, setYoutubeUrl] = useState('');
   const [rehearsalNotes, setRehearsalNotes] = useState('');
   const [lyricsChords, setLyricsChords] = useState('');
+  const [vocalists, setVocalists] = useState<SongVocalist[]>([]);
+  const [tags, setTags] = useState<string[]>([]);
+  const [tagInput, setTagInput] = useState('');
 
   // Free APIs search (LRCLIB + iTunes)
   const [apiQuery, setApiQuery] = useState('');
@@ -71,6 +86,8 @@ export function SongsView({
       setYoutubeUrl(song.youtubeUrl || '');
       setRehearsalNotes(song.rehearsalNotes || '');
       setLyricsChords(song.lyricsChords);
+      setVocalists(song.vocalists || []);
+      setTags(song.tags || []);
     } else {
       setEditId(undefined);
       setTitle('');
@@ -81,7 +98,10 @@ export function SongsView({
       setYoutubeUrl('');
       setRehearsalNotes('');
       setLyricsChords('');
+      setVocalists([]);
+      setTags([]);
     }
+    setTagInput('');
     setLyricsResults([]);
     setMetaResults([]);
     setApiError('');
@@ -99,16 +119,60 @@ export function SongsView({
 
   const liveAnalysis = useMemo(() => analyzeSong(lyricsChords), [lyricsChords]);
 
+  const byName = (a: string, b: string) => a.localeCompare(b, 'es');
+  const voiceOptions = useMemo(
+    () => uniqueNames(songs.flatMap((s) => (s.vocalists || []).map((v) => v.name))).sort(byName),
+    [songs]
+  );
+  const tagOptions = useMemo(
+    () => uniqueNames(songs.flatMap((s) => s.tags || [])).sort(byName),
+    [songs]
+  );
+  // Suggested when typing a singer: known singers, members registered as voices, past crews
+  const singerSuggestions = useMemo(
+    () =>
+      uniqueNames([
+        ...voiceOptions,
+        ...users
+          .filter(
+            (u) =>
+              u.status === 'approved' &&
+              normalizeText(u.instrument || '').includes('voz') &&
+              (u.groupIds.length === 0 || u.groupIds.includes(activeGroupId))
+          )
+          .map((u) => u.displayName),
+        ...services
+          .filter((s) => s.groupId === activeGroupId)
+          .flatMap((s) => VOICE_ROLES.flatMap((role) => splitPeople(s.crew?.[role] || ''))),
+      ]).sort(byName),
+    [voiceOptions, users, services, activeGroupId]
+  );
+  // Ignored if the last song with that singer or tag is gone
+  const activeVoice = voiceOptions.includes(voiceFilter) ? voiceFilter : '';
+  const activeTag = tagOptions.includes(tagFilter) ? tagFilter : '';
+
+  const commitTags = (text: string) =>
+    uniqueNames([...tags, ...text.split(',')]).slice(0, MAX_TAGS);
+
+  const addTags = (text: string) => {
+    setTags(commitTags(text));
+    setTagInput('');
+  };
+
   const filteredSongs = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = normalizeText(query);
     return songs
       .filter((s) => {
         if (tempoFilter !== 'all' && s.tempo !== tempoFilter) return false;
+        if (activeVoice && !findVocalist(s, activeVoice)) return false;
+        if (activeTag && !s.tags?.some((t) => normalizeText(t) === normalizeText(activeTag))) {
+          return false;
+        }
         if (!q) return true;
         return (
-          s.title.toLowerCase().includes(q) ||
-          s.artist.toLowerCase().includes(q) ||
-          s.originalKey.toLowerCase().includes(q)
+          [s.title, s.artist, s.originalKey, ...(s.tags || [])].some((text) =>
+            normalizeText(text).includes(q)
+          ) || Boolean(s.vocalists?.some((v) => normalizeText(v.name).includes(q)))
         );
       })
       .sort((a, b) => {
@@ -117,7 +181,7 @@ export function SongsView({
         }
         return a.title.localeCompare(b.title);
       });
-  }, [songs, query, tempoFilter, sortBy]);
+  }, [songs, query, tempoFilter, sortBy, activeVoice, activeTag]);
 
   const fastSongs = useMemo(
     () => filteredSongs.filter((s) => s.tempo === 'rapida'),
@@ -144,6 +208,8 @@ export function SongsView({
       youtubeUrl,
       rehearsalNotes,
       lyricsChords,
+      vocalists,
+      tags: commitTags(tagInput),
     });
     closeModal();
   };
@@ -212,17 +278,19 @@ export function SongsView({
     `${title} ${artist}`.trim() || apiQuery.trim() || 'alabanza'
   );
 
-  const renderSongRow = (song: Song) => (
+  const renderSongRow = (song: Song) => {
+    const filteredKey = findVocalist(song, activeVoice)?.key;
+    return (
     <div
       key={song.id}
       className="list-row clickable"
       role="button"
       tabIndex={0}
-      onClick={() => onOpenSong(song)}
+      onClick={() => onOpenSong(song, filteredKey)}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
-          onOpenSong(song);
+          onOpenSong(song, filteredKey);
         }
       }}
     >
@@ -234,6 +302,20 @@ export function SongsView({
           {song.timesPlayed === 0 ? 'Sin tocar' : `${song.timesPlayed}×`}
           {!song.lyricsChords?.trim() ? ' · Sin letra' : ''}
         </div>
+        {Boolean(song.vocalists?.length || song.tags?.length) && (
+          <div className="row-wrap" style={{ gap: 5, marginTop: 6 }}>
+            {song.vocalists?.map((v) => (
+              <span key={`v-${v.name}`} className="pill pill-accent">
+                <Mic2 size={12} aria-label="Voz principal" /> {v.name} · {v.key}
+              </span>
+            ))}
+            {song.tags?.map((tag) => (
+              <span key={`t-${tag}`} className="pill">
+                {tag}
+              </span>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="list-row-end">
@@ -280,10 +362,11 @@ export function SongsView({
             </button>
           </>
         )}
-        <span className="key-badge">{song.originalKey}</span>
+        <span className="key-badge">{filteredKey || song.originalKey}</span>
       </div>
     </div>
-  );
+    );
+  };
 
   return (
     <div className="stack">
@@ -342,6 +425,41 @@ export function SongsView({
             Lentas ({totalSlow})
           </button>
         </div>
+
+        {(voiceOptions.length > 0 || tagOptions.length > 0) && (
+          <div className="row-wrap" style={{ flexWrap: 'nowrap' }}>
+            {voiceOptions.length > 0 && (
+              <select
+                aria-label="Filtrar por voz principal"
+                value={activeVoice}
+                onChange={(e) => setVoiceFilter(e.target.value)}
+                style={{ flex: 1, minWidth: 0 }}
+              >
+                <option value="">Todas las voces</option>
+                {voiceOptions.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            )}
+            {tagOptions.length > 0 && (
+              <select
+                aria-label="Filtrar por temática"
+                value={activeTag}
+                onChange={(e) => setTagFilter(e.target.value)}
+                style={{ flex: 1, minWidth: 0 }}
+              >
+                <option value="">Todas las temáticas</option>
+                {tagOptions.map((tag) => (
+                  <option key={tag} value={tag}>
+                    {tag}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        )}
       </search>
 
       {/* Two-Section Hairline Lists (Zero Nested Cards) */}
@@ -641,6 +759,130 @@ export function SongsView({
                   onChange={(e) => setRehearsalNotes(e.target.value)}
                 />
               </div>
+            </div>
+
+            <div className="field" role="group" aria-labelledby="s-voices-label">
+              <div className="row-between">
+                <strong id="s-voices-label" style={{ fontSize: '0.85rem' }}>
+                  Voz principal y tono de cada cantante
+                </strong>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-soft"
+                  disabled={vocalists.length >= MAX_VOCALISTS}
+                  onClick={() => setVocalists([...vocalists, { name: '', key: originalKey }])}
+                >
+                  <Plus size={13} /> Cantante
+                </button>
+              </div>
+              {vocalists.length === 0 ? (
+                <p className="muted" style={{ margin: 0, fontSize: '0.8rem' }}>
+                  Agrega quién la canta y en qué tono. Ej. Fede en D, Juli en C.
+                </p>
+              ) : (
+                <>
+                  {vocalists.map((v, idx) => (
+                    <div key={idx} className="row-wrap" style={{ flexWrap: 'nowrap' }}>
+                      <input
+                        type="text"
+                        list="singer-suggestions"
+                        aria-label={`Cantante ${idx + 1}`}
+                        placeholder="Nombre"
+                        maxLength={100}
+                        value={v.name}
+                        onChange={(e) =>
+                          setVocalists(
+                            vocalists.map((x, i) => (i === idx ? { ...x, name: e.target.value } : x))
+                          )
+                        }
+                        style={{ flex: 1, minWidth: 0 }}
+                      />
+                      <select
+                        aria-label={`Tono de ${v.name || `cantante ${idx + 1}`}`}
+                        value={v.key}
+                        onChange={(e) =>
+                          setVocalists(
+                            vocalists.map((x, i) => (i === idx ? { ...x, key: e.target.value } : x))
+                          )
+                        }
+                        style={{ width: 84 }}
+                      >
+                        {MUSICAL_KEYS.map((k) => (
+                          <option key={k} value={k}>
+                            {k}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-icon btn-danger"
+                        aria-label={`Quitar ${v.name || `cantante ${idx + 1}`}`}
+                        onClick={() => setVocalists(vocalists.filter((_, i) => i !== idx))}
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                  ))}
+                  <p className="muted" style={{ margin: 0, fontSize: '0.8rem' }}>
+                    La primera es la voz habitual. En cada servicio puedes elegir otra.
+                  </p>
+                </>
+              )}
+              <datalist id="singer-suggestions">
+                {singerSuggestions.map((name) => (
+                  <option key={name} value={name} />
+                ))}
+              </datalist>
+            </div>
+
+            <div className="field">
+              <label htmlFor="s-tags">Etiquetas por temática</label>
+              {tags.length > 0 && (
+                <div className="row-wrap" style={{ gap: 6 }}>
+                  {tags.map((tag) => (
+                    <button
+                      key={tag}
+                      type="button"
+                      className="btn btn-sm btn-soft"
+                      aria-label={`Quitar etiqueta ${tag}`}
+                      onClick={() => setTags(tags.filter((t) => t !== tag))}
+                    >
+                      {tag} <X size={12} />
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div className="row-wrap" style={{ flexWrap: 'nowrap' }}>
+                <input
+                  id="s-tags"
+                  type="text"
+                  list="tag-suggestions"
+                  maxLength={60}
+                  placeholder="Ej. Agradecimiento, Obrar de Dios"
+                  value={tagInput}
+                  onChange={(e) => setTagInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      addTags(tagInput);
+                    }
+                  }}
+                  style={{ flex: 1, minWidth: 0 }}
+                />
+                <button
+                  type="button"
+                  className="btn btn-soft"
+                  disabled={!tagInput.trim()}
+                  onClick={() => addTags(tagInput)}
+                >
+                  <Plus size={14} /> Agregar
+                </button>
+              </div>
+              <datalist id="tag-suggestions">
+                {tagOptions.map((tag) => (
+                  <option key={tag} value={tag} />
+                ))}
+              </datalist>
             </div>
 
             <div className="field">

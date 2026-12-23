@@ -47,6 +47,7 @@ type PrefToggleKey =
   | 'musicianAssignment'
   | 'musicianProposalFeedback'
   | 'musicianPendingNudge'
+  | 'musicianVocalWarmup'
   | 'allSetlistPublished'
   | 'allRehearsalOverride'
   | 'allNewStudySong'
@@ -72,6 +73,7 @@ const PREF_SECTIONS: Array<{
       { key: 'musicianAssignment', label: 'Te toca servir', sub: 'Al ser asignado en un instrumento o voz' },
       { key: 'musicianProposalFeedback', label: 'Respuesta a tu propuesta', sub: 'Cuando el líder aprueba tu canción o arreglo' },
       { key: 'musicianPendingNudge', label: 'Confirmación pendiente (48h)', sub: 'Solo a quienes no respondieron todavía' },
+      { key: 'musicianVocalWarmup', label: 'Calentar la voz (1h antes)', sub: 'Solo a quienes cantan en ese servicio' },
     ],
   },
   {
