@@ -400,18 +400,10 @@ export function SongsView({
                         {!song.lyricsChords?.trim() && ', falta la letra'}
                       </>
                     }
-                    labels={
-                      <>
-                        {song.vocalists?.map((v) => (
-                          <LeadPill key={v.name} name={`${v.name} en ${v.key}`} />
-                        ))}
-                        {song.tags?.map((tag) => (
-                          <span key={tag} className="pill">
-                            {tag}
-                          </span>
-                        ))}
-                      </>
-                    }
+                    labels={song.vocalists?.map((v) => (
+                      <LeadPill key={v.name} name={`${v.name} en ${v.key}`} />
+                    ))}
+                    tags={song.tags}
                     onOpen={() => onOpenSong(song, singer?.key)}
                   />
                 );

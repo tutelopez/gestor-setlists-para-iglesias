@@ -1,7 +1,9 @@
-import { Mic2 } from 'lucide-react';
+import { Mic2, Share2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useApp } from '../context/AppContext';
 import type { ServicePlan, Song } from '../types';
+import { PrintSetlist } from './PrintSetlist';
+import { WhatsAppShare } from './WhatsAppShare';
 import type { StageQueueContext } from './SongDetail';
 
 export type OpenSong = (
@@ -25,10 +27,11 @@ interface SongRowProps {
   songKey: string;
   detail?: ReactNode;
   labels?: ReactNode;
+  tags?: string[];
   onOpen: () => void;
 }
 
-export function SongRow({ title, songKey, detail, labels, onOpen }: SongRowProps) {
+export function SongRow({ title, songKey, detail, labels, tags, onOpen }: SongRowProps) {
   return (
     <button type="button" className="list-row" onClick={onOpen}>
       <span className="list-row-main">
@@ -41,6 +44,11 @@ export function SongRow({ title, songKey, detail, labels, onOpen }: SongRowProps
                 {detail}
               </span>
             )}
+            {tags?.map((tag) => (
+              <span key={tag} className="pill">
+                {tag}
+              </span>
+            ))}
           </span>
         )}
       </span>
@@ -67,18 +75,26 @@ export function openFromSetlist(
 interface SetlistCardProps {
   service: ServicePlan;
   title: string;
-  action?: ReactNode;
   onOpenSong: OpenSong;
 }
 
 /** The songs of a service, in playing order. */
-export function SetlistCard({ service, title, action, onOpenSong }: SetlistCardProps) {
+export function SetlistCard({ service, title, onOpenSong }: SetlistCardProps) {
   const { songs } = useApp();
   return (
     <section className="list-group">
       <div className="list-head">
         <h2>{title}</h2>
-        {action}
+        <span className="row-wrap" style={{ flexWrap: 'nowrap', gap: 0 }}>
+          <PrintSetlist service={service} />
+          <WhatsAppShare
+            service={service}
+            label="Compartir por WhatsApp"
+            className="icon-circle-btn no-print"
+          >
+            <Share2 size={20} />
+          </WhatsAppShare>
+        </span>
       </div>
       {service.items.map((item, index) => {
         const song = songs.find((s) => s.id === item.songId);

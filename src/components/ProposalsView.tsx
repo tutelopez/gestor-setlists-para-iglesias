@@ -422,8 +422,9 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
                       onVote={() => void toggleProposalVote(p.id)}
                     />
                   )}
-                  {(isAdmin ||
-                    (p.proposedByUid === currentUser?.uid && p.status === 'pending')) && (
+                  {(isAdmin
+                    ? p.status !== 'pending'
+                    : p.proposedByUid === currentUser?.uid && p.status === 'pending') && (
                     <button
                       type="button"
                       className="btn btn-sm btn-icon btn-tinted"
@@ -523,8 +524,9 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
                         </button>
                       </>
                     )}
-                    {(isAdmin ||
-                      (edit.proposedByUid === currentUser?.uid && edit.status === 'pending')) && (
+                    {(isAdmin
+                      ? edit.status !== 'pending'
+                      : edit.proposedByUid === currentUser?.uid && edit.status === 'pending') && (
                       <button
                         type="button"
                         className="btn btn-sm btn-icon btn-tinted"

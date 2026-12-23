@@ -1,11 +1,11 @@
-import { CalendarClock, MessageCircle } from 'lucide-react';
+import { CalendarClock } from 'lucide-react';
 import { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { openStudySong } from '../lib/studySong';
-import { buildWhatsAppRehearsalMessage, openWhatsAppWithMessage } from '../lib/whatsapp';
 import { WEEKDAY_NAMES } from '../types';
 import { RehearsalCard } from './RehearsalCard';
 import { RehearsalConfigSheet } from './RehearsalConfigSheet';
+import { WhatsAppShare } from './WhatsAppShare';
 import { SongRow, type OpenSong } from './SongRow';
 
 const STATUS = {
@@ -16,15 +16,8 @@ const STATUS = {
 
 /** Next rehearsal: who is coming and which songs to bring ready. */
 export function RehearsalDetail({ onOpenSong }: { onOpenSong: OpenSong }) {
-  const {
-    currentUser,
-    activeGroup,
-    activeGroupId,
-    nextRehearsal,
-    rehearsalConfig,
-    rehearsalSongs,
-    songs,
-  } = useApp();
+  const { currentUser, activeGroupId, nextRehearsal, rehearsalConfig, rehearsalSongs, songs } =
+    useApp();
   const [configuring, setConfiguring] = useState(false);
   const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'superadmin';
 
@@ -58,23 +51,7 @@ export function RehearsalDetail({ onOpenSong }: { onOpenSong: OpenSong }) {
               </p>
             )}
             <div className="row-wrap">
-              <button
-                type="button"
-                className="btn btn-sm btn-tinted"
-                onClick={() =>
-                  openWhatsAppWithMessage(
-                    buildWhatsAppRehearsalMessage(
-                      nextRehearsal.date,
-                      nextRehearsal.time,
-                      toRehearse,
-                      activeGroup?.name,
-                      rehearsalConfig.notes
-                    )
-                  )
-                }
-              >
-                <MessageCircle size={18} /> WhatsApp
-              </button>
+              <WhatsAppShare className="btn btn-sm btn-tinted" />
               {isAdmin && (
                 <button
                   type="button"

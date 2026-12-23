@@ -96,7 +96,14 @@ export function ScheduleView({ target, onNavigate, onOpenSong }: ScheduleViewPro
   return (
     <div className={`split ${isDetail ? 'has-detail' : ''}`}>
       <div className="split-list stack">
-        <h1>Agenda</h1>
+        <div className="row-between">
+          <h1>Agenda</h1>
+          {isAdmin && (
+            <button type="button" className="fab no-print" onClick={() => setCreating(true)}>
+              <Plus size={22} /> Agregar
+            </button>
+          )}
+        </div>
 
         {Array.from(months, ([month, entries]) => (
           <section key={month} className="stack-sm">
@@ -157,15 +164,6 @@ export function ScheduleView({ target, onNavigate, onOpenSong }: ScheduleViewPro
         )}
       </div>
 
-      {isAdmin && (
-        <button
-          type="button"
-          className={`fab no-print ${isDetail ? 'list-only' : ''}`}
-          onClick={() => setCreating(true)}
-        >
-          <Plus size={22} /> Agregar
-        </button>
-      )}
       {creating && <NewServiceSheet onClose={() => setCreating(false)} />}
       {planning && <ServicePlanner plan={planning} onClose={() => setPlanning(null)} />}
     </div>

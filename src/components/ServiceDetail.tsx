@@ -7,8 +7,8 @@ import { leadsToReplace } from '../lib/vocals';
 import type { ServicePlan } from '../types';
 import { LeadReplacementRows } from './LeadReplacements';
 import { ServiceAnswer } from './ServiceAnswer';
-import { ShareSetlist } from './ShareSetlist';
 import { ActionSheet } from './Sheet';
+import { WhatsAppShare } from './WhatsAppShare';
 import { openFromSetlist, SetlistCard, type OpenSong } from './SongRow';
 
 const STATUS = {
@@ -44,23 +44,30 @@ export function ServiceDetail({ service, onOpenSong, onEdit, onDeleted }: Servic
   const statusOf = (role: string) => service.crewConfirmations?.[role] || 'pending';
   const confirmed = roles.filter((r) => statusOf(r) === 'confirmed').length;
   const myRoles = rolesOf(service, currentUser, users);
+  const day = (iso: string) => formatLongDate(iso).replace(',', '');
+  const dateText = service.endDate
+    ? `${day(service.date)} al ${day(service.endDate).toLowerCase()}`
+    : day(service.date);
   const hasSongs = service.items.length > 0;
 
   return (
     <div className="stack">
       <header className="row-between" style={{ alignItems: 'flex-start' }}>
         <div style={{ flex: '1 1 240px' }}>
-          <h1>{service.type === 'event' ? service.title : formatDayName(service.date)}</h1>
+          <h1>{service.type === 'event' ? service.title : dateText}</h1>
           <p className="muted" style={{ margin: '6px 0 0', fontSize: '1.0625rem' }}>
-            {service.endDate
-              ? `${formatLongDate(service.date)} al ${formatLongDate(service.endDate).toLowerCase()}`
-              : formatLongDate(service.date)}
-            , {service.time || '10:00'} hs
-            {isOver ? '' : `. ${countdownLabel(service)}`}
+            {service.type === 'event' ? `${dateText}, ` : ''}
+            {service.time || '10:00'} hs{isOver ? '' : `. ${countdownLabel(service)}`}
           </p>
+          {service.type !== 'event' && service.title && service.title !== 'Culto Dominical' && (
+            <p style={{ margin: '8px 0 0' }}>{service.title}</p>
+          )}
           {service.notes && <p style={{ margin: '8px 0 0' }}>{service.notes}</p>}
         </div>
         <div className="row-wrap no-print">
+          {isSaved && !hasSongs && (
+            <WhatsAppShare service={service} className="btn btn-tinted on-bg" />
+          )}
           {isAdmin && (
             <button type="button" className="btn btn-tinted on-bg" onClick={onEdit}>
               <Edit3 size={18} /> {hasSongs || roles.length > 0 ? 'Editar' : 'Preparar'}
@@ -93,12 +100,7 @@ export function ServiceDetail({ service, onOpenSong, onEdit, onDeleted }: Servic
       <div className="columns">
         <div className="stack">
           {hasSongs ? (
-            <SetlistCard
-              service={service}
-              title="Canciones"
-              action={<ShareSetlist service={service} />}
-              onOpenSong={onOpenSong}
-            />
+            <SetlistCard service={service} title="Canciones" onOpenSong={onOpenSong} />
           ) : (
             <section className="surface-panel stack-sm">
               <h2>Canciones</h2>

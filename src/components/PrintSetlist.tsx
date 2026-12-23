@@ -1,20 +1,14 @@
-import { Copy, MessageCircle, Printer, Share2 } from 'lucide-react';
+import { Printer } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useApp } from '../context/AppContext';
 import { getSemitoneDiff, parseAndTransposeLyrics } from '../lib/chords';
 import { formatLongDate } from '../lib/dates';
-import {
-  buildWhatsAppSetlistMessage,
-  copyTextToClipboard,
-  openWhatsAppWithMessage,
-} from '../lib/whatsapp';
 import type { ServicePlan } from '../types';
 import { ChordSheet } from './ChordSheet';
-import { ActionSheet, type SheetAction } from './Sheet';
 
 /** Every song of a service with its chords, in the key of the day. */
-export function PrintableSetlist({ service }: { service: ServicePlan }) {
+function PrintableSetlist({ service }: { service: ServicePlan }) {
   const { songs, activeGroup, churchSettings } = useApp();
   return (
     <div className="print-only">
@@ -50,10 +44,8 @@ export function PrintableSetlist({ service }: { service: ServicePlan }) {
   );
 }
 
-/** Share button with its sheet: WhatsApp, copy as text, or PDF with chords. */
-export function ShareSetlist({ service }: { service: ServicePlan }) {
-  const { songs, activeGroup, showToast } = useApp();
-  const [open, setOpen] = useState(false);
+/** Button that prints the setlist with its chords, or saves it as a PDF. */
+export function PrintSetlist({ service }: { service: ServicePlan }) {
   const [printing, setPrinting] = useState(false);
 
   useEffect(() => {
@@ -69,44 +61,16 @@ export function ShareSetlist({ service }: { service: ServicePlan }) {
     };
   }, [printing]);
 
-  const message = () => buildWhatsAppSetlistMessage(service, songs, activeGroup?.name);
-  const options: SheetAction[] = [
-    {
-      icon: MessageCircle,
-      title: 'WhatsApp',
-      detail: 'La lista con los tonos y quién canta',
-      run: () => openWhatsAppWithMessage(message()),
-    },
-    {
-      icon: Copy,
-      title: 'Copiar texto',
-      detail: 'Para pegarlo donde quieras',
-      run: async () => {
-        const ok = await copyTextToClipboard(message());
-        showToast(ok ? 'Mensaje copiado' : 'No se pudo copiar', ok ? 'ok' : 'err');
-      },
-    },
-    {
-      icon: Printer,
-      title: 'PDF con acordes',
-      detail: 'Para imprimir o guardar',
-      run: () => setPrinting(true),
-    },
-  ];
-
   return (
     <>
       <button
         type="button"
         className="icon-circle-btn no-print"
-        aria-label="Compartir canciones"
-        onClick={() => setOpen(true)}
+        aria-label="Imprimir o guardar en PDF con acordes"
+        onClick={() => setPrinting(true)}
       >
-        <Share2 size={20} />
+        <Printer size={20} />
       </button>
-      {open && (
-        <ActionSheet title="Compartir canciones" actions={options} onClose={() => setOpen(false)} />
-      )}
       {printing && createPortal(<PrintableSetlist service={service} />, document.body)}
     </>
   );

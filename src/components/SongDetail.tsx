@@ -364,38 +364,40 @@ export function SongDetail({
           )}
 
           <h1 className="print-only">{song.title}</h1>
-          <p className="muted" style={{ margin: 0 }}>
-            {song.artist}, {song.tempo === 'rapida' ? 'rápida' : 'lenta'}
-            {song.bpm ? `, ${song.bpm} BPM` : ''}. Tono original: {song.originalKey}
-          </p>
+          <div className="row-wrap" style={{ gap: 12 }}>
+            <p className="muted" style={{ margin: 0 }}>
+              {song.artist}, {song.tempo === 'rapida' ? 'rápida' : 'lenta'}
+              {song.bpm ? `, ${song.bpm} BPM` : ''}. Tono original: {song.originalKey}
+            </p>
 
-          {/* Each singer's key (tap to switch) */}
-          {Boolean(song.vocalists?.length) && (
-            <div className="row-wrap no-print">
-              {song.vocalists?.map((v) => (
-                <button
-                  key={v.name}
-                  type="button"
-                  className={`chip ${v.key === concertKey ? 'active' : ''}`}
-                  aria-pressed={v.key === concertKey}
-                  aria-label={`Ver en el tono de ${v.name}: ${v.key}`}
-                  onClick={() => setSemitones(getSemitoneDiff(song.originalKey, v.key))}
-                >
-                  {v.name} en {v.key}
-                </button>
-              ))}
-            </div>
-          )}
+            {/* Each singer's key (tap to switch) */}
+            {Boolean(song.vocalists?.length) && (
+              <div className="row-wrap no-print">
+                {song.vocalists?.map((v) => (
+                  <button
+                    key={v.name}
+                    type="button"
+                    className={`chip ${v.key === concertKey ? 'current' : ''}`}
+                    aria-pressed={v.key === concertKey}
+                    aria-label={`Ver en el tono de ${v.name}: ${v.key}`}
+                    onClick={() => setSemitones(getSemitoneDiff(song.originalKey, v.key))}
+                  >
+                    {v.name} en {v.key}
+                  </button>
+                ))}
+              </div>
+            )}
 
-          {song.tags && song.tags.length > 0 && (
-            <div className="row-wrap no-print" style={{ gap: 6 }}>
-              {song.tags.map((tag) => (
-                <span key={tag} className="pill">
-                  {tag}
-                </span>
-              ))}
-            </div>
-          )}
+            {song.tags && song.tags.length > 0 && (
+              <div className="row-wrap no-print">
+                {song.tags.map((tag) => (
+                  <span key={tag} className="pill">
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
 
           {/* Rehearsal Note Strip */}
           {song.rehearsalNotes?.trim() && (
@@ -492,7 +494,7 @@ export function SongDetail({
               </button>
             )}
 
-            <span style={{ flex: 1 }} />
+            <span className="phone-only" style={{ flex: 1 }} />
 
             {isAdmin && (
               <button
@@ -518,9 +520,10 @@ export function SongDetail({
               type="button"
               className={`btn btn-sm phone-only ${showSettings ? 'btn-ink' : 'btn-tinted'}`}
               aria-expanded={showSettings}
+              aria-label="Ajustes"
               onClick={() => setShowSettings((v) => !v)}
             >
-              <SlidersHorizontal size={18} /> Ajustes
+              <SlidersHorizontal size={18} /> {!isAdmin && 'Ajustes'}
             </button>
           </div>
 

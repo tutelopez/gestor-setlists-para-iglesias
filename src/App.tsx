@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Clock, LogOut, Radio } from 'lucide-react';
+import { serviceIdFromUrl } from './lib/whatsapp';
 import { AppProvider, useApp } from './context/AppContext';
 import { AuthGate } from './components/AuthGate';
 import { Header, type AppTab } from './components/Header';
@@ -11,11 +12,26 @@ import { ScheduleView, type AgendaTarget } from './components/ScheduleView';
 import type { Song } from './types';
 
 function MainShell() {
-  const { loading, currentUser, songs, services, liveSession, churchSettings, logout, toast } =
-    useApp();
-  const [activeTab, setActiveTab] = useState<AppTab>('home');
+  const {
+    loading,
+    currentUser,
+    songs,
+    services,
+    liveSession,
+    churchSettings,
+    logout,
+    toast,
+    activeGroupId,
+    setActiveGroupId,
+  } = useApp();
+  const [activeTab, setActiveTab] = useState<AppTab>(() =>
+    serviceIdFromUrl(window.location.search) ? 'schedule' : 'home'
+  );
   // Kept here so that closing the atril returns to the same screen
-  const [agendaTarget, setAgendaTarget] = useState<AgendaTarget | null>(null);
+  const [agendaTarget, setAgendaTarget] = useState<AgendaTarget | null>(() => {
+    const id = serviceIdFromUrl(window.location.search);
+    return id ? { kind: 'service', id } : null;
+  });
   const [songsSection, setSongsSection] = useState<SongsSection>('repertoire');
   const [openSongState, setOpenSongState] = useState<{
     songId: string;
@@ -47,6 +63,16 @@ function MainShell() {
     });
   }, [followingLeader, liveSession, services, currentUser?.uid]);
 
+  // A shared link opens one service, in its own group; it is used once, after signing in
+  const isApproved = currentUser?.status === 'approved';
+  useEffect(() => {
+    const id = serviceIdFromUrl(window.location.search);
+    const linked = id && isApproved ? services.find((s) => s.id === id) : undefined;
+    if (!linked) return;
+    if (linked.groupId !== activeGroupId) setActiveGroupId(linked.groupId);
+    window.history.replaceState(null, '', window.location.pathname);
+  }, [isApproved, services, activeGroupId, setActiveGroupId]);
+
   if (loading) {
     return (
       <div className="auth-page">
@@ -62,16 +88,17 @@ function MainShell() {
   if (currentUser.status !== 'approved') {
     return (
       <div className="auth-page">
-        <div className="auth-card surface-panel stack" style={{ textAlign: 'center', alignItems: 'center' }}>
+        <div
+          className="auth-card surface-panel stack"
+          style={{ textAlign: 'center', alignItems: 'center' }}
+        >
           <img
             src={churchSettings.logoUrl || '/ipc-logo.jpg'}
             alt={churchSettings.churchName}
             style={{ width: 64, height: 64, borderRadius: 16, objectFit: 'cover' }}
           />
           <Clock size={30} color="var(--accent-text)" />
-          <h2>
-            {currentUser.status === 'pending' ? 'Solicitud enviada' : 'Acceso no autorizado'}
-          </h2>
+          <h2>{currentUser.status === 'pending' ? 'Solicitud enviada' : 'Acceso no autorizado'}</h2>
           <p className="muted" style={{ margin: 0, fontSize: '0.92rem' }}>
             {currentUser.status === 'pending'
               ? `Hola ${currentUser.displayName}, un líder de ${churchSettings.churchName} aprobará tu ingreso pronto.`
@@ -175,8 +202,16 @@ function MainShell() {
           <div className="live-bar no-print">
             <div className="row-wrap" style={{ flex: 1, minWidth: 0, flexWrap: 'nowrap' }}>
               <span className="live-dot" />
-              <span style={{ fontSize: '0.9rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                <strong>En vivo:</strong> {liveSession.leaderName} dirige <strong>{liveSong.title}</strong>
+              <span
+                style={{
+                  fontSize: '0.9rem',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                <strong>En vivo:</strong> {liveSession.leaderName} dirige{' '}
+                <strong>{liveSong.title}</strong>
               </span>
             </div>
             <button
@@ -190,7 +225,9 @@ function MainShell() {
                 handleOpenSong(
                   liveSong,
                   liveSession.songKey,
-                  svc ? { serviceId: svc.id, items: svc.items, index: liveSession.songIndex } : null,
+                  svc
+                    ? { serviceId: svc.id, items: svc.items, index: liveSession.songIndex }
+                    : null,
                   true
                 );
               }}

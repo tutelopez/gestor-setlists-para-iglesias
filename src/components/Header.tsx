@@ -29,7 +29,6 @@ export function Header({ activeTab, onSelectTab }: HeaderProps) {
     activeGroupId,
     setActiveGroupId,
     proposals,
-    rehearsalSongs,
     songEdits,
     users,
     churchSettings,
@@ -48,9 +47,6 @@ export function Header({ activeTab, onSelectTab }: HeaderProps) {
   const pendingProposalsCount =
     proposals.filter(
       (p) => p.status === 'pending' && (!activeGroupId || p.groupId === activeGroupId)
-    ).length +
-    rehearsalSongs.filter(
-      (s) => s.status === 'studying' && (!activeGroupId || s.groupId === activeGroupId)
     ).length +
     songEdits.filter(
       (e) => e.status === 'pending' && (!activeGroupId || e.groupId === activeGroupId)
@@ -71,7 +67,12 @@ export function Header({ activeTab, onSelectTab }: HeaderProps) {
   const tabs = [
     { id: 'home' as const, label: 'Inicio', icon: Home, count: 0 },
     { id: 'schedule' as const, label: 'Agenda', icon: Calendar, count: 0 },
-    { id: 'songs' as const, label: 'Canciones', icon: Music, count: pendingProposalsCount },
+    {
+      id: 'songs' as const,
+      label: 'Canciones',
+      icon: Music,
+      count: isAdmin ? pendingProposalsCount : 0,
+    },
     {
       id: 'more' as const,
       label: isAdmin ? 'Equipo' : 'Perfil',

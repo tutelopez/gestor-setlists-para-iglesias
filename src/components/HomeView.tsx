@@ -16,7 +16,6 @@ import { DateTile } from './DateTile';
 import { LeadReplacementRows } from './LeadReplacements';
 import { RehearsalCard } from './RehearsalCard';
 import { ServiceAnswer } from './ServiceAnswer';
-import { ShareSetlist } from './ShareSetlist';
 import { openFromSetlist, SetlistCard, type OpenSong } from './SongRow';
 import { openStudySong } from '../lib/studySong';
 
@@ -306,8 +305,7 @@ export function HomeView({
           {hasSongs && (
             <SetlistCard
               service={service}
-              title={isToday ? 'Canciones de hoy' : 'Canciones del servicio'}
-              action={<ShareSetlist service={service} />}
+              title={isToday ? 'Canciones de hoy' : 'Canciones'}
               onOpenSong={onOpenSong}
             />
           )}
