@@ -1,8 +1,10 @@
-import { CalendarClock } from 'lucide-react';
+import { CalendarClock, ListMusic } from 'lucide-react';
 import { useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { isForNextRehearsal } from '../lib/rehearsal';
 import { openStudySong } from '../lib/studySong';
 import { WEEKDAY_NAMES } from '../types';
+import { BuildSetlistSheet } from './BuildSetlistSheet';
 import { RehearsalCard } from './RehearsalCard';
 import { RehearsalConfigSheet } from './RehearsalConfigSheet';
 import { WhatsAppShare } from './WhatsAppShare';
@@ -15,14 +17,22 @@ const STATUS = {
 };
 
 /** Next rehearsal: who is coming and which songs to bring ready. */
-export function RehearsalDetail({ onOpenSong }: { onOpenSong: OpenSong }) {
+export function RehearsalDetail({
+  onOpenSong,
+  onOpenService,
+}: {
+  onOpenSong: OpenSong;
+  onOpenService: (id: string) => void;
+}) {
   const { currentUser, activeGroupId, nextRehearsal, rehearsalConfig, rehearsalSongs, songs } =
     useApp();
   const [configuring, setConfiguring] = useState(false);
+  const [building, setBuilding] = useState(false);
   const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'superadmin';
 
   const toRehearse = rehearsalSongs.filter(
-    (rs) => (!activeGroupId || rs.groupId === activeGroupId) && rs.status === 'studying'
+    (rs) =>
+      (!activeGroupId || rs.groupId === activeGroupId) && isForNextRehearsal(rs, nextRehearsal)
   );
   const attendance = Object.entries(
     rehearsalConfig.attendanceDate === nextRehearsal.date ? rehearsalConfig.attendance || {} : {}
@@ -66,7 +76,14 @@ export function RehearsalDetail({ onOpenSong }: { onOpenSong: OpenSong }) {
         </div>
 
         <div className="stack">
-          {toRehearse.length > 0 && (
+          {toRehearse.length === 0 ? (
+            <section className="surface-panel stack-sm">
+              <h2>Canciones para ensayar</h2>
+              <p className="muted" style={{ margin: 0 }}>
+                Todavía no hay. Se proponen en Canciones, en la parte Nuevas.
+              </p>
+            </section>
+          ) : (
             <section className="list-group">
               <div className="list-head">
                 <h2>Canciones para ensayar</h2>
@@ -80,6 +97,17 @@ export function RehearsalDetail({ onOpenSong }: { onOpenSong: OpenSong }) {
                   onOpen={() => openStudySong(rs, songs, onOpenSong)}
                 />
               ))}
+              {isAdmin && (
+                <div className="list-row">
+                  <button
+                    type="button"
+                    className="btn btn-ink btn-block"
+                    onClick={() => setBuilding(true)}
+                  >
+                    <ListMusic size={18} /> Armar la setlist
+                  </button>
+                </div>
+              )}
             </section>
           )}
 
@@ -106,6 +134,15 @@ export function RehearsalDetail({ onOpenSong }: { onOpenSong: OpenSong }) {
         </div>
       </div>
 
+      {building && (
+        <BuildSetlistSheet
+          onClose={() => setBuilding(false)}
+          onDone={(service) => {
+            // Another group's service isn't in the agenda being shown
+            if (service.groupId === activeGroupId) onOpenService(service.id);
+          }}
+        />
+      )}
       {configuring && <RehearsalConfigSheet onClose={() => setConfiguring(false)} />}
     </div>
   );

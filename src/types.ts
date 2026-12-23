@@ -284,7 +284,13 @@ export interface RehearsalConfig {
 }
 
 export type RehearsalSongKind = 'new_song' | 'repertoire_practice';
-export type RehearsalSongStatus = 'studying' | 'promoted' | 'practiced';
+/** 'proposed' until the leader accepts it ('studying') or not ('rejected'). */
+export type RehearsalSongStatus =
+  | 'proposed'
+  | 'studying'
+  | 'promoted'
+  | 'practiced'
+  | 'rejected';
 
 export interface RehearsalSong {
   id: string;

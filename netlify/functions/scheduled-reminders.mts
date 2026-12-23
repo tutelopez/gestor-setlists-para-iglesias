@@ -1,4 +1,5 @@
 import type { Config } from '@netlify/functions';
+import { rehearsalAfter } from '../../src/lib/dates.ts';
 import { warmupRecipients } from '../../src/lib/vocals.ts';
 
 /**
@@ -626,11 +627,17 @@ export default async () => {
         if (startMs) {
           const minsUntil = (startMs - nowMs) / 60000;
           if (minsUntil >= 0 && minsUntil <= 135) {
+            // Songs left for a later rehearsal are not for today
+            const following = rehearsalAfter(
+              (effectiveDate === overrideNewDate && overrideOrigDate) || effectiveDate,
+              effectiveDate
+            );
             const newSongsToStudy = rehSongDocs
               .filter(
                 (rs) =>
                   strVal(rs.fields, 'groupId') === groupId &&
                   strVal(rs.fields, 'status') === 'studying' &&
+                  strVal(rs.fields, 'rehearsalDate') < following &&
                   strVal(rs.fields, 'kind') === 'new_song'
               )
               .map((rs) => `${strVal(rs.fields, 'title')} (${strVal(rs.fields, 'suggestedKey')})`)

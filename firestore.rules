@@ -217,7 +217,7 @@ service cloud.firestore {
     //   - note: string | null (optional, <= 1000 chars)
     //   - rehearsalDate: string (required, ISO 8601 / YYYY-MM-DD, <= 64 chars)
     //   - postponedCount: number (required, 0..100)
-    //   - status: string (required, enum: 'studying' | 'promoted' | 'practiced')
+    //   - status: string (required, enum: 'proposed' | 'studying' | 'promoted' | 'practiced' | 'rejected')
     //   - votes: list<string> | null (optional, <= 200 items)
     //   - studiedByUids: list<string> | null (optional, <= 200 items)
     //   - proposedByUid: string (required, immutable, 1..128 chars)
@@ -808,7 +808,7 @@ service cloud.firestore {
              data.postponedCount is number &&
              data.postponedCount >= 0 &&
              data.postponedCount <= 100 &&
-             data.status in ['studying', 'promoted', 'practiced'] &&
+             data.status in ['proposed', 'studying', 'promoted', 'practiced', 'rejected'] &&
              isValidOptionalList(data, 'votes', 200) &&
              isValidOptionalList(data, 'studiedByUids', 200) &&
              isNonEmptyString(data.proposedByUid, 128) &&
@@ -1146,14 +1146,16 @@ service cloud.firestore {
       // All approved users can read rehearsal & study songs.
       allow read: if isApprovedUser();
 
-      // Any approved user can propose/add a rehearsal song in 'studying' status under their own UID.
+      // Any approved user can propose a song under their own UID; only the leader's songs go
+      // straight to the rehearsal. An admin also moves here older proposals made by others.
       allow create: if isApprovedUser() &&
                        isValidRehearsalSong(request.resource.data, itemId) &&
-                       request.resource.data.proposedByUid == request.auth.uid &&
-                       request.resource.data.status == 'studying';
+                       (isApprovedAdmin() ||
+                        (request.resource.data.proposedByUid == request.auth.uid &&
+                         request.resource.data.status == 'proposed'));
 
       // Approved admin/superadmin can perform full validated updates (preserving immutable fields);
-      // any approved user can cast/toggle votes or mark studied progress on a 'studying' item
+      // any approved user can cast/toggle votes or mark studied progress on a 'proposed' or 'studying' item
       // (modifying ONLY votes, studiedByUids, and updatedAt).
       allow update: if isValidRehearsalSong(request.resource.data, itemId) &&
                        areImmutableFieldsUnchanged([
@@ -1161,17 +1163,17 @@ service cloud.firestore {
                        ]) && (
                          isApprovedAdmin() ||
                          (isApprovedUser() &&
-                          resource.data.status == 'studying' &&
+                          resource.data.status in ['proposed', 'studying'] &&
                           request.resource.data.diff(resource.data).affectedKeys()
                             .hasOnly(['votes', 'studiedByUids', 'updatedAt']))
                        );
 
       // Approved admin/superadmin can delete any rehearsal song;
-      // proposer can delete their own item while still in 'studying' status.
+      // proposer can delete their own item until it leaves the rehearsal.
       allow delete: if isApprovedAdmin() ||
                        (isApprovedUser() &&
                         resource.data.proposedByUid == request.auth.uid &&
-                        resource.data.status == 'studying');
+                        resource.data.status in ['proposed', 'studying', 'rejected']);
     }
 
     // 12. Song Edits (Musician-proposed chord/lyric/key/arrangement edits on repertoire songs)

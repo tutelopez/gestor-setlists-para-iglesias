@@ -37,3 +37,13 @@ export function groupsOnApproval(
   const group = [user.requestedGroupId, leaderGroupId].find(exists);
   return group ? [group] : [];
 }
+
+/** Groups whose services a leader prepares: all of them for the superadmin. */
+export function groupsLedBy(
+  user: Pick<UserProfile, 'uid' | 'role' | 'groupIds'>,
+  groups: WorshipGroup[]
+): WorshipGroup[] {
+  if (user.role === 'superadmin') return groups;
+  if (user.role !== 'admin') return [];
+  return groups.filter((g) => g.adminId === user.uid || user.groupIds.includes(g.id));
+}

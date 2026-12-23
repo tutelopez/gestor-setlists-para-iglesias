@@ -14,6 +14,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { isIOSDevice, isStandalonePWA } from '../lib/push';
 import { logoSrc } from '../lib/brand';
+import { groupsLedBy } from '../lib/members';
 
 export type AppTab = 'home' | 'schedule' | 'songs' | 'more';
 
@@ -29,7 +30,7 @@ export function Header({ activeTab, onSelectTab }: HeaderProps) {
     activeGroup,
     activeGroupId,
     setActiveGroupId,
-    proposals,
+    songProposals,
     songEdits,
     users,
     churchSettings,
@@ -55,8 +56,8 @@ export function Header({ activeTab, onSelectTab }: HeaderProps) {
   const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'superadmin';
 
   const pendingProposalsCount =
-    proposals.filter(
-      (p) => p.status === 'pending' && (!activeGroupId || p.groupId === activeGroupId)
+    songProposals.filter(
+      (p) => p.status === 'proposed' && (!activeGroupId || p.groupId === activeGroupId)
     ).length +
     songEdits.filter(
       (e) => e.status === 'pending' && (!activeGroupId || e.groupId === activeGroupId)
@@ -64,11 +65,9 @@ export function Header({ activeTab, onSelectTab }: HeaderProps) {
   const pendingUsersCount = isAdmin ? users.filter((u) => u.status === 'pending').length : 0;
 
   const visibleGroups =
-    currentUser?.role === 'superadmin'
-      ? groups
-      : currentUser?.role === 'admin'
-        ? groups.filter((g) => g.adminId === currentUser.uid || currentUser.groupIds.includes(g.id))
-        : groups.filter((g) => currentUser?.groupIds.includes(g.id) || groups.length > 0);
+    currentUser && isAdmin
+      ? groupsLedBy(currentUser, groups)
+      : groups.filter((g) => currentUser?.groupIds.includes(g.id) || groups.length > 0);
 
   const visibleNotifications = notifications.filter(
     (n) => n.groupId === 'all' || !activeGroupId || n.groupId === activeGroupId
@@ -188,9 +187,7 @@ export function Header({ activeTab, onSelectTab }: HeaderProps) {
                 >
                   <div className="list-row-main">
                     <div className="list-row-title">{g.name}</div>
-                    <div className="list-row-sub">
-                      {g.description || 'Equipo de alabanza'}
-                    </div>
+                    <div className="list-row-sub">{g.description || 'Equipo de alabanza'}</div>
                   </div>
                   {active && <Check size={18} color="var(--accent-text)" />}
                 </button>

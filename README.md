@@ -29,7 +29,7 @@ Desarrollada inicialmente para **Iglesia Puerta del Cielo (IPC)** y estructurada
    - Planifica cultos dominicales y eventos especiales (incluyendo eventos de varios días).
    - Configura el día semanal fijo de ensayo y cambios excepcionales por única vez.
    - Dirige el **Atril en Vivo** sincronizando en tiempo real a los músicos conectados.
-   - Aprueba propuestas del domingo, sube canciones nuevas ensayadas al repertorio y acepta arreglos de tono/acordes/letra propuestos por músicos.
+   - Decide qué propuestas van al ensayo, arma la setlist de cualquier servicio con lo ensayado y acepta arreglos de tono/acordes/letra propuestos por músicos.
    - Envía notificaciones push personalizadas y configura los **12 avisos automáticos + horario silencioso**.
 3. **Integrante (Músico)**:
    - Al entrar elige perfil (Líder o Músico) e ingresa con **Google** o **Correo/Contraseña** (con recuperación de clave).
@@ -70,15 +70,16 @@ Desarrollada inicialmente para **Iglesia Puerta del Cielo (IPC)** y estructurada
 - **Día de ensayo semanal fijo** configurado por el líder (ej. todos los sábados 18:30 hs) + **cambio excepcional por única vez** con motivo que revierte automáticamente al día fijo una vez pasada la fecha.
 - **Asistencia al ensayo (`Voy` / `Llego tarde` / `No puedo`)** con resumen y lista de integrantes por instrumento visible en **Inicio** y en **Agenda → Ensayo**.
 - **Pipeline de canciones nuevas para estudiar en casa**:
-  - Los músicos proponen canciones nuevas (no entran aún al repertorio oficial).
+  - Los músicos proponen y el líder acepta: recién ahí la canción entra al ensayo y se avisa a todos. Lo que agrega el líder entra directo.
   - Aparecen en **Inicio** de todos los músicos y del líder antes del ensayo.
   - Check personal **"Ya la estudié"** por músico con contador y nombres de quienes ya la prepararon.
-  - En el ensayo, el líder puede **Editar acordes y letra**, **Incluir al repertorio**, **+ Estrenar domingo** (incorpora al repertorio y agrega directo a la setlist del próximo domingo en 1 toque), **Posponer** al siguiente ensayo (`postponedCount`), o **Eliminar**.
+  - El líder puede **Editar letra y acordes**, **dejarla para el próximo ensayo** (`postponedCount`) o **quitarla**.
+- **Del ensayo a la setlist (`BuildSetlistSheet.tsx`)**: terminado el ensayo, el líder marca las canciones que quedaron listas y las pasa a cualquier servicio por venir de sus grupos (domingo o evento), o a uno que crea ahí mismo. Las nuevas entran al repertorio; las demás quedan para el próximo ensayo o para otro servicio. Todo se guarda en un solo lote. Las reglas de fechas están en `src/lib/rehearsal.ts`.
 
 ### 5. Propuestas y Arreglos Colaborativos (`ProposalsView.tsx`)
 En **Canciones → Nuevas**, por secciones:
-- **Ensayo**: canciones nuevas en estudio + canciones del repertorio pedidas para repasar (con votos `▲`).
-- **Domingo**: canciones del repertorio sugeridas para la próxima setlist dominical (con votos `▲` y aprobación directa del líder a la setlist).
+- **Propuestas**: canciones nuevas o del repertorio, con votos. El líder las manda al ensayo o las descarta.
+- **Para ensayar**: las aceptadas para el próximo ensayo, y aparte las que quedaron para otro.
 - **Arreglos**: cambios de tonalidad, acordes, notas de ensayo o letra sobre canciones existentes del repertorio. El líder ve una vista previa formateada con `<ChordSheet />` y al tocar **Aceptar cambio** actualiza `songs/{songId}` (y las próximas setlists afectadas si cambió el tono) en tiempo real para todos los dispositivos.
 
 ### 6. Sistema de Notificaciones Push (15 Flujos + Preferencias + Horario Silencioso)
@@ -91,7 +92,7 @@ Combina **notificaciones en la campana en tiempo real** (`notifications/{notifId
 - **4 exclusivos para el Líder (`targetAudience: 'leaders'`)**:
   1. Alerta inmediata de baja (*"No puedo"*) en domingo o ensayo.
   2. Nueva solicitud de ingreso al grupo.
-  3. Nueva propuesta recibida (canción para domingo, repaso en ensayo o arreglo de canción).
+  3. Nueva propuesta recibida (canción para el ensayo o arreglo de canción).
   4. Resumen automático **24h antes** del servicio y del ensayo (confirmados, bajas y pendientes).
 - **3 dirigidos a cada Músico (`targetAudience: 'uids'`)**:
   5. Asignación de servicio (*"Te toca servir"* al asignar un rol en Agenda).
@@ -100,7 +101,7 @@ Combina **notificaciones en la campana en tiempo real** (`notifications/{notifId
 - **5 para Todos (`targetAudience: 'all'`)**:
   8. Setlist del domingo publicada o modificada (controlable con casilla al guardar en Agenda).
   9. Cambio excepcional de día u horario de ensayo.
-  10. Canción nueva agregada para estudiar en casa.
+  10. Canción nueva aceptada para estudiar en casa.
   11. *"El líder inició el Atril en Vivo"* (solo al iniciar transmisión, sin spam al cambiar de canción).
   12. Arreglo o tonalidad actualizada en una canción programada para esta semana.
 - **Control y anti-spam**:
@@ -179,13 +180,13 @@ Existen **15 colecciones** protegidas por `firestore.rules` (todas con default-d
 2. `groups/{groupId}` — Grupos de alabanza (`adminId`, `memberIds`, límite de 3 por admin).
 3. `songs/{songId}` — Repertorio oficial (`originalKey`, `tempo: 'lenta' | 'rapida'`, `bpm`, `lyricsChords`, `rehearsalNotes`, `youtubeUrl` (audio de referencia, de cualquier sitio), `vocalists: [{ name, key }]` con la voz habitual primero, `tags`, `timesPlayed`).
 4. `services/{serviceId}` — Cultos dominicales y eventos especiales (`type: 'sunday' | 'event'`, `date`, `endDate`, `time`, `items: [{ songId, key, leadVocal, order, notes }]`, donde `order` es el orden de las partes solo para ese servicio, ej. `['Verso 1', 'Coro', 'Coro']`, `crew`, `crewConfirmations`, `autoNotifyEnabled`, `reminderSentAt`, `leaderSummarySentAt`, `pendingNudgeSentAt`, `vocalWarmupSentAt`).
-5. `proposals/{proposalId}` — Propuestas de canciones del repertorio para el próximo domingo (`votes`, `status`).
+5. `proposals/{proposalId}` — Propuestas del formulario anterior ("para el domingo"). Ya no se crean; las pendientes se ven como propuestas para el ensayo.
 6. `liveSessions/{groupId}` — Sesión en vivo del Atril (`active`, `leaderUid`, `songId`, `songKey`, `songIndex`).
 7. `churchSettings/{settingId}` — Branding público (`default`: `churchName`, `subtitle`, `logoUrl`, `accentColor`; lectura pública para pantalla de login).
 8. `notifications/{notifId}` — Historial de avisos (`groupId`, `targetAudience: 'all' | 'leaders' | 'uids'`, `targetUids`, `category`, `senderUid`, `senderName`).
 9. `pushTokens/{tokenId}` — Tokens FCM por usuario/dispositivo (`uid`, `token`, `groupId`, `platform`).
 10. `rehearsalConfigs/{groupId}` — Día semanal fijo (`weekday: 0..6`, `time`), cambio por única vez (`overrideOriginalDate`, `overrideNewDate`, `overrideNewTime`, `overrideReason`), `attendanceDate`, `attendance` map y dedupe de recordatorios (`lastReminderForDate`, `lastLeaderSummaryForDate`).
-11. `rehearsalSongs/{itemId}` — Canciones nuevas en estudio (`kind: 'new_song'`) y repasos (`kind: 'repertoire_practice'`), con `votes`, `studiedByUids`, `postponedCount` y `status: 'studying' | 'promoted' | 'practiced'`.
+11. `rehearsalSongs/{itemId}` — Canciones nuevas en estudio (`kind: 'new_song'`) y repasos (`kind: 'repertoire_practice'`), con `votes`, `studiedByUids`, `postponedCount` y `status: 'proposed' | 'studying' | 'promoted' | 'practiced' | 'rejected'`.
 12. `songEdits/{editId}` — Propuestas de arreglo sobre canciones del repertorio (`songId`, `originalKey`, `proposedKey`, `originalLyricsChords`, `proposedLyricsChords`, `summaryNote`, `status: 'pending' | 'accepted' | 'rejected'`).
 13. `notificationPrefs/{groupId}` — Preferencias del grupo para los 12 avisos automáticos + `quietHoursEnabled`, `quietStart`, `quietEnd`.
 14. `unavailability/{entryId}` — Fechas en que un integrante no puede servir (`uid`, `startDate`, `endDate`, `reason`). Solo las leen esa persona y los líderes: un músico debe consultar con `where('uid', '==', suUid)`.
