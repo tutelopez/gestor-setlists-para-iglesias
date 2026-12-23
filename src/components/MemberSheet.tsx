@@ -1,6 +1,7 @@
 import { Check, UserX } from 'lucide-react';
 import { useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { BusyButton } from './Busy';
 import type { UserProfile, UserRole } from '../types';
 import { RolePicker } from './RolePicker';
 import { Sheet } from './Sheet';
@@ -88,13 +89,15 @@ export function MemberSheet({ member, onClose }: { member: UserProfile; onClose:
           </div>
         )}
 
-        <button
+        <BusyButton
           type="submit"
           className="btn btn-primary btn-block"
-          disabled={saving || groupIds.length === 0 || Boolean(member.instrument && !instrument)}
+          disabled={groupIds.length === 0 || Boolean(member.instrument && !instrument)}
+          busy={saving}
+          busyLabel="Guardando..."
         >
-          {saving ? 'Guardando...' : 'Guardar'}
-        </button>
+          Guardar
+        </BusyButton>
       </form>
       <button
         type="button"

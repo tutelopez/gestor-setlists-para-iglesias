@@ -4,6 +4,7 @@ import { parseAndTransposeLyrics } from '../lib/chords';
 import { MAX_ORDER_LENGTH, splitSongParts } from '../lib/songOrder';
 import type { Song } from '../types';
 import { Sheet } from './Sheet';
+import { BusyButton } from './Busy';
 
 interface SongOrderSheetProps {
   song: Song;
@@ -38,9 +39,9 @@ export function SongOrderSheet({ song, order, saveLabel, onSave, onClose }: Song
           arriba de cada una, por ejemplo [Verso 1], [Coro] o [Puente].
         </p>
         {order && (
-          <button type="button" className="btn btn-tinted btn-block" onClick={() => onSave()}>
+          <BusyButton className="btn btn-tinted btn-block" onClick={() => onSave()}>
             Quitar el orden guardado
-          </button>
+          </BusyButton>
         )}
       </Sheet>
     );
@@ -114,14 +115,14 @@ export function SongOrderSheet({ song, order, saveLabel, onSave, onClose }: Song
             ))}
           </div>
         </div>
-        <button
-          type="button"
+        <BusyButton
           className="btn btn-primary btn-block"
           disabled={steps.length === 0}
+          busyLabel="Guardando..."
           onClick={() => onSave(isWritten ? undefined : steps)}
         >
           {saveLabel}
-        </button>
+        </BusyButton>
         {!isWritten && (
           <button
             type="button"

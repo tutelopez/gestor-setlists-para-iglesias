@@ -1,21 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { LogOut, MailCheck } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { BusyButton } from './Busy';
 
 /** A new account confirms its email before the leaders get its request. */
 export function VerifyEmail() {
   const { unverifiedEmail, resendVerification, checkEmailVerified, logout } = useApp();
   const [message, setMessage] = useState('');
-  const [busy, setBusy] = useState(false);
 
   const run = async (action: () => Promise<string>) => {
-    setBusy(true);
     try {
       setMessage(await action());
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Algo falló. Intenta de nuevo.');
-    } finally {
-      setBusy(false);
     }
   };
 
@@ -50,26 +47,22 @@ export function VerifyEmail() {
             {message}
           </p>
         )}
-        <button
-          type="button"
+        <BusyButton
           className="btn btn-primary btn-block"
-          disabled={busy}
           onClick={() =>
-            void run(async () =>
+            run(async () =>
               (await checkEmailVerified()) ? '' : 'Todavía no está confirmado. Abre el enlace del correo.'
             )
           }
         >
           Ya lo confirmé
-        </button>
-        <button
-          type="button"
+        </BusyButton>
+        <BusyButton
           className="btn btn-block"
-          disabled={busy}
-          onClick={() => void run(() => resendVerification().then(() => 'Te enviamos otro correo.'))}
+          onClick={() => run(() => resendVerification().then(() => 'Te enviamos otro correo.'))}
         >
           Enviar otro correo
-        </button>
+        </BusyButton>
         <button type="button" className="btn btn-tinted" onClick={() => void logout()}>
           <LogOut size={16} /> Usar otra cuenta
         </button>

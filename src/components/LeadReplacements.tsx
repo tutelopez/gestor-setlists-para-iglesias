@@ -1,5 +1,6 @@
 import { Mic2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { BusyButton } from './Busy';
 import { leadsToReplace } from '../lib/vocals';
 import type { ServicePlan } from '../types';
 
@@ -20,15 +21,15 @@ export function LeadReplacementRows({ service }: { service: ServicePlan }) {
         </div>
       </div>
       {options.map((v) => (
-        <button
+        <BusyButton
           key={v.name}
-          type="button"
           className="btn btn-sm btn-ink"
           aria-label={`${v.name} canta ${song.title} en ${v.key}`}
-          onClick={() => void replaceLeadVocal(service.id, index, v.name)}
+          icon={<Mic2 size={15} />}
+          onClick={() => replaceLeadVocal(service.id, index, v.name)}
         >
-          <Mic2 size={15} /> {v.name} en {v.key}
-        </button>
+          {v.name} en {v.key}
+        </BusyButton>
       ))}
     </div>
   ));

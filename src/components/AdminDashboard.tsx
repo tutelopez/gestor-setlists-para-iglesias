@@ -30,6 +30,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { BusyButton, Spinner, useBusy } from './Busy';
 import { analyzeSong } from '../lib/chords';
 import { isIOSDevice, isStandalonePWA } from '../lib/push';
 import { usePwaInstall } from '../lib/pwa';
@@ -176,7 +177,6 @@ export function AdminDashboard() {
   } = useApp();
 
   const [prefsDraft, setPrefsDraft] = useState(notificationPrefs);
-  const [savingPrefs, setSavingPrefs] = useState(false);
   useEffect(() => {
     setPrefsDraft(notificationPrefs);
   }, [notificationPrefs]);
@@ -234,7 +234,6 @@ export function AdminDashboard() {
 
   const [bulkText, setBulkText] = useState('');
   const [defaultTempo, setDefaultTempo] = useState<SongTempo>('lenta');
-  const [seeding, setSeeding] = useState(false);
 
   const [brandName, setBrandName] = useState(churchSettings.churchName);
   const [brandSubtitle, setBrandSubtitle] = useState(churchSettings.subtitle);
@@ -253,12 +252,17 @@ export function AdminDashboard() {
     showToast('Respaldo JSON descargado');
   };
 
+  const [restoring, runRestore] = useBusy();
+  const [importing, runImport] = useBusy();
+  const [creatingGroup, runCreateGroup] = useBusy();
+  const [savingBrand, runSaveBrand] = useBusy();
+
   const handleRestoreBackup = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
       const text = await file.text();
-      await importBackupJSON(text);
+      await runRestore(() => importBackupJSON(text));
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Error al restaurar respaldo', 'err');
     } finally {
@@ -287,7 +291,7 @@ export function AdminDashboard() {
         lyricsChords: body,
       };
     });
-    await importSongsBatch(parsed);
+    await runImport(() => importSongsBatch(parsed));
     setBulkText('');
   };
 
@@ -402,9 +406,15 @@ export function AdminDashboard() {
               />
             </div>
 
-            <button type="submit" className="btn btn-primary btn-block" disabled={sendingPush}>
-              <Send size={16} /> {sendingPush ? 'Enviando...' : 'Enviar aviso al equipo'}
-            </button>
+            <BusyButton
+              type="submit"
+              className="btn btn-primary btn-block"
+              icon={<Send size={16} />}
+              busy={sendingPush}
+              busyLabel="Enviando..."
+            >
+              Enviar aviso al equipo
+            </BusyButton>
           </form>
         </div>
 
@@ -521,22 +531,17 @@ export function AdminDashboard() {
           </section>
         ))}
 
-        <button
-          type="button"
+        <BusyButton
           className="btn btn-primary btn-block"
-          disabled={savingPrefs}
-          onClick={async () => {
-            setSavingPrefs(true);
-            try {
-              const { groupId: _g, updatedAt: _u, ...rest } = prefsDraft;
-              await saveNotificationPrefs(rest);
-            } finally {
-              setSavingPrefs(false);
-            }
+          icon={<Check size={16} />}
+          busyLabel="Guardando..."
+          onClick={() => {
+            const { groupId: _g, updatedAt: _u, ...rest } = prefsDraft;
+            return saveNotificationPrefs(rest);
           }}
         >
-          <Check size={16} /> {savingPrefs ? 'Guardando...' : 'Guardar preferencias'}
-        </button>
+          Guardar preferencias
+        </BusyButton>
       </div>
     );
   }
@@ -626,7 +631,7 @@ export function AdminDashboard() {
             onSubmit={async (e) => {
               e.preventDefault();
               if (!groupName.trim()) return;
-              const ok = await createGroup(groupName, groupDesc);
+              const ok = await runCreateGroup(() => createGroup(groupName, groupDesc));
               if (ok) {
                 setGroupName('');
                 setGroupDesc('');
@@ -656,16 +661,18 @@ export function AdminDashboard() {
                 onChange={(e) => setGroupDesc(e.target.value)}
               />
             </div>
-            <button
+            <BusyButton
               type="submit"
               className="btn btn-primary btn-block"
               disabled={!canCreateMoreGroups}
+              icon={<FolderPlus size={16} />}
+              busy={creatingGroup}
+              busyLabel="Creando..."
             >
-              <FolderPlus size={16} />
               {canCreateMoreGroups
                 ? 'Crear grupo'
                 : `Límite de ${MAX_GROUPS_PER_ADMIN} grupos alcanzado`}
-            </button>
+            </BusyButton>
           </form>
         </section>
       </div>
@@ -697,33 +704,27 @@ export function AdminDashboard() {
             <button type="button" className="btn btn-primary" onClick={handleDownloadFullBackup}>
               <Download size={16} /> Descargar JSON
             </button>
-            <label className="btn btn-tinted" style={{ cursor: 'pointer' }}>
-              <FileUp size={16} /> Restaurar JSON
+            <label className="btn btn-tinted" style={{ cursor: 'pointer' }} aria-busy={restoring}>
+              {restoring ? <Spinner /> : <FileUp size={16} />}{' '}
+              {restoring ? 'Restaurando...' : 'Restaurar JSON'}
               <input
                 type="file"
                 accept="application/json"
+                disabled={restoring}
                 onChange={handleRestoreBackup}
                 style={{ display: 'none' }}
               />
             </label>
           </div>
           {songs.length === 0 && (
-            <button
-              type="button"
+            <BusyButton
               className="btn btn-soft btn-block"
-              disabled={seeding}
-              onClick={async () => {
-                setSeeding(true);
-                try {
-                  await seedInitialChurchData();
-                } finally {
-                  setSeeding(false);
-                }
-              }}
+              icon={<Sparkles size={16} />}
+              busyLabel="Cargando..."
+              onClick={seedInitialChurchData}
             >
-              <Sparkles size={16} />{' '}
-              {seeding ? 'Cargando...' : 'Cargar repertorio cristiano de ejemplo'}
-            </button>
+              Cargar repertorio cristiano de ejemplo
+            </BusyButton>
           )}
         </section>
 
@@ -756,9 +757,15 @@ export function AdminDashboard() {
                 onChange={(e) => setBulkText(e.target.value)}
               />
             </div>
-            <button type="submit" className="btn btn-primary btn-block">
-              <Upload size={16} /> Importar y analizar
-            </button>
+            <BusyButton
+              type="submit"
+              className="btn btn-primary btn-block"
+              icon={<Upload size={16} />}
+              busy={importing}
+              busyLabel="Importando..."
+            >
+              Importar y analizar
+            </BusyButton>
           </form>
         </section>
       </div>
@@ -784,12 +791,12 @@ export function AdminDashboard() {
           className="surface-panel stack-sm"
           onSubmit={async (e) => {
             e.preventDefault();
-            await updateChurchSettings({
+            await runSaveBrand(() => updateChurchSettings({
               churchName: brandName,
               subtitle: brandSubtitle,
               logoUrl: brandLogo,
               accentColor: brandAccent,
-            });
+            }));
           }}
         >
           <div className="field">
@@ -842,9 +849,14 @@ export function AdminDashboard() {
               ))}
             </div>
           </div>
-          <button type="submit" className="btn btn-primary btn-block">
+          <BusyButton
+            type="submit"
+            className="btn btn-primary btn-block"
+            busy={savingBrand}
+            busyLabel="Guardando..."
+          >
             Guardar identidad visual
-          </button>
+          </BusyButton>
         </form>
       </div>
     );

@@ -255,6 +255,10 @@ const RECONNECT_EVERY_MS = 20000;
 export interface AppContextValue {
   mode: 'firebase' | 'demo';
   loading: boolean;
+  /** What the person waits for while the session starts or ends; null the rest of the time. */
+  sessionStep: string | null;
+  /** The songs, groups and services arrived: until then, an empty list means nothing. */
+  dataReady: boolean;
   /** No connection to the server: the app shows what this device saved. */
   offline: boolean;
   currentUser: UserProfile | null;
@@ -482,6 +486,8 @@ function stripUndefined<T extends object>(obj: T): T {
   return out as T;
 }
 
+const ENTERING = 'Entrando...';
+
 const WRONG_PASSWORD_CODES = [
   'auth/invalid-credential',
   'auth/wrong-password',
@@ -532,6 +538,10 @@ function formatAuthError(err: unknown): string {
       return 'No se pudo completar el ingreso. Intenta de nuevo.';
   }
 }
+
+/** Without these, the first screen can't be drawn. */
+const MAIN_COLLECTIONS = ['groups', 'songs', 'services'] as const;
+type MainCollection = (typeof MAIN_COLLECTIONS)[number];
 
 interface ProfileResult {
   profile: UserProfile;
@@ -594,6 +604,11 @@ function emptyCrew(): Record<string, string> {
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const mode = isFirebaseConfigured ? 'firebase' : 'demo';
   const [loading, setLoading] = useState(true);
+  const [sessionStep, setSessionStep] = useState<string | null>(null);
+  const [arrived, setArrived] = useState<string[]>([]);
+  const markArrived = (name: MainCollection) =>
+    setArrived((prev) => (prev.includes(name) ? prev : [...prev, name]));
+  const dataReady = mode === 'demo' || MAIN_COLLECTIONS.every((name) => arrived.includes(name));
   const [browserOffline, setBrowserOffline] = useState(() => !navigator.onLine);
   const [serverUnreachable, setServerUnreachable] = useState(false);
   const offline = mode === 'firebase' && (browserOffline || serverUnreachable);
@@ -797,6 +812,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }));
   };
 
+  // On a device with nothing saved, the main collections are requested together with the
+  // profile instead of after it; the listeners of step 3 then join the same request
+  const stopEarlyRequest = React.useRef<() => void>(() => {});
+  const requestEarly = () => {
+    stopEarlyRequest.current();
+    const stops = MAIN_COLLECTIONS.map((name) =>
+      // Whoever is not approved yet is refused here, and asks again once they are
+      onSnapshot(collection(db!, name), () => {}, () => {})
+    );
+    stopEarlyRequest.current = () => {
+      stops.forEach((stop) => stop());
+      stopEarlyRequest.current = () => {};
+    };
+  };
+
   // 1) Firebase Auth listener
   useEffect(() => {
     if (mode !== 'firebase' || !auth || !db) {
@@ -814,24 +844,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
+      setSessionStep(ENTERING);
       try {
         const userRef = doc(db!, 'users', fbUser.uid);
         // The saved profile opens the app at once, even offline; the listener below updates it
         const saved = await getDocFromCache(userRef).catch(() => null);
+        if (!saved?.exists()) requestEarly();
         const profile = saved?.exists()
           ? (saved.data() as UserProfile)
           : (await ensureProfile(fbUser))?.profile;
+        if (profile?.status !== 'approved') stopEarlyRequest.current();
         if (!profile) {
           setUnverifiedEmail(fbUser.email || '');
+          setSessionStep(null);
           setLoading(false);
           return;
         }
         showProfile(profile);
       } catch (err) {
+        stopEarlyRequest.current();
         console.error('Error sincronizando perfil de usuario:', err);
       }
 
       setCurrentUserUid(fbUser.uid);
+      setSessionStep(null);
       setLoading(false);
     });
 
@@ -887,8 +923,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       (snap) => {
         const list = snap.docs.map((d) => d.data() as WorshipGroup);
         setStore((prev) => ({ ...prev, groups: list }));
+        markArrived('groups');
       },
-      (err) => console.warn('Groups listener:', err.message)
+      (err) => {
+        console.warn('Groups listener:', err.message);
+        markArrived('groups');
+      }
     );
     const unsubUsers = onSnapshot(
       collection(db, 'users'),
@@ -903,16 +943,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       (snap) => {
         const list = snap.docs.map((d) => d.data() as Song);
         setStore((prev) => ({ ...prev, songs: list }));
+        markArrived('songs');
       },
-      (err) => console.warn('Songs listener:', err.message)
+      (err) => {
+        console.warn('Songs listener:', err.message);
+        markArrived('songs');
+      }
     );
     const unsubServices = onSnapshot(
       collection(db, 'services'),
       (snap) => {
         const list = snap.docs.map((d) => d.data() as ServicePlan);
         setStore((prev) => ({ ...prev, services: list }));
+        markArrived('services');
       },
-      (err) => console.warn('Services listener:', err.message)
+      (err) => {
+        console.warn('Services listener:', err.message);
+        markArrived('services');
+      }
     );
     const unsubProposals = onSnapshot(
       collection(db, 'proposals'),
@@ -1007,6 +1055,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       (err) => console.warn('PersonalNotes listener:', err.message)
     );
 
+    stopEarlyRequest.current(); // These listeners already have what it brought
+
     let unsubFcm: (() => void) | undefined;
     void subscribeForegroundFcm((title, body) => {
       void showDeviceNotification(title, body);
@@ -1016,6 +1066,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
 
     return () => {
+      setArrived([]);
       unsubGroups();
       unsubUsers();
       unsubSongs();
@@ -1427,12 +1478,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     if (!auth || !db || !googleProvider) return;
+    // From now on: on a phone, Google opens over the app and the person comes back to this
+    setSessionStep(ENTERING);
     try {
       signupChoices.current = { role: intendedRole, requestedGroupId: requestedGroupId || undefined };
       const cred = await signInWithPopup(auth, googleProvider);
       await ensureProfile(cred.user);
       showToast('Sesión iniciada con Google');
     } catch (err) {
+      setSessionStep(null);
       throw new Error(formatAuthError(err));
     }
   };
@@ -1592,17 +1646,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const logout = async () => {
     if (mode === 'firebase' && auth && db) {
-      const allSent =
-        !offline &&
-        (await Promise.race([
-          waitForPendingWrites(db).then(() => true, () => false),
-          new Promise<boolean>((resolve) => window.setTimeout(() => resolve(false), 3000)),
-        ]));
-      await signOut(auth);
-      if (allSent) {
-        await forgetSavedData();
-        return;
+      setSessionStep('Cerrando sesión...');
+      try {
+        const allSent =
+          !offline &&
+          (await Promise.race([
+            waitForPendingWrites(db).then(() => true, () => false),
+            new Promise<boolean>((resolve) => window.setTimeout(() => resolve(false), 3000)),
+          ]));
+        await signOut(auth);
+        if (allSent) {
+          await forgetSavedData(); // Reloads the app, so the message stays until then
+          return;
+        }
+      } catch (err) {
+        setSessionStep(null);
+        throw err;
       }
+      setSessionStep(null);
     }
     setCurrentUserUid(null);
     try {
@@ -3635,6 +3696,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       value={{
         mode,
         loading,
+        sessionStep,
+        dataReady,
         offline,
         currentUser,
         users: store.users,

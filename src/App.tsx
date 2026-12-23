@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Clock, LogOut, Radio } from 'lucide-react';
+import { LoadingPanel } from './components/Busy';
 import { Splash } from './components/Splash';
 import { logoSrc } from './lib/brand';
 import { serviceIdFromUrl } from './lib/whatsapp';
@@ -16,9 +17,13 @@ import { SongDetail, type StageQueueContext } from './components/SongDetail';
 import { ScheduleView, type AgendaTarget } from './components/ScheduleView';
 import type { Song } from './types';
 
+const OPENING_LIMIT_MS = 8000;
+
 function MainShell() {
   const {
     loading,
+    sessionStep,
+    dataReady,
     offline,
     currentUser,
     unverifiedEmail,
@@ -81,8 +86,29 @@ function MainShell() {
     window.history.replaceState(null, '', window.location.pathname);
   }, [isApproved, services, activeGroupId, setActiveGroupId]);
 
+  // One screen from signing in to the first full one. With a bad connection it steps aside, and
+  // each section waits on its own
+  const opening = isApproved && !dataReady;
+  const [openingSlowly, setOpeningSlowly] = useState(false);
+  useEffect(() => {
+    if (!opening) return;
+    const id = window.setTimeout(() => setOpeningSlowly(true), OPENING_LIMIT_MS);
+    return () => {
+      window.clearTimeout(id);
+      setOpeningSlowly(false);
+    };
+  }, [opening]);
+
   if (loading) {
     return <Splash />;
+  }
+
+  if (sessionStep && (currentUser || unverifiedEmail !== null)) {
+    return <Splash message={sessionStep} />;
+  }
+
+  if (opening && !openingSlowly) {
+    return <Splash message="Cargando canciones y servicios..." />;
   }
 
   if (unverifiedEmail !== null) {
@@ -90,7 +116,13 @@ function MainShell() {
   }
 
   if (!currentUser) {
-    return <AuthGate />;
+    // The form stays underneath, to come back to it if signing in fails
+    return (
+      <>
+        <AuthGate />
+        {sessionStep && <Splash message={sessionStep} />}
+      </>
+    );
   }
 
   if (currentUser.status !== 'approved') {
@@ -260,7 +292,9 @@ function MainShell() {
           </div>
         )}
 
-        {activeTab === 'home' ? (
+        {!dataReady ? (
+          <LoadingPanel>Cargando canciones y servicios...</LoadingPanel>
+        ) : activeTab === 'home' ? (
           <HomeView
             onOpenSong={handleOpenSong}
             onOpenService={(id, edit) => openAgenda({ kind: 'service', id, edit })}

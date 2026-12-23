@@ -2,6 +2,7 @@ import { StickyNote, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { isChordLine, splitNoteChords, type SongNote } from '../lib/chords';
 import { Sheet } from './Sheet';
+import { BusyButton } from './Busy';
 
 const NOTE_MAX_LENGTH = 200;
 
@@ -71,9 +72,15 @@ export function NoteSheet({
             </span>
           </label>
         )}
-        <button type="submit" className="btn btn-primary btn-block" disabled={saving || !text.trim()}>
-          {saving ? 'Guardando...' : 'Guardar nota'}
-        </button>
+        <BusyButton
+          type="submit"
+          className="btn btn-primary btn-block"
+          disabled={!text.trim()}
+          busy={saving}
+          busyLabel="Guardando..."
+        >
+          Guardar nota
+        </BusyButton>
         {onDelete && (
           <button
             type="button"

@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { BusyButton, useBusy } from './Busy';
 import { WEEKDAY_NAMES } from '../types';
 import { Sheet } from './Sheet';
 
 /** For the leader: weekly rehearsal day, with a one-time change of date or time. */
 export function RehearsalConfigSheet({ onClose }: { onClose: () => void }) {
   const { nextRehearsal, rehearsalConfig, saveRehearsalConfig } = useApp();
+  const [saving, run] = useBusy();
   const [cfgWeekday, setCfgWeekday] = useState<number>(rehearsalConfig.weekday);
   const [cfgTime, setCfgTime] = useState<string>(rehearsalConfig.time || '18:30');
   const [cfgNotes, setCfgNotes] = useState<string>(rehearsalConfig.notes || '');
@@ -30,7 +32,7 @@ export function RehearsalConfigSheet({ onClose }: { onClose: () => void }) {
         className="stack"
         onSubmit={async (e) => {
           e.preventDefault();
-          await saveRehearsalConfig({
+          await run(() => saveRehearsalConfig({
             weekday: cfgWeekday,
             time: cfgTime,
             notes: cfgNotes,
@@ -43,7 +45,7 @@ export function RehearsalConfigSheet({ onClose }: { onClose: () => void }) {
             overrideNewDate: useOverride ? ovDate : undefined,
             overrideNewTime: useOverride ? ovTime : undefined,
             overrideReason: useOverride ? ovReason : undefined,
-          });
+          }));
           onClose();
         }}
       >
@@ -165,9 +167,14 @@ export function RehearsalConfigSheet({ onClose }: { onClose: () => void }) {
           )}
         </div>
 
-        <button type="submit" className="btn btn-primary btn-block">
+        <BusyButton
+          type="submit"
+          className="btn btn-primary btn-block"
+          busy={saving}
+          busyLabel="Guardando..."
+        >
           Guardar
-        </button>
+        </BusyButton>
       </form>
     </Sheet>
   );

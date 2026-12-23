@@ -1,6 +1,7 @@
 import { Bell, BookOpen, Check, CheckCircle2, CircleHelp, Edit3, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { BusyButton } from './Busy';
 import { formatDayName, formatLongDate, toISODate } from '../lib/dates';
 import { assignedRoles, countdownLabel, isServiceOver, rolesOf } from '../lib/service';
 import { unavailableFor, unavailableNamed } from '../lib/unavailability';
@@ -152,13 +153,14 @@ export function ServiceDetail({ service, onOpenSong, onEdit, onDeleted }: Servic
               ))}
               {isAdmin && isSaved && !isOver && roles.some((r) => statusOf(r) === 'pending') && (
                 <div style={{ padding: 12 }}>
-                  <button
-                    type="button"
+                  <BusyButton
                     className="btn btn-sm btn-tinted btn-block"
-                    onClick={() => void nudgeUnconfirmedCrew(service.id)}
+                    icon={<Bell size={18} />}
+                    busyLabel="Enviando..."
+                    onClick={() => nudgeUnconfirmedCrew(service.id)}
                   >
-                    <Bell size={18} /> Recordar a quienes faltan
-                  </button>
+                    Recordar a quienes faltan
+                  </BusyButton>
                 </div>
               )}
             </section>
@@ -196,17 +198,17 @@ export function ServiceDetail({ service, onOpenSong, onEdit, onDeleted }: Servic
       {isAdmin && isSaved && (
         <div className="row-wrap no-print">
           {hasSongs && service.date <= toISODate(new Date()) && (
-            <button
-              type="button"
+            <BusyButton
               className="btn btn-sm btn-tinted on-bg"
-              onClick={() => void recordServicePlayed(service.id)}
+              icon={<CheckCircle2 size={18} />}
+              onClick={() => recordServicePlayed(service.id)}
             >
-              <CheckCircle2 size={18} /> Marcar canciones como tocadas
-            </button>
+              Marcar canciones como tocadas
+            </BusyButton>
           )}
-          <button
-            type="button"
+          <BusyButton
             className="btn btn-sm btn-danger"
+            icon={<Trash2 size={18} />}
             onClick={async () => {
               if (
                 !window.confirm(`¿Eliminar "${service.title}" del ${formatDayName(service.date)}?`)
@@ -217,8 +219,8 @@ export function ServiceDetail({ service, onOpenSong, onEdit, onDeleted }: Servic
               onDeleted();
             }}
           >
-            <Trash2 size={18} /> Eliminar servicio
-          </button>
+            Eliminar servicio
+          </BusyButton>
         </div>
       )}
 

@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { ChevronRight, Crown, Eye, EyeOff, Music, ShieldCheck, Users } from 'lucide-react';
 import { OfflineBar } from './OfflineBar';
 import { useApp } from '../context/AppContext';
+import { BusyButton } from './Busy';
 import { RolePicker } from './RolePicker';
 import { APP_NAME, logoSrc } from '../lib/brand';
 import { FASTEST_SIGNUP } from '../lib/signInGuard';
@@ -349,19 +350,21 @@ export function AuthGate() {
                 </div>
               )}
 
-              <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
-                {busy
-                  ? 'Procesando...'
-                  : authTab === 'register'
-                    ? selectedRole === 'admin'
-                      ? 'Crear cuenta de Líder'
-                      : 'Solicitar acceso al grupo'
-                    : 'Entrar'}
-              </button>
+              <BusyButton
+                type="submit"
+                className="btn btn-primary btn-block"
+                busy={busy}
+                busyLabel={authTab === 'register' ? 'Creando cuenta...' : 'Entrando...'}
+              >
+                {authTab === 'register'
+                  ? selectedRole === 'admin'
+                    ? 'Crear cuenta de Líder'
+                    : 'Solicitar acceso al grupo'
+                  : 'Entrar'}
+              </BusyButton>
 
               {authTab === 'login' && (
-                <button
-                  type="button"
+                <BusyButton
                   className="btn btn-sm"
                   style={{ border: 'none', background: 'transparent', color: 'var(--accent-text)' }}
                   onClick={async () => {
@@ -378,7 +381,7 @@ export function AuthGate() {
                   }}
                 >
                   ¿Olvidaste tu contraseña?
-                </button>
+                </BusyButton>
               )}
             </form>
           </div>

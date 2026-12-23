@@ -1,6 +1,7 @@
 import { Plus, X } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { BusyButton } from './Busy';
 import {
   joinTags,
   MAX_TAGS,
@@ -262,9 +263,14 @@ export function SongLabelsSheet({ song, onClose }: { song: Song; onClose: () => 
           tagInput={tagInput}
           onChangeTagInput={setTagInput}
         />
-        <button type="submit" className="btn btn-primary btn-block" disabled={saving}>
-          {saving ? 'Guardando...' : 'Guardar'}
-        </button>
+        <BusyButton
+          type="submit"
+          className="btn btn-primary btn-block"
+          busy={saving}
+          busyLabel="Guardando..."
+        >
+          Guardar
+        </BusyButton>
       </form>
     </Sheet>
   );
