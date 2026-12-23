@@ -235,6 +235,16 @@ service cloud.firestore {
     //   - reviewedAt: string | null (optional, ISO 8601 / YYYY-MM-DD or empty, <= 64 chars)
     //   - createdAt: string (required, immutable, ISO 8601 / YYYY-MM-DD, <= 64 chars)
     //
+    // Collection: unavailability
+    // Document ID: {entryId}
+    // Fields:
+    //   - id: string (required, matches doc ID, 1..128 chars)
+    //   - uid: string (required, the member it belongs to, 1..128 chars)
+    //   - startDate: string (required, YYYY-MM-DD)
+    //   - endDate: string (required, YYYY-MM-DD, not before startDate)
+    //   - reason: string | null (optional, <= 200 chars)
+    //   - createdAt: string (required, ISO 8601, <= 64 chars)
+    //
     // Collection: personalNotes (private: only the person who wrote them)
     // Document ID: {uid}_{songId}
     // Fields:
@@ -669,6 +679,25 @@ service cloud.firestore {
              isValidOptionalString(data, 'groupId', 128) &&
              isValidOptionalString(data, 'platform', 64) &&
              isValidDateOrIsoString(data.updatedAt);
+    }
+
+    function isValidUnavailability(data, docId) {
+      return hasOnlyAllowedFields(data, [
+               'id', 'uid', 'startDate', 'endDate', 'reason', 'createdAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'id', 'uid', 'startDate', 'endDate', 'createdAt'
+             ]) &&
+             isNonEmptyString(data.id, 128) &&
+             data.id == docId &&
+             isNonEmptyString(data.uid, 128) &&
+             data.startDate is string &&
+             data.startDate.matches("^\\d{4}-\\d{2}-\\d{2}$") &&
+             data.endDate is string &&
+             data.endDate.matches("^\\d{4}-\\d{2}-\\d{2}$") &&
+             data.startDate <= data.endDate &&
+             isValidOptionalString(data, 'reason', 200) &&
+             isValidDateOrIsoString(data.createdAt);
     }
 
     function isValidRehearsalConfig(data, docId) {
@@ -1122,7 +1151,24 @@ service cloud.firestore {
                         resource.data.status == 'pending');
     }
 
-    // 13. Personal notes: nobody else can read them, not even leaders.
+    // 13. Unavailability (dates when a member can't serve)
+    match /unavailability/{entryId} {
+      // Reasons can be personal: only the member and the leaders can read them.
+      // A musician's query must filter by their own uid.
+      allow read: if isApprovedAdmin() ||
+                     (isApprovedUser() && resource.data.uid == request.auth.uid);
+
+      // Each approved user marks and removes only their own dates; to change one, replace it.
+      allow create: if isApprovedUser() &&
+                       isValidUnavailability(request.resource.data, entryId) &&
+                       request.resource.data.uid == request.auth.uid;
+
+      allow update: if false;
+
+      allow delete: if isApprovedUser() && resource.data.uid == request.auth.uid;
+    }
+
+    // 14. Personal notes: nobody else can read them, not even leaders.
     match /personalNotes/{noteId} {
       allow read, delete: if isApprovedUser() &&
                              resource.data.uid == request.auth.uid;

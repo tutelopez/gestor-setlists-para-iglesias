@@ -63,6 +63,7 @@ Desarrollada inicialmente para **Iglesia Puerta del Cielo (IPC)** y estructurada
 - Genera automáticamente los próximos domingos (`Culto Dominical`), con horario configurable (`HH:mm`).
 - Creación de **Eventos Especiales** (ej. *Semana Santa*, *Pentecostés*) con soporte para **varios días** (crea 1 setlist independiente por día o un evento de rango).
 - Planificador de setlist (ordenar canciones, elegir tonalidad específica del servicio) y asignación de servidores (`Piano`, `Bajo`, `Guitarra eléctrica`, `Guitarra acústica`, `Batería`, `Voz principal`, `Voz de apoyo`, `Segunda voz de apoyo`).
+- **Fechas en que no puedo**: cada integrante marca un día o un rango en Agenda, con motivo opcional. El líder lo ve en la lista de la agenda, en el detalle del servicio y al escribir un nombre en el equipo. Si la persona ya estaba asignada, la app le ofrece avisar a los líderes (`lib/unavailability.ts`).
 - Confirmación de asistencia por rol (`Sí, voy` / `No puedo`), registro de canciones tocadas (`timesPlayed` / `lastPlayedAt`), exportación/impresión en PDF y mensaje formateado listo para compartir por **WhatsApp** (`lib/whatsapp.ts`).
 
 ### 4. Flujo de Ensayos Semanales y Estudio Previo (`RehearsalDetail.tsx` + `ProposalsView.tsx`)
@@ -108,7 +109,7 @@ Combina **notificaciones en la campana en tiempo real** (`notifications/{notifId
 
 ### 7. PWA Instalable (Android & iOS) y Diseño Mobile-First
 - **Opción Instalar App** en Configuración (`AdminDashboard.tsx` + `lib/pwa.ts`): instalación nativa en 1 toque en Android (`beforeinstallprompt`) y guía paso a paso para iPhone/iPad (Safari → Compartir → Agregar a inicio).
-- Service Worker (`public/sw.js`, actualmente `CACHE_NAME = 'ipc-setlists-v7'`) y `public/manifest.webmanifest`.
+- Service Worker (`public/sw.js`, actualmente `CACHE_NAME = 'ipc-setlists-v10'`) y `public/manifest.webmanifest`.
 - Modo Oscuro (Escenario) / Claro (Día) / Auto, sincronizado con `<meta name="color-scheme">`.
 - Sistema visual documentado en `DESIGN.md`: celulares y tablets (vertical y horizontal) como dispositivos principales.
 
@@ -172,7 +173,7 @@ Combina **notificaciones en la campana en tiempo real** (`notifications/{notifId
 
 ## Modelo de Datos en Cloud Firestore
 
-Existen **14 colecciones** protegidas por `firestore.rules` (todas con default-deny en `/{document=**}`):
+Existen **15 colecciones** protegidas por `firestore.rules` (todas con default-deny en `/{document=**}`):
 
 1. `users/{uid}` — Perfil, `role` (`superadmin | admin | musician`), `status` (`approved | pending | rejected`), `instrument`, `groupIds`, `requestedGroupId`.
 2. `groups/{groupId}` — Grupos de alabanza (`adminId`, `memberIds`, límite de 3 por admin).
@@ -187,7 +188,8 @@ Existen **14 colecciones** protegidas por `firestore.rules` (todas con default-d
 11. `rehearsalSongs/{itemId}` — Canciones nuevas en estudio (`kind: 'new_song'`) y repasos (`kind: 'repertoire_practice'`), con `votes`, `studiedByUids`, `postponedCount` y `status: 'studying' | 'promoted' | 'practiced'`.
 12. `songEdits/{editId}` — Propuestas de arreglo sobre canciones del repertorio (`songId`, `originalKey`, `proposedKey`, `originalLyricsChords`, `proposedLyricsChords`, `summaryNote`, `status: 'pending' | 'accepted' | 'rejected'`).
 13. `notificationPrefs/{groupId}` — Preferencias del grupo para los 12 avisos automáticos + `quietHoursEnabled`, `quietStart`, `quietEnd`.
-14. `personalNotes/{uid}_{songId}` — Notas personales sobre una canción (`uid`, `songId`, `notes: [{ id, text, fixed, key, line, anchor }]`). Solo las lee y escribe su autor, ni siquiera los líderes; por eso no entran en el respaldo JSON. `anchor` son las palabras de la línea, para volver a encontrarla si cambia la letra (`src/lib/personalNotes.ts`).
+14. `unavailability/{entryId}` — Fechas en que un integrante no puede servir (`uid`, `startDate`, `endDate`, `reason`). Solo las leen esa persona y los líderes: un músico debe consultar con `where('uid', '==', suUid)`.
+15. `personalNotes/{uid}_{songId}` — Notas personales sobre una canción (`uid`, `songId`, `notes: [{ id, text, fixed, key, line, anchor }]`). Solo las lee y escribe su autor, ni siquiera los líderes; por eso no entran en el respaldo JSON. `anchor` son las palabras de la línea, para volver a encontrarla si cambia la letra (`src/lib/personalNotes.ts`).
 
 ---
 

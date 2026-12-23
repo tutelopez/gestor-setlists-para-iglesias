@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ipc-setlists-v9';
+const CACHE_NAME = 'ipc-setlists-v10';
 // The logo opens from the saved copy: if an image changes, raise the number in CACHE_NAME
 const LOGO_FILES = ['/logo.webp', '/logo-192.png', '/badge-96.png'];
 const APP_FILES = [...LOGO_FILES, '/manifest.webmanifest'];

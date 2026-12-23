@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { formatMonthTitle } from '../lib/dates';
 import { agendaServices, assignedRoles, isServiceOver, myAnswer, rolesOf } from '../lib/service';
+import { unavailableFor, unavailableRoles } from '../lib/unavailability';
 import type { ServicePlan } from '../types';
 import { DateTile } from './DateTile';
 import { NewServiceSheet } from './NewServiceSheet';
@@ -10,6 +11,7 @@ import { RehearsalDetail } from './RehearsalDetail';
 import { ServiceDetail } from './ServiceDetail';
 import { ServicePlanner } from './ServicePlanner';
 import type { OpenSong } from './SongRow';
+import { UnavailableDatesRow } from './UnavailableDates';
 
 export type AgendaTarget = { kind: 'service'; id: string; edit?: boolean } | { kind: 'rehearsal' };
 
@@ -24,7 +26,7 @@ interface ScheduleViewProps {
  * and shows beside the list on a tablet held sideways.
  */
 export function ScheduleView({ target, onNavigate, onOpenSong }: ScheduleViewProps) {
-  const { currentUser, users, activeGroupId, services, nextRehearsal } = useApp();
+  const { currentUser, users, activeGroupId, services, unavailability, nextRehearsal } = useApp();
   const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'superadmin';
   const [creating, setCreating] = useState(false);
 
@@ -69,6 +71,9 @@ export function ScheduleView({ target, onNavigate, onOpenSong }: ScheduleViewPro
       !isServiceOver(service) &&
       rolesOf(service, currentUser, users).length > 0 &&
       myAnswer(service, rolesOf(service, currentUser, users)) === 'pending';
+    const absent =
+      isAdmin && !isServiceOver(service) ? unavailableFor(service, unavailability, users) : [];
+    const mustReplace = unavailableRoles(service, absent, users).length > 0;
     return (
       <button
         key={service.id}
@@ -85,6 +90,12 @@ export function ScheduleView({ target, onNavigate, onOpenSong }: ScheduleViewPro
           {mustAnswer && (
             <span className="pill pill-warn" style={{ marginTop: 6 }}>
               Falta tu respuesta
+            </span>
+          )}
+          {absent.length > 0 && (
+            <span className={`pill ${mustReplace ? 'pill-warn' : ''}`} style={{ marginTop: 6 }}>
+              {absent.length === 1 ? `${absent[0].name} no puede` : `${absent.length} no pueden`}
+              {mustReplace && ', falta reemplazo'}
             </span>
           )}
         </span>
@@ -104,6 +115,8 @@ export function ScheduleView({ target, onNavigate, onOpenSong }: ScheduleViewPro
             </button>
           )}
         </div>
+
+        <UnavailableDatesRow />
 
         {Array.from(months, ([month, entries]) => (
           <section key={month} className="stack-sm">
