@@ -61,7 +61,7 @@ import {
   withLeadVocal,
 } from '../lib/vocals';
 import { keepAnswers } from '../lib/unavailability';
-import { groupsOnApproval, isOldInvite, receivesLeaderNotices } from '../lib/members';
+import { groupsOnApproval, hearsGroup, isOldInvite, receivesLeaderNotices } from '../lib/members';
 import { withOrder } from '../lib/songOrder';
 import {
   fromSundayProposal,
@@ -205,6 +205,15 @@ function isNotificationForUser(n: LeaderNotification, user: UserProfile | null):
     return Array.isArray(n.targetUids) && n.targetUids.includes(user.uid);
   }
   return true;
+}
+
+/**
+ * Whether a notice shows up on this person's device while the app is open. The bell also lists
+ * the notices of any other group they choose to look at, but those don't interrupt them.
+ */
+function alertsUser(n: LeaderNotification, user: UserProfile | null): boolean {
+  if (!user || !isNotificationForUser(n, user)) return false;
+  return n.targetAudience === 'uids' || hearsGroup(user, n.groupId || 'all');
 }
 
 function loadLocalStore(): LocalStore {
@@ -927,7 +936,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             isNew &&
             n.createdAt > mountTimeRef.current &&
             n.senderUid !== currentUserUid &&
-            isNotificationForUser(n, currentUserRef.current)
+            alertsUser(n, currentUserRef.current)
           ) {
             const isUrgent = n.category === 'manual' || n.category === 'all_live_stage';
             const gid = n.groupId && n.groupId !== 'all' ? n.groupId : activeGroupIdRef.current;
@@ -1214,7 +1223,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       } else {
         setNotifications((prev) => [notif, ...prev]);
         if (
-          isNotificationForUser(notif, currentUser) &&
+          alertsUser(notif, currentUser) &&
           (params.bypassQuietHours || (!deviceMuteAutoAlerts && !isLocalQuietHoursNow(prefs)))
         ) {
           await showDeviceNotification(notif.title, notif.body);
