@@ -61,7 +61,7 @@ export function buildWhatsAppPendingMessage(
     '',
     ...people.map((p) => `• *${p.name}* · ${p.roles.join(', ')}`),
     '',
-    '👉 *Entra y toca Confirmo o No puedo:*',
+    '👉 *Entra y toca Sí, voy o No puedo:*',
     serviceUrl(service.id),
   ].join('\n');
 }
@@ -76,7 +76,7 @@ export function buildWhatsAppConfirmMessage(
     `📅 *${serviceWhen(service)}*`,
     `🙌 Grupo: _${groupName}_`,
     '',
-    '👉 *Entra y toca Confirmo o No puedo:*',
+    '👉 *Entra y toca Sí, voy o No puedo:*',
     serviceUrl(service.id),
   ].join('\n');
 }

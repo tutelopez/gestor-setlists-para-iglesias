@@ -42,6 +42,7 @@ test('the confirm message invites the whole group with the link and names nobody
   const msg = whatsapp.buildWhatsAppConfirmMessage(service, 'Domingos');
   assert.match(msg, /Culto Dominical/);
   assert.doesNotMatch(msg, /Fede|Juli|Camila/);
+  assert.match(msg, /toca Sí, voy o No puedo/); // The names of the buttons in the app
   assert.ok(msg.endsWith(whatsapp.serviceUrl(service.id)));
 });
 

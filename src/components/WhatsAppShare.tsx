@@ -70,7 +70,7 @@ export function WhatsAppShare({
     }
     options.push({
       id: 'confirm',
-      label: 'Enlace para confirmar',
+      label: 'Pedir confirmación',
       build: () => buildWhatsAppConfirmMessage(service, groupName),
     });
   }
@@ -113,7 +113,7 @@ export function WhatsAppShare({
       <dialog ref={dialogRef} aria-labelledby={titleId} className="no-print">
         <div className="sheet-handle" />
         <div className="stack">
-          <div className="row-between">
+          <div className="row-between" style={{ flexWrap: 'nowrap' }}>
             <h2 id={titleId}>Mensaje para el grupo</h2>
             <button
               type="button"
@@ -149,7 +149,7 @@ export function WhatsAppShare({
             aria-label="Mensaje, puedes editarlo antes de enviarlo"
             value={text}
             onChange={(e) => setText(e.target.value)}
-            style={{ height: '38dvh', fontSize: '1rem', lineHeight: 1.5 }}
+            style={{ height: '30dvh', fontSize: '1rem', lineHeight: 1.5 }}
           />
 
           <div className="row-wrap" style={{ flexWrap: 'nowrap' }}>
@@ -163,7 +163,7 @@ export function WhatsAppShare({
                 dialogRef.current?.close();
               }}
             >
-              <MessageCircle size={18} /> Elegir grupo y enviar
+              <MessageCircle size={18} /> Enviar al grupo
             </button>
             <button
               type="button"
