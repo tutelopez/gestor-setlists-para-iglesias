@@ -18,6 +18,7 @@ function MainShell() {
     songs,
     services,
     liveSession,
+    stopLiveStage,
     churchSettings,
     logout,
     toast,
@@ -137,6 +138,8 @@ function MainShell() {
     if (!openSongState?.queue) return;
     const item = openSongState.queue.items[nextIndex];
     if (!item) return;
+    // Moving on their own stops the sync; the atril then offers to follow the leader again
+    setFollowingLeader(false);
     setOpenSongState({
       ...openSongState,
       songId: item.songId,
@@ -159,9 +162,8 @@ function MainShell() {
   };
 
   const liveSong = liveSession?.active ? songs.find((s) => s.id === liveSession.songId) : null;
-  const showLiveBanner = Boolean(
-    liveSession?.active && liveSong && liveSession.leaderUid !== currentUser.uid && !openSong
-  );
+  const showLiveBanner = Boolean(liveSession?.active && liveSong && !openSong);
+  const isLeadingLive = Boolean(liveSession?.active && liveSession.leaderUid === currentUser.uid);
 
   if (openSong && openSongState) {
     return (
@@ -207,18 +209,28 @@ function MainShell() {
                   fontSize: '0.9rem',
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
+                  whiteSpace: isLeadingLive ? 'normal' : 'nowrap',
                 }}
               >
-                <strong>En vivo:</strong> {liveSession.leaderName} dirige{' '}
+                <strong>En vivo:</strong>{' '}
+                {isLeadingLive ? 'sigues dirigiendo' : `${liveSession.leaderName} dirige`}{' '}
                 <strong>{liveSong.title}</strong>
               </span>
             </div>
+            {isLeadingLive && (
+              <button
+                type="button"
+                className="btn btn-sm btn-danger"
+                onClick={() => void stopLiveStage()}
+              >
+                Detener
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-sm btn-primary"
               onClick={() => {
-                setFollowingLeader(true);
+                setFollowingLeader(!isLeadingLive);
                 const svc = liveSession.serviceId
                   ? services.find((s) => s.id === liveSession.serviceId)
                   : undefined;
@@ -232,7 +244,7 @@ function MainShell() {
                 );
               }}
             >
-              <Radio size={14} /> Seguir
+              <Radio size={14} /> {isLeadingLive ? 'Volver' : 'Seguir'}
             </button>
           </div>
         )}

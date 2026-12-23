@@ -872,7 +872,7 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
         {editingDraft && (
           <div className="stack">
             <div className="row-between">
-              <h2 id="draft-edit-title">Editar acordes y letra (Ensayo)</h2>
+              <h2 id="draft-edit-title">Letra y acordes</h2>
               <button
                 type="button"
                 className="btn btn-sm btn-icon btn-tinted"

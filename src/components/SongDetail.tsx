@@ -87,9 +87,16 @@ export function SongDetail({
   const [editSummaryNote, setEditSummaryNote] = useState<string>('');
   const [submittingEdit, setSubmittingEdit] = useState(false);
 
-  const [semitones, setSemitones] = useState<number>(() =>
-    initialKey ? getSemitoneDiff(song.originalKey, initialKey) : 0
-  );
+  const initialSemitones = initialKey ? getSemitoneDiff(song.originalKey, initialKey) : 0;
+  const [semitones, setSemitones] = useState<number>(initialSemitones);
+  // Reset the key in the same render as the song changes: an effect would show (and broadcast to
+  // the followers) the new song in the previous song's key for a moment.
+  const songKeySignature = `${song.id}|${song.originalKey}|${initialKey || ''}`;
+  const [appliedSignature, setAppliedSignature] = useState<string>(songKeySignature);
+  if (appliedSignature !== songKeySignature) {
+    setAppliedSignature(songKeySignature);
+    setSemitones(initialSemitones);
+  }
   const [capo, setCapo] = useState<number>(0);
   const [fontSize, setFontSize] = useState<number>(() => (isTablet() ? 19 : 16));
   const [autoScroll, setAutoScroll] = useState(false);
@@ -113,7 +120,6 @@ export function SongDetail({
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
-    setSemitones(initialKey ? getSemitoneDiff(song.originalKey, initialKey) : 0);
     setMetroBpm(song.bpm || (song.tempo === 'rapida' ? 124 : 72));
     scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'auto' });
   }, [song.id, song.originalKey, song.bpm, song.tempo, initialKey]);
@@ -142,14 +148,15 @@ export function SongDetail({
 
   // Real-time Leader Broadcast sync on song or key change
   useEffect(() => {
-    if (!isLeaderBroadcasting) return;
+    // Followers can only open songs that are in the repertoire
+    if (!isLeaderBroadcasting || !isRepertoireSong) return;
     void broadcastLiveStage({
       songId: song.id,
       songKey: concertKey,
       songIndex: queue?.index ?? 0,
       serviceId: queue?.serviceId,
     });
-  }, [isLeaderBroadcasting, song.id, concertKey, queue?.index, queue?.serviceId]);
+  }, [isLeaderBroadcasting, isRepertoireSong, song.id, concertKey, queue?.index, queue?.serviceId]);
 
   // Metronome loop
   useEffect(() => {
@@ -276,6 +283,7 @@ export function SongDetail({
   };
 
   const songMap = useMemo(() => new Map(songs.map((s) => [s.id, s])), [songs]);
+  const liveSongTitle = liveSession ? songMap.get(liveSession.songId)?.title : undefined;
   const leadVocal = queue?.items[queue.index]?.leadVocal;
   const hasPrev = Boolean(queue && queue.index > 0);
   const hasNext = Boolean(queue && queue.index < queue.items.length - 1);
@@ -350,16 +358,27 @@ export function SongDetail({
         }}
       >
         <div className="atril-inner">
-          {(isLeaderBroadcasting || (followingLeader && liveSession?.active)) && (
+          {liveSession?.active && (
             <div className="live-bar no-print">
               <div className="row-wrap" style={{ gap: 8 }}>
                 <span className="live-dot" />
                 <span style={{ fontSize: '0.9rem', fontWeight: 600 }}>
                   {isLeaderBroadcasting
                     ? 'El equipo ve la canción y el tono que elijas'
-                    : `Siguiendo a ${liveSession?.leaderName}, en ${concertKey}`}
+                    : followingLeader
+                      ? `Siguiendo a ${liveSession.leaderName}, en ${liveSession.songKey}`
+                      : `No estás siguiendo a ${liveSession.leaderName}${liveSongTitle ? `, que está en ${liveSongTitle}` : ''}`}
                 </span>
               </div>
+              {!isLeaderBroadcasting && !followingLeader && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  onClick={() => onToggleFollowLeader(true)}
+                >
+                  <Radio size={14} /> Seguir
+                </button>
+              )}
             </div>
           )}
 
@@ -496,7 +515,7 @@ export function SongDetail({
 
             <span className="phone-only" style={{ flex: 1 }} />
 
-            {isAdmin && (
+            {isAdmin && (isRepertoireSong || isLeaderBroadcasting) && (
               <button
                 type="button"
                 className={`btn btn-sm ${isLeaderBroadcasting ? 'btn-danger' : 'btn-tinted'}`}
@@ -506,14 +525,13 @@ export function SongDetail({
                 <Radio size={18} /> {isLeaderBroadcasting ? 'Terminar' : 'En vivo'}
               </button>
             )}
-            {isLive && (
+            {isLive && followingLeader && (
               <button
                 type="button"
-                className={`btn btn-sm ${followingLeader ? 'btn-ok' : 'btn-tinted'}`}
-                aria-pressed={followingLeader}
-                onClick={() => onToggleFollowLeader(!followingLeader)}
+                className="btn btn-sm btn-ok"
+                onClick={() => onToggleFollowLeader(false)}
               >
-                <Radio size={18} /> {followingLeader ? 'Siguiendo' : 'Seguir al líder'}
+                <Radio size={18} /> Dejar de seguir
               </button>
             )}
             <button

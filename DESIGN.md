@@ -1,21 +1,23 @@
-# Design System — "Atril" (IPC Setlists)
+# Sistema de diseño (IPC Setlists)
 
-## Visual Direction
-Warm tactile mobile-native utility ("El atril del músico"). Built for one-handed phone operation and dim stage legibility, anchored in the golden-amber and deep espresso ink of the Iglesia Puerta del Cielo emblem.
+Los dispositivos principales son **celulares y tablets**. Toda pantalla se diseña y se prueba en ambos, la tablet en vertical y en horizontal.
 
-## Four World Contributions (Operate Mode)
-1. **Typography**:
-   - Display / Screen Titles: `Literata` (optical serif echoing the IPC emblem, tight tracking `-0.02em`, `text-wrap: balance`).
-   - UI & Reading Body: `Atkinson Hyperlegible Next` (engineered for high legibility at arm's length on a music stand).
-   - Chords, Keys, Tempo & Counts: `JetBrains Mono` with `font-variant-numeric: tabular-nums`.
-2. **Palette (OKLCH, Warm Tinted Neutrals)**:
-   - Light ground: warm paper `oklch(0.975 0.012 78)` (`#faf6f0`); elevated surface `#ffffff`; sunken tint `#f2ebe1`.
-   - Dark ground (stage-ready): warm espresso ink `oklch(0.18 0.012 60)` (`#13110f`); elevated surface `#1d1916`; sunken surface `#27221d`.
-   - Primary accent: IPC amber `oklch(0.72 0.165 62)` (`#d96b07` light / `#f5a524` dark), reserved strictly for the single primary thumb CTA and active navigation state.
-   - Musical notation semantics: Chords in warm amber (`#b84700` / `#ffbe55`); **slash-chord bass notes (`/C#`, `/F#`) in emerald green (`#15803d` / `#4ade80`)** on a soft emerald tint.
-3. **Density & Hierarchy**:
-   - Single-surface grouped lists (`.list-group`) with hairline dividers (`1px solid var(--border)`), 52–60px touch rows.
-   - **Zero nested cards**, **zero one-sided border bars**, **zero eyebrow kickers above headings**, **zero emoji icons** in chrome.
-   - Progressive disclosure via native `<dialog>` **Bottom Sheets** sliding up from thumb zone on phones.
-4. **Signature Move**:
-   - **La Espina del Setlist + Dock de Atril**: On `Hoy`, the service songs are linked along a vertical numbered play-order spine (`1 → 2 → 3 → 4`) leading from one full-width thumb CTA ("Abrir Atril en Escenario"). Inside the Atril, lyrics fill the screen while transposition, capo, BPM pulse, and prev/next song live in a docked bottom thumb bar.
+## Ideas que ordenan la app
+1. **Lo próximo primero.** Inicio muestra el próximo servicio en un único bloque naranja (`.hero`): cuándo es, qué te toca y la respuesta. El día del servicio ese bloque pasa a ser el botón del atril.
+2. **Cuatro pestañas**: Inicio, Agenda, Canciones y Perfil (Equipo para líderes).
+3. **Una acción principal por pantalla.** Lo secundario va en una hoja (`Sheet`, `ActionSheet`), no en más botones a la vista.
+4. **Quien canta se destaca.** El nombre va en una etiqueta de tinta (`LeadPill`); ninguna otra etiqueta usa ese contraste.
+5. **Palabras simples.** "Avisos" en vez de "push", "Sí, voy" en vez de "Confirmar", oraciones sin símbolos.
+
+## Visual (tokens en `src/index.css`)
+- **Letra**: Onest en todo; JetBrains Mono solo donde los acordes deben coincidir con la letra. Mínimo 0,9rem.
+- **Color**: superficies neutras, tinta para los controles y el naranja del logo para lo próximo y la acción principal. Como fondo, el naranja lleva texto oscuro (`--accent-on`); para texto o iconos se usa `--accent-text`. Los líderes pueden cambiar el color de la iglesia.
+- **Acordes** en naranja; **bajos (`/C#`)** en verde sobre fondo verde suave.
+- **Toque**: 44px o más. Listas de una sola superficie (`.list-group`), sin tarjetas dentro de tarjetas.
+
+## Tamaños
+| Ancho | Qué cambia |
+| --- | --- |
+| menos de 744px (celular) | Una columna, pestañas abajo. En el atril, los ajustes se abren con su botón. |
+| 744px o más (tablet vertical) | Pestañas al costado, dos columnas (`.columns`, `.cards`, `.list-group.wide`), ajustes del atril siempre visibles y letra más grande. |
+| 1000px o más (tablet horizontal) | Agenda con la lista y el detalle lado a lado (`.split`); el atril abre en dos columnas sin separar un acorde de su letra. |

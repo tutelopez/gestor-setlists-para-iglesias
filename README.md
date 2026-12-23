@@ -33,7 +33,7 @@ Desarrollada inicialmente para **Iglesia Puerta del Cielo (IPC)** y estructurada
    - Envía notificaciones push personalizadas y configura los **12 avisos automáticos + horario silencioso**.
 3. **Integrante (Músico)**:
    - Al entrar elige perfil (Líder o Músico) e ingresa con **Google** o **Correo/Contraseña** (con recuperación de clave).
-   - Vista **Hoy** centrada en el próximo servicio (setlist en orden, botón directo al Atril, confirmación personal de rol `Confirmo` / `No puedo`) y próximo ensayo (asistencia `Voy` / `Llego tarde` / `No puedo` + canciones nuevas para estudiar en casa con check *"Ya la estudié"*).
+   - **Inicio** centrado en el próximo servicio (setlist en orden, botón directo al Atril, confirmación personal de rol `Confirmo` / `No puedo`) y próximo ensayo (asistencia `Voy` / `Llego tarde` / `No puedo` + canciones nuevas para estudiar en casa con check *"Ya la estudié"*).
    - Propone canciones nuevas para ensayar, canciones del repertorio para repasar o para el domingo, y **arreglos** (cambio de tonalidad, acordes, notas o letra) sobre cualquier canción del repertorio.
 
 ---
@@ -64,17 +64,17 @@ Desarrollada inicialmente para **Iglesia Puerta del Cielo (IPC)** y estructurada
 - Planificador de setlist (ordenar canciones, elegir tonalidad específica del servicio) y asignación de servidores (`Piano`, `Bajo`, `Guitarra eléctrica`, `Guitarra acústica`, `Batería`, `Voz principal`, `Voz de apoyo`, `Segunda voz de apoyo`).
 - Confirmación de asistencia por rol (`Confirmo` / `No puedo`), registro de canciones tocadas (`timesPlayed` / `lastPlayedAt`), exportación/impresión en PDF y mensaje formateado listo para compartir por **WhatsApp** (`lib/whatsapp.ts`).
 
-### 4. Flujo de Ensayos Semanales y Estudio Previo (`ProposalsView.tsx` + `MusicianHome.tsx`)
+### 4. Flujo de Ensayos Semanales y Estudio Previo (`RehearsalDetail.tsx` + `ProposalsView.tsx`)
 - **Día de ensayo semanal fijo** configurado por el líder (ej. todos los sábados 18:30 hs) + **cambio excepcional por única vez** con motivo que revierte automáticamente al día fijo una vez pasada la fecha.
-- **Asistencia al ensayo (`Voy` / `Llego tarde` / `No puedo`)** con resumen y lista de integrantes por instrumento visible en **Hoy** y en **Propuestas → Ensayo**.
+- **Asistencia al ensayo (`Voy` / `Llego tarde` / `No puedo`)** con resumen y lista de integrantes por instrumento visible en **Inicio** y en **Agenda → Ensayo**.
 - **Pipeline de canciones nuevas para estudiar en casa**:
   - Los músicos proponen canciones nuevas (no entran aún al repertorio oficial).
-  - Aparecen destacadas en el dashboard **Hoy** de todos los músicos y del líder antes del ensayo.
+  - Aparecen en **Inicio** de todos los músicos y del líder antes del ensayo.
   - Check personal **"Ya la estudié"** por músico con contador y nombres de quienes ya la prepararon.
   - En el ensayo, el líder puede **Editar acordes y letra**, **Incluir al repertorio**, **+ Estrenar domingo** (incorpora al repertorio y agrega directo a la setlist del próximo domingo en 1 toque), **Posponer** al siguiente ensayo (`postponedCount`), o **Eliminar**.
 
 ### 5. Propuestas y Arreglos Colaborativos (`ProposalsView.tsx`)
-Tres pestañas segmentadas:
+En **Canciones → Nuevas**, por secciones:
 - **Ensayo**: canciones nuevas en estudio + canciones del repertorio pedidas para repasar (con votos `▲`).
 - **Domingo**: canciones del repertorio sugeridas para la próxima setlist dominical (con votos `▲` y aprobación directa del líder a la setlist).
 - **Arreglos**: cambios de tonalidad, acordes, notas de ensayo o letra sobre canciones existentes del repertorio. El líder ve una vista previa formateada con `<ChordSheet />` y al tocar **Aceptar cambio** actualiza `songs/{songId}` (y las próximas setlists afectadas si cambió el tono) en tiempo real para todos los dispositivos.
@@ -107,9 +107,9 @@ Combina **notificaciones en la campana en tiempo real** (`notifications/{notifId
 
 ### 7. PWA Instalable (Android & iOS) y Diseño Mobile-First
 - **Opción Instalar App** en Configuración (`AdminDashboard.tsx` + `lib/pwa.ts`): instalación nativa en 1 toque en Android (`beforeinstallprompt`) y guía paso a paso para iPhone/iPad (Safari → Compartir → Agregar a inicio).
-- Service Worker (`public/sw.js`, actualmente `CACHE_NAME = 'ipc-setlists-v5'`) y `public/manifest.webmanifest`.
+- Service Worker (`public/sw.js`, actualmente `CACHE_NAME = 'ipc-setlists-v6'`) y `public/manifest.webmanifest`.
 - Modo Oscuro (Escenario) / Claro (Día) / Auto, sincronizado con `<meta name="color-scheme">`.
-- Rediseño completo siguiendo **Impeccable** (sistema visual *"Atril"* documentado en `PRODUCT.md` y `DESIGN.md`).
+- Sistema visual documentado en `DESIGN.md`: celulares y tablets (vertical y horizontal) como dispositivos principales.
 
 ---
 
@@ -128,7 +128,7 @@ Combina **notificaciones en la campana en tiempo real** (`notifications/{notifId
 ├── .firebaserc                       # Proyecto activo: ipc-ministerio-alabanza
 ├── firestore.rules                   # Reglas de seguridad Firestore con validación estricta de esquemas
 ├── netlify.toml                      # Build & SPA redirects para Netlify
-├── PRODUCT.md / DESIGN.md            # Especificación de producto y sistema de diseño "Atril" (Impeccable)
+├── PRODUCT.md / DESIGN.md            # Especificación de producto y sistema de diseño
 ├── public/
 │   ├── ipc-logo.jpg                  # Logo oficial Iglesia Puerta del Cielo
 │   ├── manifest.webmanifest          # Manifiesto PWA
@@ -138,7 +138,7 @@ Combina **notificaciones en la campana en tiempo real** (`notifications/{notifId
 │   └── scheduled-reminders.mts       # Cron cada 15 min (1h servicio, 2h ensayo, 24h líder, 48h pendientes)
 └── src/
     ├── types.ts                      # Todos los tipos TS del dominio
-    ├── index.css                     # Design system "Atril" (sin Tailwind, CSS tokens limpios)
+    ├── index.css                     # Sistema de diseño (sin Tailwind, con tokens CSS)
     ├── context/AppContext.tsx        # Estado global, listeners Firestore, CRUD, live stage y motor push
     ├── lib/
     │   ├── firebase.ts               # Inicialización Firebase Auth, Firestore y GoogleAuthProvider
@@ -150,14 +150,18 @@ Combina **notificaciones en la campana en tiempo real** (`notifications/{notifId
     │   └── seed.ts                   # Datos iniciales de ejemplo + email de Superadmin
     └── components/
         ├── AuthGate.tsx              # Pantalla de ingreso por perfil (Líder / Músico) + Google/Email
-        ├── Header.tsx                # Topbar compacta, selector de grupo, campana de avisos y bottom tabbar (5 tabs)
-        ├── MusicianHome.tsx          # Tab "Hoy": próximo servicio, setlist spine, asistencia ensayo y estudio
-        ├── SongsView.tsx             # Tab "Canciones": repertorio Rápidas/Lentas + editor con LRCLIB/CifraClub
+        ├── Header.tsx                # Topbar compacta, selector de grupo, campana de avisos y navegación (4 pestañas)
+        ├── HomeView.tsx              # Pestaña "Inicio": próximo servicio, pendientes, ensayo y estudio
+        ├── SongsView.tsx             # Pestaña "Canciones": Repertorio (filtros, editor con LRCLIB/CifraClub) y Nuevas
         ├── SongDetail.tsx            # Modo Escenario / Atril + Live Sync + modal "Proponer arreglo"
         ├── ChordSheet.tsx            # Renderizado de cifra con bajos invertidos en verde (--bass)
-        ├── ScheduleView.tsx          # Tab "Agenda": domingos, eventos multi-día, planificador y nudge pendientes
-        ├── ProposalsView.tsx         # Tab "Propuestas": Ensayo, Domingo y Arreglos + config de día de ensayo
-        ├── AdminDashboard.tsx        # Tab "Líder / Más": push manual, avisos automáticos, equipo, grupos, backup, branding, instalar app
+        ├── ScheduleView.tsx          # Pestaña "Agenda": un renglón por fecha y su detalle
+        ├── ServiceDetail.tsx         # Un servicio: canciones, equipo y acciones del líder
+        ├── ServicePlanner.tsx        # Hoja para preparar canciones, voces, tonos y equipo
+        ├── NewServiceSheet.tsx       # Hoja para agregar un domingo o evento (uno o varios días)
+        ├── RehearsalDetail.tsx       # Ensayo: asistencia y canciones (RehearsalConfigSheet: día y hora)
+        ├── ProposalsView.tsx         # Canciones → Nuevas: para estudiar, repasar, domingo y arreglos
+        ├── AdminDashboard.tsx        # Pestaña "Equipo" o "Perfil": avisos, avisos automáticos, equipo, grupos, backup, branding, instalar app
         └── ToolsView.tsx             # Herramientas rápidas auxiliares
 ```
 

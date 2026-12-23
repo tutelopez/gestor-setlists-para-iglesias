@@ -515,6 +515,15 @@ a {
   flex-wrap: wrap;
 }
 
+/* A checkbox stays beside its text, however long */
+label.row-wrap {
+  flex-wrap: nowrap;
+}
+
+label.row-wrap > input {
+  flex-shrink: 0;
+}
+
 .surface-panel {
   background: var(--surface);
   border-radius: var(--radius-md);
@@ -1374,16 +1383,21 @@ dialog::backdrop {
   transform: translateX(-50%);
   z-index: 9999;
   padding: 11px 18px;
-  border-radius: 999px;
+  border-radius: 20px;
   font-weight: 600;
   font-size: 0.9375rem;
+  text-align: center;
   box-shadow: var(--shadow-md);
   background: var(--text);
   color: var(--bg);
+  width: max-content;
   max-width: calc(100vw - 32px);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+/* In the atril it goes on top, so that it never covers the controls */
+.atril-shell ~ .toast {
+  top: calc(74px + env(safe-area-inset-top, 0px));
+  bottom: auto;
 }
 
 .toast.err {

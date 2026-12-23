@@ -17,6 +17,7 @@ import {
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
+import { liveSessionRemainingMs } from '../lib/live';
 import { auth, db, googleProvider, isFirebaseConfigured } from '../lib/firebase';
 import { buildSeedData, SUPERADMIN_EMAIL } from '../lib/seed';
 import { getSemitoneDiff, parseAndTransposeLyrics } from '../lib/chords';
@@ -427,7 +428,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   });
   const [activeGroupId, setActiveGroupId] = useState<string>('');
-  const [liveSession, setLiveSession] = useState<LiveSession | null>(null);
+  const [storedLiveSession, setLiveSession] = useState<LiveSession | null>(null);
+  const [liveExpiredAt, setLiveExpiredAt] = useState<string | null>(null);
+  // A session nobody stopped expires on its own, so it never lingers until the next service
+  const liveSession =
+    storedLiveSession &&
+    (storedLiveSession.updatedAt === liveExpiredAt ||
+      (storedLiveSession.active && liveSessionRemainingMs(storedLiveSession, Date.now()) === 0))
+      ? null
+      : storedLiveSession;
   const [notifications, setNotifications] = useState<LeaderNotification[]>([]);
   const [pushTokens, setPushTokens] = useState<PushTokenRecord[]>([]);
   const [pushPermission, setPushPermission] = useState<NotificationPermission | 'unsupported'>(() =>
@@ -796,6 +805,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     return () => unsubLive();
   }, [mode, activeGroupId, currentUserUid, currentUser?.status]);
+
+  // Re-render when the current live session expires while the app stays open
+  useEffect(() => {
+    const remaining = liveSessionRemainingMs(storedLiveSession, Date.now());
+    if (!storedLiveSession || remaining === 0) return;
+    const id = window.setTimeout(() => setLiveExpiredAt(storedLiveSession.updatedAt), remaining);
+    return () => window.clearTimeout(id);
+  }, [storedLiveSession]);
 
   const rehearsalConfig = useMemo<RehearsalConfig>(() => {
     const gid = activeGroupId || store.groups[0]?.id || 'grp-domingo';
