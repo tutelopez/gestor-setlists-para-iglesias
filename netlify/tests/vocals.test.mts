@@ -3,11 +3,14 @@ import { test } from 'node:test';
 import {
   buildServiceItem,
   cleanVocalists,
+  leadsToReplace,
   matchUsersByName,
+  songsByLead,
   splitPeople,
   warmupRecipients,
   withLeadVocal,
 } from '../../src/lib/vocals.ts';
+import { suggestRestedSongs } from '../../src/lib/suggestions.ts';
 
 const song: any = {
   id: 's1',
@@ -80,4 +83,60 @@ test('warm-up goes to the voices and leads of the service, except who declined',
 test('warm-up falls back to all registered voices when no singer is named', () => {
   const service = { crew: { 'Voz principal': '—' }, leadVocals: [] };
   assert.deepEqual(uids(warmupRecipients(service, users)), ['ana', 'julieta', 'susana']);
+});
+
+test('a voice that declines frees its songs, offering only who can sing them', () => {
+  const other: any = { id: 's2', title: 'Otra', originalKey: 'G', vocalists: [{ name: 'Juli', key: 'G' }] };
+  const service: any = {
+    items: [
+      { songId: 's1', key: 'D', leadVocal: 'Fede' },
+      { songId: 's2', key: 'G', leadVocal: 'Juli' },
+    ],
+    crew: { 'Voz principal': 'Federico', 'Voz de apoyo': 'Juli' },
+    crewConfirmations: { 'Voz principal': 'declined' },
+  };
+  const found = leadsToReplace(service, [song, other]);
+  assert.deepEqual(found.map((f) => [f.index, f.leadVocal, f.options]), [
+    [0, 'Fede', [{ name: 'Juli', key: 'C' }]],
+  ]);
+  service.crewConfirmations['Voz de apoyo'] = 'declined';
+  assert.deepEqual(leadsToReplace(service, [song, other]).map((f) => f.options), [[], []]);
+  service.crewConfirmations = {};
+  assert.deepEqual(leadsToReplace(service, [song, other]), []);
+});
+
+test('each singer gets their own songs and keys', () => {
+  const songs: any[] = [{ id: 's1', title: 'Te doy gloria' }, { id: 's2', title: 'Digno' }];
+  const items = [
+    { songId: 's1', key: 'C', leadVocal: 'Juli' },
+    { songId: 's2', key: 'G', leadVocal: 'Juli y Ana' },
+  ];
+  assert.deepEqual(Object.fromEntries(songsByLead(items, songs, users)), {
+    julieta: ['Te doy gloria (C)', 'Digno (G)'],
+    ana: ['Digno (G)'],
+  });
+});
+
+test('suggestions bring back rested songs of a theme, longest rest first', () => {
+  const s = (id: string, lastPlayedAt?: string, tags = ['Adoración']): any => ({ id, title: id, lastPlayedAt, tags });
+  const songs = [
+    s('recent', '2026-12-20'),
+    s('old', '2026-10-04'),
+    s('older', '2026-08-02'),
+    s('never'),
+    s('inPlan'),
+    s('otherTheme', undefined, ['Gozo']),
+    s('scheduled', '2026-08-02'),
+  ];
+  const plan = { groupId: 'g', date: '2026-12-27', items: [{ songId: 'inPlan', key: 'C' }] };
+  const services = [
+    { groupId: 'g', date: '2026-12-13', items: [{ songId: 'scheduled', key: 'C' }] },
+    plan,
+  ];
+  const got = suggestRestedSongs(plan, songs, services, 'adoracion');
+  assert.deepEqual(got.map((x) => [x.song.id, x.daysSince]), [
+    ['never', null],
+    ['older', 147],
+    ['old', 84],
+  ]);
 });

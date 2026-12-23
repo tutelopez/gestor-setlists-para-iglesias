@@ -70,7 +70,7 @@ const PREF_SECTIONS: Array<{
   {
     title: 'Para cada músico',
     items: [
-      { key: 'musicianAssignment', label: 'Te toca servir', sub: 'Al ser asignado en un instrumento o voz' },
+      { key: 'musicianAssignment', label: 'Te toca servir', sub: 'Al ser asignado en un instrumento o voz, y qué canciones le toca cantar' },
       { key: 'musicianProposalFeedback', label: 'Respuesta a tu propuesta', sub: 'Cuando el líder aprueba tu canción o arreglo' },
       { key: 'musicianPendingNudge', label: 'Confirmación pendiente (48h)', sub: 'Solo a quienes no respondieron todavía' },
       { key: 'musicianVocalWarmup', label: 'Calentar la voz (1h antes)', sub: 'Solo a quienes cantan en ese servicio' },

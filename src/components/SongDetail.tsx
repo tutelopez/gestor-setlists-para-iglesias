@@ -421,8 +421,8 @@ export function SongDetail({
           {Boolean(leadVocal || song.vocalists?.length) && (
             <div className="row-wrap" style={{ gap: 6 }}>
               {leadVocal && (
-                <span className="pill pill-accent">
-                  <Mic2 size={12} /> Voz principal: {leadVocal}
+                <span className="pill lead-pill lead-pill-lg">
+                  <Mic2 size={16} /> Voz principal: {leadVocal}
                 </span>
               )}
               {(song.vocalists || []).map((v) => (

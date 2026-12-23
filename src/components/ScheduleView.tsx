@@ -26,6 +26,7 @@ import {
   getNextSundayISO,
   getUpcomingSundays,
 } from '../lib/dates';
+import { suggestRestedSongs } from '../lib/suggestions';
 import { buildServiceItem, findVocalist, splitPeople, uniqueNames, VOICE_ROLES, withLeadVocal } from '../lib/vocals';
 import { getSemitoneDiff, parseAndTransposeLyrics } from '../lib/chords';
 import {
@@ -42,6 +43,7 @@ import {
 } from '../types';
 import type { StageQueueContext } from './SongDetail';
 import { ChordSheet } from './ChordSheet';
+import { LeadReplacements } from './LeadReplacements';
 
 interface ScheduleViewProps {
   onOpenSong: (
@@ -76,6 +78,7 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
   // Bottom Sheets
   const plannerDialogRef = useRef<HTMLDialogElement>(null);
   const [editingPlan, setEditingPlan] = useState<ServicePlan | null>(null);
+  const [suggestTag, setSuggestTag] = useState('');
   const [addSongId, setAddSongId] = useState<string>(songs[0]?.id || '');
 
   const createDialogRef = useRef<HTMLDialogElement>(null);
@@ -147,7 +150,17 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
     [songs, editingPlan?.crew]
   );
 
+  const tagOptions = useMemo(
+    () => uniqueNames(songs.flatMap((s) => s.tags || [])).sort((a, b) => a.localeCompare(b, 'es')),
+    [songs]
+  );
+  const suggestions = useMemo(
+    () => (editingPlan ? suggestRestedSongs(editingPlan, songs, services, suggestTag) : []),
+    [editingPlan, songs, services, suggestTag]
+  );
+
   const openPlanner = (plan: ServicePlan) => {
+    setSuggestTag('');
     setEditingPlan(
       JSON.parse(
         JSON.stringify({
@@ -191,9 +204,9 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
     createDialogRef.current?.close();
   };
 
-  const handleAddItem = () => {
-    if (!editingPlan || !addSongId) return;
-    const song = songMap.get(addSongId);
+  const handleAddItem = (songId: string) => {
+    if (!editingPlan || !songId) return;
+    const song = songMap.get(songId);
     if (!song) return;
     const nextItem = buildServiceItem(song, editingPlan.crew?.['Voz principal']);
     setEditingPlan({ ...editingPlan, items: [...editingPlan.items, nextItem] });
@@ -334,6 +347,8 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
                     )}
                   </div>
 
+                  <LeadReplacements service={plan} />
+
                   {/* Setlist Items */}
                   {plan.items.length === 0 ? (
                     <p className="muted" style={{ margin: '4px 0', fontSize: '0.86rem' }}>
@@ -369,8 +384,8 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
                                 {song.artist} · {song.tempo === 'rapida' ? 'Rápida' : 'Lenta'}
                               </div>
                               {item.leadVocal && (
-                                <span className="pill pill-accent lead-pill">
-                                  <Mic2 size={12} aria-label="Voz principal" /> {item.leadVocal}
+                                <span className="pill lead-pill">
+                                  <Mic2 size={14} aria-label="Voz principal" /> {item.leadVocal}
                                 </span>
                               )}
                             </div>
@@ -788,7 +803,7 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
                     </option>
                   ))}
                 </select>
-                <button type="button" className="btn btn-soft" onClick={handleAddItem}>
+                <button type="button" className="btn btn-soft" onClick={() => handleAddItem(addSongId)}>
                   <Plus size={16} /> Agregar
                 </button>
               </div>
@@ -889,6 +904,58 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
                 </div>
               )}
             </div>
+
+            {/* Rested songs worth bringing back */}
+            <details className="surface-tinted">
+              <summary style={{ cursor: 'pointer', fontWeight: 600 }}>
+                Ideas: canciones que hace tiempo no se tocan
+              </summary>
+              <div className="stack-sm" style={{ marginTop: 10 }}>
+                {tagOptions.length > 0 && (
+                  <select
+                    aria-label="Temática de las ideas"
+                    value={suggestTag}
+                    onChange={(e) => setSuggestTag(e.target.value)}
+                  >
+                    <option value="">Todas las temáticas</option>
+                    {tagOptions.map((tag) => (
+                      <option key={tag} value={tag}>
+                        {tag}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {suggestions.length === 0 ? (
+                  <p className="muted" style={{ margin: 0, fontSize: '0.86rem' }}>
+                    {suggestTag
+                      ? 'No hay canciones de esta temática con 4 semanas o más sin tocar.'
+                      : 'No hay canciones con 4 semanas o más sin tocar.'}
+                  </p>
+                ) : (
+                  suggestions.map(({ song, daysSince }) => (
+                    <div key={song.id} className="row-between" style={{ flexWrap: 'nowrap' }}>
+                      <div className="list-row-main">
+                        <div className="list-row-title">{song.title}</div>
+                        <div className="list-row-sub">
+                          {daysSince === null
+                            ? 'Nunca se tocó'
+                            : `Hace ${Math.floor(daysSince / 7)} semanas`}
+                          {song.tempo === 'rapida' ? ' · Rápida' : ' · Lenta'}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-soft"
+                        aria-label={`Agregar ${song.title}`}
+                        onClick={() => handleAddItem(song.id)}
+                      >
+                        <Plus size={14} /> Agregar
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </details>
 
             {/* Crew */}
             <div className="stack-sm">
