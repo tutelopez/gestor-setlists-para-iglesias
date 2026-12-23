@@ -38,6 +38,10 @@
   --bass: light-dark(#0e6536, #7be0a4);
   --bass-bg: light-dark(#ddf3e5, #153524);
 
+  /* Notes for the band inside the lyrics: a color that chords and basses don't use */
+  --note: light-dark(#1f3fae, #b9c8ff);
+  --note-bg: light-dark(#e3e9ff, #232c52);
+
   --ok: light-dark(#0e6536, #7be0a4);
   --ok-soft: light-dark(#ddf3e5, #153524);
   --warn: light-dark(#7a5200, #ffd479);
@@ -1323,6 +1327,64 @@ dialog::backdrop {
   color: var(--text);
 }
 
+.note-line {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0 6px;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--note-bg);
+  color: var(--note);
+  font-family: var(--font-sans);
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.note-line > svg {
+  flex-shrink: 0;
+  margin-top: 0.15em;
+}
+
+.note-line strong {
+  font-weight: 800;
+}
+
+.chord-sheet.picking [role='button'] {
+  cursor: pointer;
+  border-radius: 6px;
+  outline-offset: 2px;
+}
+
+.chord-sheet.picking [role='button']:active {
+  background: var(--note-bg);
+}
+
+@media (hover: hover) {
+  .chord-sheet.picking [role='button']:hover {
+    background: var(--note-bg);
+  }
+}
+
+.note-bar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: var(--note-bg);
+  color: var(--note);
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
 /* Live Banner & Pulse */
 .live-bar {
   display: flex;
@@ -1474,6 +1536,12 @@ dialog::backdrop {
 
   .chord-line {
     color: #a04700 !important;
+  }
+
+  .note-line {
+    color: #000000 !important;
+    background: transparent !important;
+    border: 1.5px solid #000000;
   }
 
   .chord-bass {

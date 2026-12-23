@@ -53,6 +53,7 @@ Desarrollada inicialmente para **Iglesia Puerta del Cielo (IPC)** y estructurada
 - **Transposición en vivo** por semitonos (`−` / `+` / `Original` / `Guardar tono` para líderes).
 - **Resaltado de acordes con bajo invertido (slash chords)**: en acordes tipo `A/C#` o `D/F#`, la nota del bajo (`/C#`, `/F#`) se destaca en **verde esmeralda** (`--bass`) para lectura rápida del bajista.
 - **Calculadora de Capo local** para guitarra sin alterar la tonalidad de la banda.
+- **Notas dentro de la letra**: el líder las agrega desde el Atril (`⋯` → *Notas en la letra*) tocando la línea donde van. Se guardan en `lyricsChords` como una línea `{nota: Hacer arreglo A-B-C}`, así que viajan con la canción (vivo, sin conexión, propuestas, impresión y respaldo) sin cambios en las reglas. Sus acordes cambian con el tono, salvo en `{nota fija: ...}`. Los músicos las proponen con **Proponer un arreglo** → *Insertar nota*.
 - **Metrónomo visual + Tap Tempo + clic de audio opcional (Web Audio API)**.
 - Tamaño de letra (`A−` / `A+`), **auto-scroll**, vista **2 columnas para tablet**, y **gesto swipe horizontal** para pasar a la canción anterior/siguiente de la setlist.
 - **Dirigir en vivo / Seguir al líder (`liveSessions/{groupId}`)**: cuando el líder activa *Dirigir en vivo*, los dispositivos que toquen *Seguir líder* cambian automáticamente de canción y tonalidad en tiempo real.
