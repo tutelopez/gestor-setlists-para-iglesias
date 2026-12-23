@@ -13,6 +13,7 @@ import {
   arrayUnion,
   clearIndexedDbPersistence,
   collection,
+  deleteField,
   disableNetwork,
   doc,
   enableNetwork,
@@ -242,6 +243,7 @@ export interface AppContextValue {
 
   // Groups (limit 3 per admin)
   createGroup: (name: string, description: string, churchName?: string) => Promise<boolean>;
+  updateGroup: (groupId: string, name: string, description: string) => Promise<boolean>;
   deleteGroup: (groupId: string) => Promise<void>;
 
   // Users & Access Requests
@@ -1438,6 +1440,35 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     setActiveGroupId(newGroup.id);
     showToast(`Grupo "${newGroup.name}" creado`);
+    return true;
+  };
+
+  const updateGroup = async (groupId: string, name: string, description: string) => {
+    const cleanName = name.trim();
+    const cleanDescription = description.trim();
+    if (!cleanName) return false;
+    if (mode === 'firebase' && db) {
+      try {
+        await updateDoc(doc(db, 'groups', groupId), {
+          name: cleanName,
+          description: cleanDescription || deleteField(),
+        });
+      } catch (err) {
+        console.warn('No se pudo cambiar el grupo:', err);
+        showToast('No se pudo guardar el grupo. Intenta de nuevo.', 'err');
+        return false;
+      }
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        groups: prev.groups.map((g) =>
+          g.id === groupId
+            ? { ...g, name: cleanName, description: cleanDescription || undefined }
+            : g
+        ),
+      }));
+    }
+    showToast('Grupo actualizado');
     return true;
   };
 
@@ -3322,6 +3353,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         loginDemoAs,
         logout,
         createGroup,
+        updateGroup,
         deleteGroup,
         approveUser,
         rejectUser,

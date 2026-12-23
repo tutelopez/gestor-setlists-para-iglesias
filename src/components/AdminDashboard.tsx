@@ -15,6 +15,7 @@ import {
   Moon,
   MoreVertical,
   Palette,
+  Pencil,
   PlusSquare,
   Send,
   Share,
@@ -33,6 +34,7 @@ import { analyzeSong } from '../lib/chords';
 import { isIOSDevice, isStandalonePWA } from '../lib/push';
 import { usePwaInstall } from '../lib/pwa';
 import { copyTextToClipboard } from '../lib/whatsapp';
+import { EditGroupSheet } from './EditGroupSheet';
 import { CREW_ROLES, MAX_GROUPS_PER_ADMIN, type SongTempo, type UserRole } from '../types';
 import { APP_NAME, logoSrc } from '../lib/brand';
 
@@ -150,6 +152,7 @@ export function AdminDashboard() {
     activeGroup,
     activeGroupId,
     createGroup,
+    updateGroup,
     deleteGroup,
     approveUser,
     rejectUser,
@@ -224,6 +227,7 @@ export function AdminDashboard() {
   // Forms state
   const [groupName, setGroupName] = useState('');
   const [groupDesc, setGroupDesc] = useState('');
+  const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
 
   const [newEmail, setNewEmail] = useState('');
   const [newName, setNewName] = useState('');
@@ -751,6 +755,7 @@ export function AdminDashboard() {
 
   // --- SUB-VIEW 3: WORSHIP GROUPS (MAX 3 PER LEADER) ---
   if (subView === 'groups' && isAdmin) {
+    const editingGroup = groups.find((g) => g.id === editingGroupId);
     return (
       <div className="stack">
         <div className="row-between">
@@ -777,7 +782,8 @@ export function AdminDashboard() {
               <div className="list-row-main">
                 <div className="list-row-title">{g.name}</div>
                 <div className="list-row-sub">
-                  {g.description || 'Equipo de alabanza'} · {g.memberIds.length} integrantes
+                  {g.description || 'Equipo de alabanza'} · {g.memberIds.length}{' '}
+                  {g.memberIds.length === 1 ? 'integrante' : 'integrantes'}
                 </div>
               </div>
               <div className="list-row-end">
@@ -795,24 +801,29 @@ export function AdminDashboard() {
                 >
                   <Link2 size={14} /> Invitar
                 </button>
-                {(isSuperadmin || g.adminId === currentUser?.uid) && groups.length > 1 && (
+                {(isSuperadmin || g.adminId === currentUser?.uid) && (
                   <button
                     type="button"
-                    className="btn btn-sm btn-icon btn-danger"
-                    aria-label="Eliminar grupo"
-                    onClick={() => {
-                      if (window.confirm(`¿Eliminar el grupo "${g.name}"?`)) {
-                        void deleteGroup(g.id);
-                      }
-                    }}
+                    className="btn btn-sm btn-icon btn-tinted"
+                    aria-label={`Editar ${g.name}`}
+                    onClick={() => setEditingGroupId(g.id)}
                   >
-                    <Trash2 size={14} />
+                    <Pencil size={16} />
                   </button>
                 )}
               </div>
             </div>
           ))}
         </div>
+
+        {editingGroup && (
+          <EditGroupSheet
+            group={editingGroup}
+            onSave={(name, description) => updateGroup(editingGroup.id, name, description)}
+            onDelete={groups.length > 1 ? () => deleteGroup(editingGroup.id) : undefined}
+            onClose={() => setEditingGroupId(null)}
+          />
+        )}
 
         <section className="surface-panel stack-sm">
           <h3>Crear nuevo grupo (máx. {MAX_GROUPS_PER_ADMIN} por líder)</h3>
