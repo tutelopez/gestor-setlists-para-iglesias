@@ -2,6 +2,7 @@ import { BookOpen, Check, ChevronRight, Edit3, Sparkles } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { formatDayName, toISODate } from '../lib/dates';
+import { formatPastDate, pastServices, playedSongs } from '../lib/history';
 import {
   agendaServices,
   assignedRoles,
@@ -13,6 +14,7 @@ import {
 } from '../lib/service';
 import { leadsToReplace } from '../lib/vocals';
 import { DateTile } from './DateTile';
+import { PlayedSongRows } from './HistoryView';
 import { LeadReplacementRows } from './LeadReplacements';
 import { RehearsalCard } from './RehearsalCard';
 import { ServiceAnswer } from './ServiceAnswer';
@@ -23,6 +25,7 @@ import { openStudySong } from '../lib/studySong';
 interface HomeViewProps {
   onOpenSong: OpenSong;
   onOpenService: (serviceId: string, edit?: boolean) => void;
+  onOpenHistory: () => void;
   onOpenRehearsal: () => void;
   onOpenNewSongs: () => void;
   onOpenTeam: () => void;
@@ -32,6 +35,7 @@ interface HomeViewProps {
 export function HomeView({
   onOpenSong,
   onOpenService,
+  onOpenHistory,
   onOpenRehearsal,
   onOpenNewSongs,
   onOpenTeam,
@@ -68,6 +72,12 @@ export function HomeView({
   const service = upcoming[0];
   const isToday = service.date <= toISODate(now);
   const hasSongs = service.items.length > 0;
+  // On the day of a service, only that service matters
+  const last = isToday
+    ? undefined
+    : pastServices(services, activeGroupId, now)
+        .map((s) => ({ service: s, played: playedSongs(s, songs) }))
+        .find((s) => s.played.length > 0);
   const events = upcoming.filter((s) => s.type === 'event' && s.id !== service.id).slice(0, 3);
 
   const myRoles = rolesOf(service, currentUser, users);
@@ -332,6 +342,31 @@ export function HomeView({
             <button type="button" className="btn btn-ink" onClick={openAtril}>
               <BookOpen size={20} /> Abrir el atril
             </button>
+          )}
+
+          {last && (
+            <section className="list-group">
+              <div className="list-head">
+                <div>
+                  <h2>Lo último que tocamos</h2>
+                  <div className="list-row-sub">
+                    {formatPastDate(last.service.date, now)}
+                    {last.service.type === 'event' && `, ${last.service.title}`}
+                  </div>
+                </div>
+              </div>
+              <PlayedSongRows
+                service={last.service}
+                played={last.played}
+                onOpenSong={onOpenSong}
+              />
+              <button type="button" className="list-row" onClick={onOpenHistory}>
+                <span className="list-row-main">
+                  <span className="list-row-title">Ver servicios anteriores</span>
+                </span>
+                <ChevronRight size={20} className="muted" />
+              </button>
+            </section>
           )}
 
           {events.length > 0 && (

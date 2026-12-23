@@ -258,6 +258,7 @@ function MainShell() {
           <HomeView
             onOpenSong={handleOpenSong}
             onOpenService={(id, edit) => openAgenda({ kind: 'service', id, edit })}
+            onOpenHistory={() => openAgenda({ kind: 'history', query: '' })}
             onOpenRehearsal={() => openAgenda({ kind: 'rehearsal' })}
             onOpenNewSongs={() => {
               setSongsSection('new');

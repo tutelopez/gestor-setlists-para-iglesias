@@ -1,11 +1,13 @@
-import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { ChevronLeft, ChevronRight, History, Plus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { formatMonthTitle } from '../lib/dates';
+import { pastServices } from '../lib/history';
 import { agendaServices, assignedRoles, isServiceOver, myAnswer, rolesOf } from '../lib/service';
 import { unavailableFor, unavailableRoles } from '../lib/unavailability';
 import type { ServicePlan } from '../types';
 import { DateTile } from './DateTile';
+import { HistoryView } from './HistoryView';
 import { NewServiceSheet } from './NewServiceSheet';
 import { RehearsalDetail } from './RehearsalDetail';
 import { ServiceDetail } from './ServiceDetail';
@@ -13,7 +15,12 @@ import { ServicePlanner } from './ServicePlanner';
 import type { OpenSong } from './SongRow';
 import { UnavailableDatesRow } from './UnavailableDates';
 
-export type AgendaTarget = { kind: 'service'; id: string; edit?: boolean } | { kind: 'rehearsal' };
+type HistoryTarget = { kind: 'history'; query: string };
+
+export type AgendaTarget =
+  | { kind: 'service'; id: string; edit?: boolean; from?: HistoryTarget }
+  | { kind: 'rehearsal' }
+  | HistoryTarget;
 
 interface ScheduleViewProps {
   target: AgendaTarget | null;
@@ -32,12 +39,14 @@ export function ScheduleView({ target, onNavigate, onOpenSong }: ScheduleViewPro
 
   const all = useMemo(() => agendaServices(services, activeGroupId), [services, activeGroupId]);
   const upcoming = all.filter((s) => !isServiceOver(s));
-  const past = all.filter((s) => isServiceOver(s)).reverse();
+  const past = pastServices(services, activeGroupId);
 
   const asked = target?.kind === 'service' ? all.find((s) => s.id === target.id) : undefined;
-  const isDetail = target?.kind === 'rehearsal' || Boolean(asked);
+  const isDetail = target?.kind === 'rehearsal' || target?.kind === 'history' || Boolean(asked);
+  // The history a past service was opened from, to go back to it with the same search
+  const cameFrom = target?.kind === 'service' ? target.from : undefined;
   // Sideways tablets always have room for a detail: the next service until one is chosen
-  const shown = target?.kind === 'rehearsal' ? undefined : asked || upcoming[0];
+  const shown = target && target.kind !== 'service' ? undefined : asked || upcoming[0];
   const [planning, setPlanning] = useState<ServicePlan | null>(
     () => (target?.kind === 'service' && target.edit && asked) || null
   );
@@ -59,7 +68,7 @@ export function ScheduleView({ target, onNavigate, onOpenSong }: ScheduleViewPro
     const count = service.items.length;
     return [
       count === 0 ? 'sin canciones' : count === 1 ? '1 canción' : `${count} canciones`,
-      roles.length > 0 && !isServiceOver(service) && `confirmaron ${confirmed} de ${roles.length}`,
+      roles.length > 0 && `confirmaron ${confirmed} de ${roles.length}`,
     ]
       .filter(Boolean)
       .join(', ');
@@ -68,11 +77,9 @@ export function ScheduleView({ target, onNavigate, onOpenSong }: ScheduleViewPro
   const serviceRow = (service: ServicePlan) => {
     const mustAnswer =
       Boolean(service.updatedAt) &&
-      !isServiceOver(service) &&
       rolesOf(service, currentUser, users).length > 0 &&
       myAnswer(service, rolesOf(service, currentUser, users)) === 'pending';
-    const absent =
-      isAdmin && !isServiceOver(service) ? unavailableFor(service, unavailability, users) : [];
+    const absent = isAdmin ? unavailableFor(service, unavailability, users) : [];
     const mustReplace = unavailableRoles(service, absent, users).length > 0;
     return (
       <button
@@ -149,23 +156,47 @@ export function ScheduleView({ target, onNavigate, onOpenSong }: ScheduleViewPro
         ))}
 
         {past.length > 0 && (
-          <details className="stack-sm">
-            <summary className="fold">Servicios anteriores ({past.length})</summary>
-            <div className="list-group" style={{ marginTop: 10 }}>
-              {past.map(serviceRow)}
-            </div>
-          </details>
+          <div className="list-group">
+            <button
+              type="button"
+              className={`list-row ${target?.kind === 'history' || cameFrom ? 'selected' : ''}`}
+              onClick={() => onNavigate({ kind: 'history', query: '' })}
+            >
+              <span className="row-icon">
+                <History size={20} />
+              </span>
+              <span className="list-row-main">
+                <span className="list-row-title">Historial</span>
+                <span className="list-row-sub" style={{ display: 'block' }}>
+                  Lo que tocamos en{' '}
+                  {past.length === 1 ? '1 servicio anterior' : `${past.length} servicios anteriores`}
+                </span>
+              </span>
+              <ChevronRight size={20} className="muted" />
+            </button>
+          </div>
         )}
       </div>
 
       <div className="split-detail stack">
-        <button type="button" className="back-btn no-print" onClick={() => onNavigate(null)}>
-          <ChevronLeft size={22} /> Agenda
+        <button
+          type="button"
+          className={`back-btn no-print ${cameFrom ? 'always' : ''}`}
+          onClick={() => onNavigate(cameFrom || null)}
+        >
+          <ChevronLeft size={22} /> {cameFrom ? 'Historial' : 'Agenda'}
         </button>
         {target?.kind === 'rehearsal' ? (
           <RehearsalDetail
             onOpenSong={onOpenSong}
             onOpenService={(id) => onNavigate({ kind: 'service', id })}
+          />
+        ) : target?.kind === 'history' ? (
+          <HistoryView
+            query={target.query}
+            onSearch={(query) => onNavigate({ kind: 'history', query })}
+            onOpenService={(id) => onNavigate({ kind: 'service', id, from: target })}
+            onOpenSong={onOpenSong}
           />
         ) : (
           shown && (
@@ -174,7 +205,7 @@ export function ScheduleView({ target, onNavigate, onOpenSong }: ScheduleViewPro
               service={shown}
               onOpenSong={onOpenSong}
               onEdit={() => setPlanning(shown)}
-              onDeleted={() => onNavigate(null)}
+              onDeleted={() => onNavigate(cameFrom || null)}
             />
           )
         )}
