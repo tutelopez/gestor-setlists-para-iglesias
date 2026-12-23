@@ -199,7 +199,7 @@ function MainShell() {
           />
         ) : activeTab === 'songs' ? (
           <SongsView
-            onOpenSong={(s) => handleOpenSong(s, undefined, null, true)}
+            onOpenSong={(s, key) => handleOpenSong(s, key, null, true)}
             editingSongExternal={editingSong}
             onClearEditingExternal={() => setEditingSong(null)}
           />

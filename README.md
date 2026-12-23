@@ -169,8 +169,8 @@ Existen **12 colecciones** protegidas por `firestore.rules` (todas con default-d
 
 1. `users/{uid}` — Perfil, `role` (`superadmin | admin | musician`), `status` (`approved | pending | rejected`), `instrument`, `groupIds`, `requestedGroupId`.
 2. `groups/{groupId}` — Grupos de alabanza (`adminId`, `memberIds`, límite de 3 por admin).
-3. `songs/{songId}` — Repertorio oficial (`originalKey`, `tempo: 'lenta' | 'rapida'`, `bpm`, `lyricsChords`, `rehearsalNotes`, `timesPlayed`).
-4. `services/{serviceId}` — Cultos dominicales y eventos especiales (`type: 'sunday' | 'event'`, `date`, `endDate`, `time`, `items`, `crew`, `crewConfirmations`, `autoNotifyEnabled`, `reminderSentAt`, `leaderSummarySentAt`, `pendingNudgeSentAt`).
+3. `songs/{songId}` — Repertorio oficial (`originalKey`, `tempo: 'lenta' | 'rapida'`, `bpm`, `lyricsChords`, `rehearsalNotes`, `vocalists: [{ name, key }]` con la voz habitual primero, `tags`, `timesPlayed`).
+4. `services/{serviceId}` — Cultos dominicales y eventos especiales (`type: 'sunday' | 'event'`, `date`, `endDate`, `time`, `items: [{ songId, key, leadVocal, notes }]`, `crew`, `crewConfirmations`, `autoNotifyEnabled`, `reminderSentAt`, `leaderSummarySentAt`, `pendingNudgeSentAt`, `vocalWarmupSentAt`).
 5. `proposals/{proposalId}` — Propuestas de canciones del repertorio para el próximo domingo (`votes`, `status`).
 6. `liveSessions/{groupId}` — Sesión en vivo del Atril (`active`, `leaderUid`, `songId`, `songKey`, `songIndex`).
 7. `churchSettings/{settingId}` — Branding público (`default`: `churchName`, `subtitle`, `logoUrl`, `accentColor`; lectura pública para pantalla de login).

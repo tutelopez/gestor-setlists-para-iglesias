@@ -649,6 +649,10 @@ button.list-row:active,
   color: var(--accent);
 }
 
+.lead-pill {
+  margin-top: 6px;
+}
+
 .pill-ok {
   background: var(--ok-soft);
   color: var(--ok);

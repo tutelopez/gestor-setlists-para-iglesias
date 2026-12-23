@@ -17,6 +17,7 @@ import {
   Sparkles,
   Users,
   X,
+  Mic2,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { daysUntilDate, formatSpanishDate } from '../lib/dates';
@@ -358,6 +359,11 @@ export function MusicianHome({
                       {song.artist} · {song.tempo === 'rapida' ? 'Rápida' : 'Lenta'}
                       {item.notes ? ` · ${item.notes}` : ''}
                     </div>
+                    {item.leadVocal && (
+                      <span className="pill pill-accent lead-pill">
+                        <Mic2 size={12} aria-label="Voz principal" /> {item.leadVocal}
+                      </span>
+                    )}
                   </div>
                   <div className="list-row-end">
                     {song.youtubeUrl && (
@@ -774,7 +780,9 @@ export function MusicianHome({
                   <strong>
                     {idx + 1}. {song.title} — <span className="muted">{song.artist}</span>
                   </strong>
-                  <span className="key-badge">Tono {item.key}</span>
+                  <span className="key-badge">
+                    {item.leadVocal ? `${item.leadVocal} · ` : ''}Tono {item.key}
+                  </span>
                 </div>
                 {song.rehearsalNotes?.trim() && (
                   <div className="surface-tinted" style={{ fontSize: '0.86rem' }}>

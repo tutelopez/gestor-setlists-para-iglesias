@@ -11,6 +11,7 @@ import {
   Copy,
   Edit3,
   MessageCircle,
+  Mic2,
   Plus,
   Printer,
   Sparkles,
@@ -25,6 +26,7 @@ import {
   getNextSundayISO,
   getUpcomingSundays,
 } from '../lib/dates';
+import { buildServiceItem, findVocalist, splitPeople, uniqueNames, VOICE_ROLES, withLeadVocal } from '../lib/vocals';
 import { getSemitoneDiff, parseAndTransposeLyrics } from '../lib/chords';
 import {
   buildWhatsAppSetlistMessage,
@@ -35,7 +37,6 @@ import {
   CREW_ROLES,
   MUSICAL_KEYS,
   type ServicePlan,
-  type ServiceSongItem,
   type ServiceType,
   type Song,
 } from '../types';
@@ -136,6 +137,16 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
     return Array.from(map.entries());
   }, [allPlans]);
 
+  // Names offered as lead voice: this service's voices, then every known singer
+  const singerNames = useMemo(
+    () =>
+      uniqueNames([
+        ...VOICE_ROLES.flatMap((role) => splitPeople(editingPlan?.crew?.[role] || '')),
+        ...songs.flatMap((s) => (s.vocalists || []).map((v) => v.name)),
+      ]),
+    [songs, editingPlan?.crew]
+  );
+
   const openPlanner = (plan: ServicePlan) => {
     setEditingPlan(
       JSON.parse(
@@ -184,7 +195,7 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
     if (!editingPlan || !addSongId) return;
     const song = songMap.get(addSongId);
     if (!song) return;
-    const nextItem: ServiceSongItem = { songId: song.id, key: song.originalKey };
+    const nextItem = buildServiceItem(song, editingPlan.crew?.['Voz principal']);
     setEditingPlan({ ...editingPlan, items: [...editingPlan.items, nextItem] });
   };
 
@@ -357,6 +368,11 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
                               <div className="list-row-sub">
                                 {song.artist} · {song.tempo === 'rapida' ? 'Rápida' : 'Lenta'}
                               </div>
+                              {item.leadVocal && (
+                                <span className="pill pill-accent lead-pill">
+                                  <Mic2 size={12} aria-label="Voz principal" /> {item.leadVocal}
+                                </span>
+                              )}
                             </div>
                             <span className="key-badge">{item.key}</span>
                           </button>
@@ -508,7 +524,10 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
                               <strong>
                                 {idx + 1}. {song.title}
                               </strong>
-                              <span className="key-badge">{item.key}</span>
+                              <span className="key-badge">
+                                {item.leadVocal ? `${item.leadVocal} · ` : ''}
+                                {item.key}
+                              </span>
                             </div>
                             <ChordSheet lines={parsed} fontSize={14} />
                           </div>
@@ -779,13 +798,53 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
                   {editingPlan.items.map((item, idx) => {
                     const song = songMap.get(item.songId);
                     return (
-                      <div key={`${item.songId}-${idx}`} className="list-row">
-                        <div className="list-row-main">
+                      <div key={`${item.songId}-${idx}`} className="list-row" style={{ flexWrap: 'wrap' }}>
+                        <div className="list-row-main" style={{ flex: '1 1 100%' }}>
                           <div className="list-row-title">
                             {idx + 1}. {song?.title || 'Canción'}
                           </div>
                         </div>
-                        <div className="list-row-end">
+                        <div className="list-row-end" style={{ flex: '1 1 100%', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                          <select
+                            aria-label={`Voz principal de ${song?.title || 'la canción'}`}
+                            value={item.leadVocal || ''}
+                            onChange={(e) => {
+                              const next = [...editingPlan.items];
+                              next[idx] = withLeadVocal(item, song, e.target.value);
+                              setEditingPlan({ ...editingPlan, items: next });
+                            }}
+                            style={{ minHeight: 36, padding: '4px 12px', flex: '1 1 160px' }}
+                          >
+                            <option value="">Sin voz principal</option>
+                            {uniqueNames([
+                              ...(song?.vocalists || []).map((v) => v.name),
+                              ...singerNames,
+                              item.leadVocal || '',
+                            ]).map((name) => {
+                              const known = findVocalist(song, name);
+                              return (
+                                <option key={name} value={known?.name || name}>
+                                  {known ? `${known.name} (${known.key})` : name}
+                                </option>
+                              );
+                            })}
+                          </select>
+                          <select
+                            aria-label="Tono"
+                            value={item.key}
+                            onChange={(e) => {
+                              const next = [...editingPlan.items];
+                              next[idx] = { ...next[idx], key: e.target.value };
+                              setEditingPlan({ ...editingPlan, items: next });
+                            }}
+                            style={{ width: 78, minHeight: 36, padding: '4px 8px' }}
+                          >
+                            {MUSICAL_KEYS.map((k) => (
+                              <option key={k} value={k}>
+                                {k}
+                              </option>
+                            ))}
+                          </select>
                           <button
                             type="button"
                             className="btn btn-sm btn-icon btn-tinted"
@@ -812,22 +871,6 @@ export function ScheduleView({ onOpenSong }: ScheduleViewProps) {
                           >
                             <ArrowDown size={14} />
                           </button>
-                          <select
-                            aria-label="Tono"
-                            value={item.key}
-                            onChange={(e) => {
-                              const next = [...editingPlan.items];
-                              next[idx] = { ...next[idx], key: e.target.value };
-                              setEditingPlan({ ...editingPlan, items: next });
-                            }}
-                            style={{ width: 78, minHeight: 36, padding: '4px 8px' }}
-                          >
-                            {MUSICAL_KEYS.map((k) => (
-                              <option key={k} value={k}>
-                                {k}
-                              </option>
-                            ))}
-                          </select>
                           <button
                             type="button"
                             className="btn btn-sm btn-icon btn-danger"

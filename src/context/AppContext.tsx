@@ -19,6 +19,8 @@ import {
 } from 'firebase/firestore';
 import { auth, db, googleProvider, isFirebaseConfigured } from '../lib/firebase';
 import { buildSeedData, SUPERADMIN_EMAIL } from '../lib/seed';
+import { getSemitoneDiff, parseAndTransposeLyrics } from '../lib/chords';
+import { cleanVocalists, findVocalist, MAX_TAGS, uniqueNames } from '../lib/vocals';
 import { getNextRehearsalOccurrence, getNextSundayISO, parseISODate, toISODate, type ComputedNextRehearsal } from '../lib/dates';
 import {
   CREW_ROLES,
@@ -90,6 +92,7 @@ export function buildDefaultNotificationPrefs(groupId: string): GroupNotificatio
     musicianAssignment: true,
     musicianProposalFeedback: true,
     musicianPendingNudge: true,
+    musicianVocalWarmup: true,
     allSetlistPublished: true,
     allRehearsalOverride: true,
     allNewStudySong: true,
@@ -109,6 +112,7 @@ const CATEGORY_TO_PREF_KEY: Partial<
   musician_assigned: 'musicianAssignment',
   musician_proposal_feedback: 'musicianProposalFeedback',
   musician_pending_nudge: 'musicianPendingNudge',
+  musician_vocal_warmup: 'musicianVocalWarmup',
   all_setlist_published: 'allSetlistPublished',
   all_rehearsal_override: 'allRehearsalOverride',
   all_new_study_song: 'allNewStudySong',
@@ -809,10 +813,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const notificationPrefs = useMemo<GroupNotificationPrefs>(() => {
     const gid = activeGroupId || store.groups[0]?.id || 'grp-domingo';
-    return (
-      (store.notificationPrefs || []).find((p) => p.groupId === gid) ||
-      buildDefaultNotificationPrefs(gid)
-    );
+    return {
+      ...buildDefaultNotificationPrefs(gid),
+      ...(store.notificationPrefs || []).find((p) => p.groupId === gid),
+    };
   }, [store.notificationPrefs, store.groups, activeGroupId]);
 
   const visibleUserNotifications = useMemo<LeaderNotification[]>(
@@ -1383,6 +1387,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       bpm: data.bpm,
       youtubeUrl: data.youtubeUrl?.trim() || undefined,
       rehearsalNotes: data.rehearsalNotes?.trim() || undefined,
+      vocalists: data.vocalists ? cleanVocalists(data.vocalists) : existing?.vocalists,
+      tags: data.tags ? uniqueNames(data.tags).slice(0, MAX_TAGS) : existing?.tags,
       lyricsChords: data.lyricsChords,
       timesPlayed: existing ? existing.timesPlayed : 0,
       lastPlayedAt: existing?.lastPlayedAt,
@@ -1419,10 +1425,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const updateSongKey = async (songId: string, newKey: string) => {
     const target = store.songs.find((s) => s.id === songId);
     if (!target) return;
-    const updated: Song = { ...target, originalKey: newKey, updatedAt: new Date().toISOString() };
+    // The chords are written in originalKey, so they have to move along with it
+    const lyricsChords = parseAndTransposeLyrics(
+      target.lyricsChords,
+      getSemitoneDiff(target.originalKey, newKey),
+      newKey
+    )
+      .map((line) => line.text)
+      .join('\n');
+    const updated: Song = {
+      ...target,
+      originalKey: newKey,
+      lyricsChords,
+      updatedAt: new Date().toISOString(),
+    };
     if (mode === 'firebase' && db) {
       await updateDoc(doc(db, 'songs', songId), {
         originalKey: newKey,
+        lyricsChords,
         updatedAt: updated.updatedAt,
       });
     } else {
@@ -2747,7 +2767,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (edit.originalKey !== edit.proposedKey) {
         for (const svc of affectedUpcomingServices) {
           const nextItems = svc.items.map((it) =>
-            it.songId === song.id && it.key === edit.originalKey
+            it.songId === song.id &&
+            it.key === edit.originalKey &&
+            !findVocalist(song, it.leadVocal)
               ? { ...it, key: edit.proposedKey }
               : it
           );

@@ -1,9 +1,11 @@
 import type { Config } from '@netlify/functions';
+import { warmupRecipients } from '../../src/lib/vocals.ts';
 
 /**
  * Netlify Scheduled Function: runs every 15 minutes.
- * Handles 4 automatic push reminder flows while respecting per-group Quiet Hours & Preferences:
+ * Handles 5 automatic push reminder flows while respecting per-group Quiet Hours & Preferences:
  *  1) 1h-before Sunday Service / Special Event reminder (All members)
+ *  1b) 1h-before vocal warm-up reminder (Only the singers of that service)
  *  2) 2h-before Rehearsal reminder + study new songs alert (All members + Leader)
  *  3) 24h-before Pre-Service & Pre-Rehearsal confirmation summary (Leaders only)
  *  4) 48h-before Pending confirmation nudge (Only assigned musicians who haven't confirmed yet)
@@ -151,6 +153,24 @@ async function dispatchFcmBatch(
       })
     )
   );
+}
+
+/** Records that a reminder went out, so the next run doesn't send it again. */
+async function markSent(
+  authHeader: Record<string, string>,
+  docName: string,
+  field: string,
+  value: string
+) {
+  const res = await fetch(
+    `https://firestore.googleapis.com/v1/${docName}?updateMask.fieldPaths=${field}`,
+    {
+      method: 'PATCH',
+      headers: { ...authHeader, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fields: { [field]: { stringValue: value } } }),
+    }
+  );
+  if (!res.ok) console.error(`Failed to save ${field} on ${docName}:`, res.status);
 }
 
 export default async () => {
@@ -332,11 +352,80 @@ export default async () => {
         }),
       });
 
-      await fetch(`${doc.name}?updateMask.fieldPaths=reminderSentAt`, {
-        method: 'PATCH',
-        headers: { ...authHeader, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fields: { reminderSentAt: { stringValue: nowIso } } }),
-      });
+      await markSent(authHeader, doc.name, 'reminderSentAt', nowIso);
+    }
+
+    // --- 1A-bis) 1-hour-before vocal warm-up (Only the singers of this service) ---
+    const warmupEnabled = boolVal(groupPrefs, 'musicianVocalWarmup', true);
+    if (
+      autoEnabled &&
+      warmupEnabled &&
+      !strVal(f, 'vocalWarmupSentAt') &&
+      !inQuietHours &&
+      minsUntil >= 30 &&
+      minsUntil <= 75
+    ) {
+      const items = ((f.items?.arrayValue?.values as any[]) || []).map((item) => ({
+        songId: strVal(item.mapValue?.fields, 'songId'),
+        key: strVal(item.mapValue?.fields, 'key'),
+        leadVocal: strVal(item.mapValue?.fields, 'leadVocal'),
+      }));
+      const singers = warmupRecipients(
+        {
+          crew: Object.fromEntries(
+            Object.keys(crewMap).map((role) => [role, strVal(crewMap, role)])
+          ),
+          crewConfirmations: Object.fromEntries(
+            Object.keys(confMap).map((role) => [role, strVal(confMap, role)])
+          ),
+          leadVocals: items.map((i) => i.leadVocal).filter(Boolean),
+        },
+        approvedUsers.filter((u) => u.groupIds.length === 0 || u.groupIds.includes(groupId))
+      ).map((u) => u.uid);
+
+      if (singers.length > 0) {
+        const leads = items
+          .filter((i) => i.leadVocal && songTitles.has(i.songId))
+          .map((i) => `${i.leadVocal}: ${songTitles.get(i.songId)} (${i.key})`)
+          .slice(0, 8)
+          .join(' · ');
+        const notifTitle = `Hora de calentar la voz · ${title} (${timeStr} hs)`;
+        const notifBody = `Falta 1 hora para el servicio. Tómate unos minutos para calentar la voz.${
+          leads ? ` ${leads}` : ''
+        }`.slice(0, 600);
+
+        await dispatchFcmBatch(
+          fcmEndpoint,
+          authHeader,
+          getTokensForUids(singers),
+          notifTitle,
+          notifBody
+        );
+
+        const nowIso = new Date().toISOString();
+        const notifId = `voz-${Date.now().toString(36)}`;
+        await fetch(`${baseFs}/notifications?documentId=${notifId}`, {
+          method: 'POST',
+          headers: { ...authHeader, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            fields: {
+              id: { stringValue: notifId },
+              groupId: { stringValue: groupId || 'all' },
+              title: { stringValue: notifTitle },
+              body: { stringValue: notifBody },
+              senderUid: { stringValue: 'system-scheduler' },
+              senderName: { stringValue: 'Recordatorio para las voces (1h antes)' },
+              targetAudience: { stringValue: 'uids' },
+              targetUids: {
+                arrayValue: { values: singers.map((uid) => ({ stringValue: uid })) },
+              },
+              category: { stringValue: 'musician_vocal_warmup' },
+              createdAt: { stringValue: nowIso },
+            },
+          }),
+        });
+        await markSent(authHeader, doc.name, 'vocalWarmupSentAt', nowIso);
+      }
     }
 
     // --- 1B) ~24h-before Pre-Service Confirmation Summary (Leaders only) ---
@@ -395,11 +484,7 @@ export default async () => {
           }),
         });
 
-        await fetch(`${doc.name}?updateMask.fieldPaths=leaderSummarySentAt`, {
-          method: 'PATCH',
-          headers: { ...authHeader, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ fields: { leaderSummarySentAt: { stringValue: nowIso } } }),
-        });
+        await markSent(authHeader, doc.name, 'leaderSummarySentAt', nowIso);
       }
     }
 
@@ -476,11 +561,7 @@ export default async () => {
         });
       }
 
-      await fetch(`${doc.name}?updateMask.fieldPaths=pendingNudgeSentAt`, {
-        method: 'PATCH',
-        headers: { ...authHeader, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fields: { pendingNudgeSentAt: { stringValue: nowIso } } }),
-      });
+      await markSent(authHeader, doc.name, 'pendingNudgeSentAt', nowIso);
     }
   }
 
@@ -589,13 +670,7 @@ export default async () => {
               }),
             });
 
-            await fetch(`${cfgDoc.name}?updateMask.fieldPaths=lastReminderForDate`, {
-              method: 'PATCH',
-              headers: { ...authHeader, 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                fields: { lastReminderForDate: { stringValue: effectiveDate } },
-              }),
-            });
+            await markSent(authHeader, cfgDoc.name, 'lastReminderForDate', effectiveDate);
           }
         }
       }
@@ -662,13 +737,7 @@ export default async () => {
               }),
             });
 
-            await fetch(`${cfgDoc.name}?updateMask.fieldPaths=lastLeaderSummaryForDate`, {
-              method: 'PATCH',
-              headers: { ...authHeader, 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                fields: { lastLeaderSummaryForDate: { stringValue: tomorrowRehDate } },
-              }),
-            });
+            await markSent(authHeader, cfgDoc.name, 'lastLeaderSummaryForDate', tomorrowRehDate);
           }
         }
       }

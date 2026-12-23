@@ -99,8 +99,9 @@ export function buildWhatsAppSetlistMessage(
       const song = songMap.get(item.songId);
       if (!song) return;
       const tempoLabel = song.tempo === 'rapida' ? 'Rápida' : 'Lenta';
+      const leadText = item.leadVocal ? ` · 🎤 *${item.leadVocal}*` : '';
       const noteText = item.notes?.trim() ? ` — _${item.notes.trim()}_` : '';
-      lines.push(`${idx + 1}. *${song.title}* (${song.artist}) · Tono *${item.key}* · ${tempoLabel}${noteText}`);
+      lines.push(`${idx + 1}. *${song.title}* (${song.artist}) · Tono *${item.key}*${leadText} · ${tempoLabel}${noteText}`);
     });
   }
 
