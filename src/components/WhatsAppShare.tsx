@@ -16,6 +16,7 @@ interface WhatsAppShareProps {
   service?: ServicePlan; // Without it, only the rehearsal reminder is offered
   label?: string;
   className?: string;
+  children?: React.ReactNode; // Replaces the icon and text, e.g. icon only; label stays as its name
 }
 
 interface ShareOption {
@@ -29,6 +30,7 @@ export function WhatsAppShare({
   service,
   label = 'WhatsApp',
   className = 'btn btn-sm btn-ok',
+  children,
 }: WhatsAppShareProps) {
   const {
     currentUser,
@@ -95,12 +97,17 @@ export function WhatsAppShare({
       <button
         type="button"
         className={className}
+        aria-label={children ? label : undefined}
         onClick={() => {
           choose(options[0]);
           dialogRef.current?.showModal();
         }}
       >
-        <MessageCircle size={15} /> {label}
+        {children || (
+          <>
+            <MessageCircle size={15} /> {label}
+          </>
+        )}
       </button>
 
       <dialog ref={dialogRef} aria-labelledby={titleId} className="no-print">
