@@ -670,11 +670,11 @@ export function SongsView({
 
             <div className="grid-2">
               <div className="field">
-                <label htmlFor="s-yt">YouTube (opcional)</label>
+                <label htmlFor="s-yt">Audio de referencia (opcional)</label>
                 <input
                   id="s-yt"
                   type="url"
-                  placeholder="https://youtube.com/..."
+                  placeholder="Link de YouTube, Spotify u otro"
                   value={youtubeUrl}
                   onChange={(e) => setYoutubeUrl(e.target.value)}
                 />

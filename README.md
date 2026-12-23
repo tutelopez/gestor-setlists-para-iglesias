@@ -109,7 +109,7 @@ Combina **notificaciones en la campana en tiempo real** (`notifications/{notifId
 
 ### 7. PWA Instalable (Android & iOS) y Diseño Mobile-First
 - **Opción Instalar App** en Configuración (`AdminDashboard.tsx` + `lib/pwa.ts`): instalación nativa en 1 toque en Android (`beforeinstallprompt`) y guía paso a paso para iPhone/iPad (Safari → Compartir → Agregar a inicio).
-- Service Worker (`public/sw.js`, actualmente `CACHE_NAME = 'ipc-setlists-v7'`) y `public/manifest.webmanifest`.
+- Service Worker (`public/sw.js`, actualmente `CACHE_NAME = 'ipc-setlists-v10'`) y `public/manifest.webmanifest`.
 - Modo Oscuro (Escenario) / Claro (Día) / Auto, sincronizado con `<meta name="color-scheme">`.
 - Sistema visual documentado en `DESIGN.md`: celulares y tablets (vertical y horizontal) como dispositivos principales.
 
@@ -173,12 +173,12 @@ Combina **notificaciones en la campana en tiempo real** (`notifications/{notifId
 
 ## Modelo de Datos en Cloud Firestore
 
-Existen **14 colecciones** protegidas por `firestore.rules` (todas con default-deny en `/{document=**}`):
+Existen **15 colecciones** protegidas por `firestore.rules` (todas con default-deny en `/{document=**}`):
 
 1. `users/{uid}` — Perfil, `role` (`superadmin | admin | musician`), `status` (`approved | pending | rejected`), `instrument`, `groupIds`, `requestedGroupId`.
 2. `groups/{groupId}` — Grupos de alabanza (`adminId`, `memberIds`, límite de 3 por admin).
-3. `songs/{songId}` — Repertorio oficial (`originalKey`, `tempo: 'lenta' | 'rapida'`, `bpm`, `lyricsChords`, `rehearsalNotes`, `vocalists: [{ name, key }]` con la voz habitual primero, `tags`, `timesPlayed`).
-4. `services/{serviceId}` — Cultos dominicales y eventos especiales (`type: 'sunday' | 'event'`, `date`, `endDate`, `time`, `items: [{ songId, key, leadVocal, notes }]`, `crew`, `crewConfirmations`, `autoNotifyEnabled`, `reminderSentAt`, `leaderSummarySentAt`, `pendingNudgeSentAt`, `vocalWarmupSentAt`).
+3. `songs/{songId}` — Repertorio oficial (`originalKey`, `tempo: 'lenta' | 'rapida'`, `bpm`, `lyricsChords`, `rehearsalNotes`, `youtubeUrl` (audio de referencia, de cualquier sitio), `vocalists: [{ name, key }]` con la voz habitual primero, `tags`, `timesPlayed`).
+4. `services/{serviceId}` — Cultos dominicales y eventos especiales (`type: 'sunday' | 'event'`, `date`, `endDate`, `time`, `items: [{ songId, key, leadVocal, order, notes }]`, donde `order` es el orden de las partes solo para ese servicio, ej. `['Verso 1', 'Coro', 'Coro']`, `crew`, `crewConfirmations`, `autoNotifyEnabled`, `reminderSentAt`, `leaderSummarySentAt`, `pendingNudgeSentAt`, `vocalWarmupSentAt`).
 5. `proposals/{proposalId}` — Propuestas de canciones del repertorio para el próximo domingo (`votes`, `status`).
 6. `liveSessions/{groupId}` — Sesión en vivo del Atril (`active`, `leaderUid`, `songId`, `songKey`, `songIndex`).
 7. `churchSettings/{settingId}` — Branding público (`default`: `churchName`, `subtitle`, `logoUrl`, `accentColor`; lectura pública para pantalla de login).
@@ -189,6 +189,7 @@ Existen **14 colecciones** protegidas por `firestore.rules` (todas con default-d
 12. `songEdits/{editId}` — Propuestas de arreglo sobre canciones del repertorio (`songId`, `originalKey`, `proposedKey`, `originalLyricsChords`, `proposedLyricsChords`, `summaryNote`, `status: 'pending' | 'accepted' | 'rejected'`).
 13. `notificationPrefs/{groupId}` — Preferencias del grupo para los 12 avisos automáticos + `quietHoursEnabled`, `quietStart`, `quietEnd`.
 14. `unavailability/{entryId}` — Fechas en que un integrante no puede servir (`uid`, `startDate`, `endDate`, `reason`). Solo las leen esa persona y los líderes: un músico debe consultar con `where('uid', '==', suUid)`.
+15. `personalNotes/{uid}_{songId}` — Notas personales sobre una canción (`uid`, `songId`, `notes: [{ id, text, fixed, key, line, anchor }]`). Solo las lee y escribe su autor, ni siquiera los líderes; por eso no entran en el respaldo JSON. `anchor` son las palabras de la línea, para volver a encontrarla si cambia la letra (`src/lib/personalNotes.ts`).
 
 ---
 

@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { useApp } from '../context/AppContext';
 import { getSemitoneDiff, parseAndTransposeLyrics } from '../lib/chords';
 import { formatLongDate } from '../lib/dates';
+import { applySongOrder, describeOrder } from '../lib/songOrder';
 import type { ServicePlan } from '../types';
 import { ChordSheet } from './ChordSheet';
 
@@ -32,9 +33,13 @@ function PrintableSetlist({ service }: { service: ServicePlan }) {
               {song.artist}
               {item.leadVocal ? ` · Voz principal: ${item.leadVocal}` : ''}
             </div>
+            {item.order && <div>Orden: {describeOrder(item.order)}</div>}
             {song.rehearsalNotes?.trim() && <div>Nota: {song.rehearsalNotes}</div>}
             <ChordSheet
-              lines={parseAndTransposeLyrics(song.lyricsChords, diff, item.key)}
+              lines={applySongOrder(
+                parseAndTransposeLyrics(song.lyricsChords, diff, item.key),
+                item.order
+              )}
               fontSize={14}
             />
           </div>

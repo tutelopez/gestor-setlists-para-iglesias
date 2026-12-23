@@ -41,6 +41,8 @@
   /* Notes for the band inside the lyrics: a color that chords and basses don't use */
   --note: light-dark(#1f3fae, #b9c8ff);
   --note-bg: light-dark(#e3e9ff, #232c52);
+  --my-note: light-dark(#7a3d00, #ffd3a1);
+  --my-note-bg: light-dark(#fff1de, #40290f);
 
   --ok: light-dark(#0e6536, #7be0a4);
   --ok-soft: light-dark(#ddf3e5, #153524);
@@ -1364,6 +1366,66 @@ dialog::backdrop {
 
 .note-line strong {
   font-weight: 800;
+}
+
+.note-line.personal {
+  border: 1.5px dashed currentColor;
+  background: var(--my-note-bg);
+  color: var(--my-note);
+}
+
+.note-bar.personal {
+  background: var(--my-note-bg);
+  color: var(--my-note);
+}
+
+.order-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 13px;
+}
+
+.order-strip > span {
+  flex: 1 1 220px;
+}
+
+.order-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.order-steps .list-row {
+  gap: 8px;
+  padding-inline: 0;
+}
+
+.order-steps .list-row-end {
+  gap: 4px;
+}
+
+.row-with-link {
+  display: flex;
+  align-items: center;
+  padding-right: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.row-with-link:last-child {
+  border-bottom: none;
+}
+
+.row-with-link:not(:has(> a)) {
+  padding-right: 52px;
+}
+
+.row-with-link > .list-row {
+  border-bottom: none;
+  flex: 1;
+  min-width: 0;
 }
 
 .chord-sheet.picking [role='button'] {

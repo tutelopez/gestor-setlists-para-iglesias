@@ -46,6 +46,7 @@ import {
   withLeadVocal,
 } from '../lib/vocals';
 import { keepAnswers } from '../lib/unavailability';
+import { withOrder } from '../lib/songOrder';
 import { getNextRehearsalOccurrence, getNextSundayISO, parseISODate, toISODate, type ComputedNextRehearsal } from '../lib/dates';
 import {
   CREW_ROLES,
@@ -57,6 +58,8 @@ import {
   type LiveSession,
   type NotificationAudience,
   type NotificationCategory,
+  type PersonalNote,
+  type PersonalSongNotes,
   type PushTokenRecord,
   type RehearsalAttendanceStatus,
   type RehearsalAttendee,
@@ -103,6 +106,7 @@ interface LocalStore {
   rehearsalConfigs?: RehearsalConfig[];
   rehearsalSongs?: RehearsalSong[];
   songEdits?: SongEditProposal[];
+  personalNotes?: PersonalSongNotes[];
   notificationPrefs?: GroupNotificationPrefs[];
   unavailability?: Unavailability[];
 }
@@ -253,6 +257,8 @@ export interface AppContextValue {
   updateSongKey: (songId: string, newKey: string) => Promise<void>;
   /** Changes only the lyrics, from the latest saved version of them. */
   updateSongLyrics: (songId: string, change: (lyricsChords: string) => string) => Promise<void>;
+  /** Link to the version the team learns; an empty one removes it. */
+  saveSongAudio: (songId: string, link: string) => Promise<void>;
   importSongsBatch: (items: Array<{ title: string; artist: string; originalKey: string; tempo: SongTempo; lyricsChords: string }>) => Promise<number>;
 
   // Services / Setlists & Special Events
@@ -261,6 +267,8 @@ export interface AppContextValue {
     options?: { notifySetlist?: boolean }
   ) => Promise<void>;
   replaceLeadVocal: (serviceId: string, itemIndex: number, name: string) => Promise<void>;
+  /** Parts of a song as they are played in one service; none means as the song is written. */
+  saveSongOrder: (serviceId: string, itemIndex: number, order?: string[]) => Promise<void>;
   nudgeUnconfirmedCrew: (serviceId: string) => Promise<number>;
   deleteServicePlan: (serviceId: string) => Promise<void>;
   createEventPlans: (payload: {
@@ -388,6 +396,10 @@ export interface AppContextValue {
   markRehearsalPracticeDone: (id: string) => Promise<void>;
   postponeRehearsalSong: (id: string) => Promise<void>;
   deleteRehearsalSong: (id: string) => Promise<void>;
+
+  /** The current user's own notes; nobody else can read them. */
+  personalNotes: PersonalSongNotes[];
+  savePersonalNotes: (songId: string, notes: PersonalNote[]) => Promise<void>;
 
   // Song Arrangement / Chord / Lyric Edits Proposed by Musicians
   songEdits: SongEditProposal[];
@@ -832,6 +844,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       (err) => console.warn('SongEdits listener:', err.message)
     );
 
+    const unsubPersonalNotes = onSnapshot(
+      query(collection(db, 'personalNotes'), where('uid', '==', currentUserUid)),
+      (snap) => {
+        const list = snap.docs.map((d) => d.data() as PersonalSongNotes);
+        setStore((prev) => ({ ...prev, personalNotes: list }));
+      },
+      (err) => console.warn('PersonalNotes listener:', err.message)
+    );
+
     let unsubFcm: (() => void) | undefined;
     void subscribeForegroundFcm((title, body) => {
       void showDeviceNotification(title, body);
@@ -851,6 +872,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       unsubRehearsalConfigs();
       unsubRehearsalSongs();
       unsubSongEdits();
+      unsubPersonalNotes();
       unsubFcm?.();
     };
   }, [mode, currentUserUid, currentUser?.status]);
@@ -950,6 +972,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const songEdits = useMemo<SongEditProposal[]>(
     () => store.songEdits || [],
     [store.songEdits]
+  );
+
+  const personalNotes = useMemo<PersonalSongNotes[]>(
+    () => (store.personalNotes || []).filter((entry) => entry.uid === currentUserUid),
+    [store.personalNotes, currentUserUid]
   );
 
   const notificationPrefs = useMemo<GroupNotificationPrefs>(() => {
@@ -1629,6 +1656,38 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const saveSongAudio: AppContextValue['saveSongAudio'] = async (songId, link) => {
+    const patch = { youtubeUrl: link, updatedAt: new Date().toISOString() };
+    if (mode === 'firebase' && db) {
+      await updateDoc(doc(db, 'songs', songId), patch);
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        songs: prev.songs.map((s) => (s.id === songId ? { ...s, ...patch } : s)),
+      }));
+    }
+  };
+
+  const savePersonalNotes: AppContextValue['savePersonalNotes'] = async (songId, notes) => {
+    if (!currentUser) return;
+    const entry: PersonalSongNotes = {
+      id: `${currentUser.uid}_${songId}`,
+      uid: currentUser.uid,
+      songId,
+      notes,
+      updatedAt: new Date().toISOString(),
+    };
+    if (mode === 'firebase' && db) {
+      const ref = doc(db, 'personalNotes', entry.id);
+      await (notes.length ? setDoc(ref, entry) : deleteDoc(ref));
+    } else {
+      setStore((prev) => {
+        const others = (prev.personalNotes || []).filter((e) => e.id !== entry.id);
+        return { ...prev, personalNotes: notes.length ? [...others, entry] : others };
+      });
+    }
+  };
+
   const importSongsBatch: AppContextValue['importSongsBatch'] = async (items) => {
     const now = new Date().toISOString();
     const created: Song[] = items.map((item) => ({
@@ -1720,6 +1779,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     showToast(`${name} canta "${song?.title || 'la canción'}" en ${nextItem.key}`);
     notifyLeadSingers(svc, [nextItem]);
+  };
+
+  const saveSongOrder: AppContextValue['saveSongOrder'] = async (serviceId, itemIndex, order) => {
+    const svc = store.services.find((s) => s.id === serviceId);
+    if (!svc?.items[itemIndex]) return;
+    const items = svc.items.map((it, i) => (i === itemIndex ? withOrder(it, order) : it));
+    const updatedAt = new Date().toISOString();
+    if (mode === 'firebase' && db) {
+      await updateDoc(doc(db, 'services', serviceId), { items, updatedAt });
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        services: prev.services.map((s) => (s.id === serviceId ? { ...s, items, updatedAt } : s)),
+      }));
+    }
   };
 
   const saveServicePlan: AppContextValue['saveServicePlan'] = async (plan, options) => {
@@ -3258,8 +3332,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         deleteSong,
         updateSongKey,
         updateSongLyrics,
+        saveSongAudio,
         importSongsBatch,
         saveServicePlan,
+        saveSongOrder,
         replaceLeadVocal,
         nudgeUnconfirmedCrew,
         deleteServicePlan,
@@ -3305,6 +3381,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         postponeRehearsalSong,
         deleteRehearsalSong,
         songEdits,
+        personalNotes,
+        savePersonalNotes,
         proposeSongEdit,
         acceptSongEdit,
         rejectSongEdit,

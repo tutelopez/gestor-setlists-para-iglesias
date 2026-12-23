@@ -8,11 +8,14 @@ const NOTE_MAX_LENGTH = 200;
 /** Form to write a note of the lyrics, or to change or remove one. */
 export function NoteSheet({
   initial,
+  personal = false,
   onSave,
   onDelete,
   onClose,
 }: {
   initial?: SongNote;
+  /** For the person who writes it, instead of the whole team. */
+  personal?: boolean;
   onSave: (note: SongNote) => Promise<void>;
   onDelete?: () => Promise<void>;
   onClose: () => void;
@@ -32,7 +35,7 @@ export function NoteSheet({
   };
 
   return (
-    <Sheet title={initial ? 'Editar nota' : 'Nueva nota'} onClose={onClose} isForm>
+    <Sheet title={personal ? 'Mi nota' : initial ? 'Editar nota' : 'Nueva nota'} onClose={onClose} isForm>
       <form
         className="stack"
         onSubmit={(e) => {
@@ -41,14 +44,16 @@ export function NoteSheet({
         }}
       >
         <div className="field">
-          <label htmlFor="note-text">Nota para el equipo</label>
+          <label htmlFor="note-text">{personal ? 'Solo la ves tú' : 'Nota para el equipo'}</label>
           <input
             id="note-text"
             type="text"
             autoFocus
             required
             maxLength={NOTE_MAX_LENGTH}
-            placeholder="Ej. Hacer arreglo A-B-C antes del coro"
+            placeholder={
+              personal ? 'Ej. Aquí entro suave' : 'Ej. Hacer arreglo A-B-C antes del coro'
+            }
             value={text}
             onChange={(e) => setText(e.target.value)}
           />
