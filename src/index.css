@@ -717,8 +717,8 @@ button.list-row:active,
   border-radius: var(--radius-lg);
   /* Lets the staff lines of Inicio show through; the ink text keeps enough contrast */
   background: light-dark(
-    color-mix(in srgb, var(--accent) 74%, transparent),
-    color-mix(in srgb, var(--accent) 80%, transparent)
+    color-mix(in srgb, var(--accent) 85%, transparent),
+    color-mix(in srgb, var(--accent) 89%, transparent)
   );
   color: var(--accent-on);
 }
