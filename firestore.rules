@@ -1169,11 +1169,11 @@ service cloud.firestore {
                        );
 
       // Approved admin/superadmin can delete any rehearsal song;
-      // proposer can delete their own item until it leaves the rehearsal.
+      // proposer can delete their own item unless the leader accepted it.
       allow delete: if isApprovedAdmin() ||
                        (isApprovedUser() &&
                         resource.data.proposedByUid == request.auth.uid &&
-                        resource.data.status in ['proposed', 'studying', 'rejected']);
+                        resource.data.status in ['proposed', 'rejected']);
     }
 
     // 12. Song Edits (Musician-proposed chord/lyric/key/arrangement edits on repertoire songs)

@@ -258,7 +258,8 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
         run: () => postponeRehearsalSong(rs.id),
       });
     }
-    if (isAdmin || rs.proposedByUid === currentUser?.uid) {
+    // Once accepted, only the leader takes it out of the rehearsal
+    if (isAdmin) {
       actions.push({
         icon: Trash2,
         title: 'Quitar del ensayo',
