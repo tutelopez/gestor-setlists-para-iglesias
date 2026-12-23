@@ -22,6 +22,7 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
+import { OfflineBar } from './OfflineBar';
 import { useApp } from '../context/AppContext';
 import {
   analyzeSong,
@@ -67,6 +68,7 @@ export function SongDetail({
 }: SongDetailProps) {
   const {
     currentUser,
+    offline,
     songs,
     updateSongKey,
     deleteSong,
@@ -156,7 +158,7 @@ export function SongDetail({
       songIndex: queue?.index ?? 0,
       serviceId: queue?.serviceId,
     });
-  }, [isLeaderBroadcasting, isRepertoireSong, song.id, concertKey, queue?.index, queue?.serviceId]);
+  }, [isLeaderBroadcasting, isRepertoireSong, song.id, concertKey, queue?.index, queue?.serviceId, offline]);
 
   // Metronome loop
   useEffect(() => {
@@ -218,6 +220,10 @@ export function SongDetail({
   };
 
   const handleToggleBroadcast = async () => {
+    if (offline && !isLeaderBroadcasting) {
+      showToast('Sin conexión no se puede dirigir en vivo', 'err');
+      return;
+    }
     if (isLeaderBroadcasting) {
       await stopLiveStage();
     } else {
@@ -358,7 +364,14 @@ export function SongDetail({
         }}
       >
         <div className="atril-inner">
-          {liveSession?.active && (
+          <OfflineBar>
+            {isLeaderBroadcasting
+              ? 'El equipo no ve tus cambios.'
+              : followingLeader
+                ? 'Pasa las canciones a mano.'
+                : 'Las canciones guardadas siguen disponibles.'}
+          </OfflineBar>
+          {liveSession?.active && !offline && (
             <div className="live-bar no-print">
               <div className="row-wrap" style={{ gap: 8 }}>
                 <span className="live-dot" />

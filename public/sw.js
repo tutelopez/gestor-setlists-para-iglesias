@@ -1,11 +1,43 @@
-const CACHE_NAME = 'ipc-setlists-v6';
-const APP_SHELL = ['/', '/index.html', '/ipc-logo.jpg', '/manifest.webmanifest'];
+const CACHE_NAME = 'ipc-setlists-v7';
+const APP_FILES = ['/ipc-logo.jpg', '/manifest.webmanifest'];
+// With a very weak signal, open the saved app instead of waiting on a blank screen
+const NAVIGATION_TIMEOUT_MS = 4000;
+// Firebase checks the session before showing anything, and by itself waits 30 to 60 seconds.
+// When this check fails it keeps the person signed in
+const SESSION_CHECK_TIMEOUT_MS = 6000;
+
+function isSessionCheck(url) {
+  return (
+    url.pathname.endsWith('/accounts:lookup') || url.hostname === 'securetoken.googleapis.com'
+  );
+}
+
+// The page is saved only after the files it needs, so the saved app is always complete
+async function savePage(res) {
+  const cache = await caches.open(CACHE_NAME);
+  const html = await res.clone().text();
+  const assets = [...html.matchAll(/"(\/assets\/[^"]+)"/g)].map((m) => m[1]);
+  for (const asset of assets) {
+    if (!(await cache.match(asset))) await cache.add(asset);
+  }
+  await cache.put('/index.html', res);
+  for (const req of await cache.keys()) {
+    const { pathname } = new URL(req.url);
+    if (pathname.startsWith('/assets/') && !assets.includes(pathname)) await cache.delete(req);
+  }
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)).catch(() => {})
+    (async () => {
+      const cache = await caches.open(CACHE_NAME);
+      await cache.addAll(APP_FILES);
+      const page = await fetch('/index.html', { cache: 'no-cache' });
+      if (!page.ok) throw new Error('The app could not be saved');
+      await savePage(page);
+      await self.skipWaiting();
+    })()
   );
-  self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
@@ -19,21 +51,66 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  if (req.method !== 'GET') return;
   const url = new URL(req.url);
+  if (req.method === 'POST' && isSessionCheck(url)) {
+    event.respondWith(
+      Promise.race([
+        fetch(req),
+        new Promise((resolve) =>
+          setTimeout(() => resolve(Response.error()), SESSION_CHECK_TIMEOUT_MS)
+        ),
+      ])
+    );
+    return;
+  }
+  if (req.method !== 'GET') return;
   // Only cache same-origin static assets; let Firebase/APIs go straight to network
   if (url.origin !== self.location.origin) return;
+
+  if (req.mode === 'navigate') {
+    const fromServer = fetch(req).then((res) => {
+      if (res.status >= 500) throw new Error('Server down');
+      return res;
+    });
+    event.waitUntil(
+      fromServer
+        .then((res) => {
+          if (res.ok && res.headers.get('content-type')?.includes('text/html')) {
+            return savePage(res.clone());
+          }
+        })
+        .catch(() => {})
+    );
+    event.respondWith(
+      (async () => {
+        const saved = await caches.match('/index.html');
+        if (!saved) return fetch(req);
+        const timeout = new Promise((resolve) =>
+          setTimeout(() => resolve(saved), NAVIGATION_TIMEOUT_MS)
+        );
+        return Promise.race([fromServer.catch(() => saved), timeout]);
+      })()
+    );
+    return;
+  }
+
+  // Files in /assets/ change name with every version, so a saved one is never old
+  if (url.pathname.startsWith('/assets/')) {
+    event.respondWith(caches.match(req).then((saved) => saved || fetch(req)));
+    return;
+  }
 
   event.respondWith(
     fetch(req)
       .then((res) => {
+        if (res.status >= 500) throw new Error('Server down');
         if (res.ok) {
           const clone = res.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(req, clone)).catch(() => {});
         }
         return res;
       })
-      .catch(() => caches.match(req).then((cached) => cached || caches.match('/index.html')))
+      .catch(async () => (await caches.match(req)) || Response.error())
   );
 });
 
