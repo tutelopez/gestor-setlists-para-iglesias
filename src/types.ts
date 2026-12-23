@@ -301,5 +301,12 @@ export interface SongEditProposal {
   createdAt: string;
 }
 
-
-
+/** Dates when a member can't serve. Only that member and the leaders can read it. */
+export interface Unavailability {
+  id: string;
+  uid: string;
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD, same as startDate for a single day
+  reason?: string;
+  createdAt: string;
+}

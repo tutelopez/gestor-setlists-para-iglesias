@@ -63,6 +63,7 @@ Desarrollada inicialmente para **Iglesia Puerta del Cielo (IPC)** y estructurada
 - Genera automáticamente los próximos domingos (`Culto Dominical`), con horario configurable (`HH:mm`).
 - Creación de **Eventos Especiales** (ej. *Semana Santa*, *Pentecostés*) con soporte para **varios días** (crea 1 setlist independiente por día o un evento de rango).
 - Planificador de setlist (ordenar canciones, elegir tonalidad específica del servicio) y asignación de servidores (`Piano`, `Bajo`, `Guitarra eléctrica`, `Guitarra acústica`, `Batería`, `Voz principal`, `Voz de apoyo`, `Segunda voz de apoyo`).
+- **Fechas en que no puedo**: cada integrante marca un día o un rango en Agenda, con motivo opcional. El líder lo ve en la lista de la agenda, en el detalle del servicio y al escribir un nombre en el equipo. Si la persona ya estaba asignada, la app le ofrece avisar a los líderes (`lib/unavailability.ts`).
 - Confirmación de asistencia por rol (`Sí, voy` / `No puedo`), registro de canciones tocadas (`timesPlayed` / `lastPlayedAt`), exportación/impresión en PDF y mensaje formateado listo para compartir por **WhatsApp** (`lib/whatsapp.ts`).
 
 ### 4. Flujo de Ensayos Semanales y Estudio Previo (`RehearsalDetail.tsx` + `ProposalsView.tsx`)
@@ -172,7 +173,7 @@ Combina **notificaciones en la campana en tiempo real** (`notifications/{notifId
 
 ## Modelo de Datos en Cloud Firestore
 
-Existen **12 colecciones** protegidas por `firestore.rules` (todas con default-deny en `/{document=**}`):
+Existen **14 colecciones** protegidas por `firestore.rules` (todas con default-deny en `/{document=**}`):
 
 1. `users/{uid}` — Perfil, `role` (`superadmin | admin | musician`), `status` (`approved | pending | rejected`), `instrument`, `groupIds`, `requestedGroupId`.
 2. `groups/{groupId}` — Grupos de alabanza (`adminId`, `memberIds`, límite de 3 por admin).
@@ -187,6 +188,7 @@ Existen **12 colecciones** protegidas por `firestore.rules` (todas con default-d
 11. `rehearsalSongs/{itemId}` — Canciones nuevas en estudio (`kind: 'new_song'`) y repasos (`kind: 'repertoire_practice'`), con `votes`, `studiedByUids`, `postponedCount` y `status: 'studying' | 'promoted' | 'practiced'`.
 12. `songEdits/{editId}` — Propuestas de arreglo sobre canciones del repertorio (`songId`, `originalKey`, `proposedKey`, `originalLyricsChords`, `proposedLyricsChords`, `summaryNote`, `status: 'pending' | 'accepted' | 'rejected'`).
 13. `notificationPrefs/{groupId}` — Preferencias del grupo para los 12 avisos automáticos + `quietHoursEnabled`, `quietStart`, `quietEnd`.
+14. `unavailability/{entryId}` — Fechas en que un integrante no puede servir (`uid`, `startDate`, `endDate`, `reason`). Solo las leen esa persona y los líderes: un músico debe consultar con `where('uid', '==', suUid)`.
 
 ---
 

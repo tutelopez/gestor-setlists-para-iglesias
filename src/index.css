@@ -984,6 +984,19 @@ button.list-row:active,
   color: var(--text);
 }
 
+.field-warn {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--warn);
+}
+
+.notice-warn {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
 input[type='text'],
 input[type='email'],
 input[type='password'],

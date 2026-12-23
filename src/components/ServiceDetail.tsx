@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { formatDayName, formatLongDate, toISODate } from '../lib/dates';
 import { assignedRoles, countdownLabel, isServiceOver, rolesOf } from '../lib/service';
+import { unavailableFor, unavailableNamed } from '../lib/unavailability';
 import { leadsToReplace } from '../lib/vocals';
 import type { ServicePlan } from '../types';
 import { LeadReplacementRows } from './LeadReplacements';
@@ -30,6 +31,7 @@ export function ServiceDetail({ service, onOpenSong, onEdit, onDeleted }: Servic
     currentUser,
     users,
     songs,
+    unavailability,
     toggleCrewConfirmation,
     nudgeUnconfirmedCrew,
     recordServicePlayed,
@@ -43,6 +45,11 @@ export function ServiceDetail({ service, onOpenSong, onEdit, onDeleted }: Servic
   const roles = assignedRoles(service);
   const statusOf = (role: string) => service.crewConfirmations?.[role] || 'pending';
   const confirmed = roles.filter((r) => statusOf(r) === 'confirmed').length;
+  const absent = isAdmin && !isOver ? unavailableFor(service, unavailability, users) : [];
+  const absentIn = (role: string) =>
+    statusOf(role) === 'pending'
+      ? unavailableNamed(service.crew[role], absent, users, service.groupId)
+      : [];
   const myRoles = rolesOf(service, currentUser, users);
   const day = (iso: string) => formatLongDate(iso).replace(',', '');
   const dateText = service.endDate
@@ -134,9 +141,13 @@ export function ServiceDetail({ service, onOpenSong, onEdit, onDeleted }: Servic
                       {role}
                     </span>
                   </span>
-                  <span className={`pill ${STATUS[statusOf(role)].className}`}>
-                    {STATUS[statusOf(role)].label}
-                  </span>
+                  {absentIn(role).length > 0 ? (
+                    <span className="pill pill-warn">No puede ese día</span>
+                  ) : (
+                    <span className={`pill ${STATUS[statusOf(role)].className}`}>
+                      {STATUS[statusOf(role)].label}
+                    </span>
+                  )}
                 </button>
               ))}
               {isAdmin && isSaved && !isOver && roles.some((r) => statusOf(r) === 'pending') && (
@@ -157,6 +168,26 @@ export function ServiceDetail({ service, onOpenSong, onEdit, onDeleted }: Servic
               <p className="muted" style={{ margin: 0 }}>
                 Todavía no hay nadie asignado.
               </p>
+            </section>
+          )}
+
+          {absent.length > 0 && (
+            <section className="list-group">
+              <div className="list-head">
+                <h2>No pueden ese día</h2>
+              </div>
+              {absent.map((p) => (
+                <div key={p.uid} className="list-row">
+                  <div className="list-row-main">
+                    <div className="list-row-title">{p.name}</div>
+                    {(p.instrument || p.reason) && (
+                      <div className="list-row-sub">
+                        {[p.instrument, p.reason].filter(Boolean).join('. ')}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))}
             </section>
           )}
         </div>

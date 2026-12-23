@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, MessageCircle, Plus, Trash2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { formatLongDate } from '../lib/dates';
 import { suggestRestedSongs } from '../lib/suggestions';
+import { unavailableFor, unavailableNamed } from '../lib/unavailability';
 import {
   buildServiceItem,
   findVocalist,
@@ -17,7 +18,7 @@ import { Sheet } from './Sheet';
 
 /** For the leader: songs, singers, keys and team of one service. */
 export function ServicePlanner({ plan, onClose }: { plan: ServicePlan; onClose: () => void }) {
-  const { activeGroup, services, songs, saveServicePlan } = useApp();
+  const { activeGroup, services, songs, users, unavailability, saveServicePlan } = useApp();
   const [editingPlan, setEditingPlan] = useState<ServicePlan>(() => ({
     ...structuredClone(plan),
     time: plan.time || '10:00',
@@ -27,6 +28,13 @@ export function ServicePlanner({ plan, onClose }: { plan: ServicePlan; onClose: 
   const [addSongId, setAddSongId] = useState<string>(songs[0]?.id || '');
   const [notifySetlist, setNotifySetlist] = useState(true);
   const songMap = useMemo(() => new Map(songs.map((s) => [s.id, s])), [songs]);
+
+  // People who marked this date in advance, to see before assigning them
+  const absent = useMemo(
+    () => unavailableFor(plan, unavailability, users),
+    [plan, unavailability, users]
+  );
+  const absentNamed = (text: string) => unavailableNamed(text, absent, users, plan.groupId);
 
   // Names offered as lead voice: this service's voices, then every known singer
   const singerNames = useMemo(
@@ -177,6 +185,7 @@ export function ServicePlanner({ plan, onClose }: { plan: ServicePlan; onClose: 
                           return (
                             <option key={name} value={known?.name || name}>
                               {known ? `${known.name} (${known.key})` : name}
+                              {absentNamed(name).length > 0 && ', no puede ese día'}
                             </option>
                           );
                         })}
@@ -297,24 +306,41 @@ export function ServicePlanner({ plan, onClose }: { plan: ServicePlan; onClose: 
         {/* Crew */}
         <div className="stack-sm">
           <strong>Equipo</strong>
+          {absent.length > 0 && (
+            <div className="notice-warn">
+              <strong>No pueden ese día:</strong>{' '}
+              {absent
+                .map((p) => (p.instrument ? `${p.name} (${p.instrument.toLowerCase()})` : p.name))
+                .join(', ')}
+            </div>
+          )}
           <div className="grid-2">
-            {CREW_ROLES.map((role) => (
-              <div key={role} className="field">
-                <label htmlFor={`crew-${role}`}>{role}</label>
-                <input
-                  id={`crew-${role}`}
-                  type="text"
-                  value={editingPlan.crew?.[role] || ''}
-                  placeholder="Nombre"
-                  onChange={(e) =>
-                    setEditingPlan({
-                      ...editingPlan,
-                      crew: { ...editingPlan.crew, [role]: e.target.value },
-                    })
-                  }
-                />
-              </div>
-            ))}
+            {CREW_ROLES.map((role) => {
+              const cannot = absentNamed(editingPlan.crew?.[role] || '');
+              return (
+                <div key={role} className="field">
+                  <label htmlFor={`crew-${role}`}>{role}</label>
+                  <input
+                    id={`crew-${role}`}
+                    type="text"
+                    value={editingPlan.crew?.[role] || ''}
+                    placeholder="Nombre"
+                    onChange={(e) =>
+                      setEditingPlan({
+                        ...editingPlan,
+                        crew: { ...editingPlan.crew, [role]: e.target.value },
+                      })
+                    }
+                  />
+                  {cannot.length > 0 && (
+                    <span className="field-warn" role="status">
+                      {cannot.map((p) => p.name).join(' y ')} no{' '}
+                      {cannot.length > 1 ? 'pueden' : 'puede'} ese día
+                    </span>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
 

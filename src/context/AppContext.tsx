@@ -20,8 +20,10 @@ import {
   getDoc,
   getDocFromCache,
   onSnapshot,
+  query,
   terminate,
   waitForPendingWrites,
+  where,
 } from 'firebase/firestore';
 import {
   deleteDoc,
@@ -43,6 +45,7 @@ import {
   uniqueNames,
   withLeadVocal,
 } from '../lib/vocals';
+import { keepAnswers } from '../lib/unavailability';
 import { getNextRehearsalOccurrence, getNextSundayISO, parseISODate, toISODate, type ComputedNextRehearsal } from '../lib/dates';
 import {
   CREW_ROLES,
@@ -66,6 +69,7 @@ import {
   type SongEditProposal,
   type SongProposal,
   type SongTempo,
+  type Unavailability,
   type UserProfile,
   type UserRole,
   type WorshipGroup,
@@ -100,6 +104,7 @@ interface LocalStore {
   rehearsalSongs?: RehearsalSong[];
   songEdits?: SongEditProposal[];
   notificationPrefs?: GroupNotificationPrefs[];
+  unavailability?: Unavailability[];
 }
 
 export function buildDefaultNotificationPrefs(groupId: string): GroupNotificationPrefs {
@@ -275,6 +280,16 @@ export interface AppContextValue {
     role: string | string[],
     status: CrewConfirmationStatus
   ) => Promise<void>;
+
+  // Dates when members can't serve: a musician gets only their own, a leader everyone's
+  unavailability: Unavailability[];
+  /** False when it could not be saved. */
+  addUnavailability: (entry: {
+    startDate: string;
+    endDate: string;
+    reason?: string;
+  }) => Promise<boolean>;
+  deleteUnavailability: (id: string) => Promise<void>;
 
   // Live Stage Mode (Follow the Leader)
   liveSession: LiveSession | null;
@@ -839,6 +854,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       unsubFcm?.();
     };
   }, [mode, currentUserUid, currentUser?.status]);
+
+  // The rules only answer a musician who asks for their own dates
+  const seesAllDates = currentUser?.role === 'admin' || currentUser?.role === 'superadmin';
+  useEffect(() => {
+    if (mode !== 'firebase' || !db || !currentUserUid || currentUser?.status !== 'approved') return;
+    return onSnapshot(
+      query(
+        collection(db, 'unavailability'),
+        seesAllDates
+          ? where('endDate', '>=', toISODate(new Date()))
+          : where('uid', '==', currentUserUid)
+      ),
+      (snap) => {
+        const list = snap.docs.map((d) => d.data() as Unavailability);
+        setStore((prev) => ({ ...prev, unavailability: list }));
+      },
+      (err) => console.warn('Unavailability listener:', err.message)
+    );
+  }, [mode, currentUserUid, currentUser?.status, seesAllDates]);
 
   // 4) Real-time Live Stage Session listener for activeGroupId
   useEffect(() => {
@@ -1690,7 +1724,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const saveServicePlan: AppContextValue['saveServicePlan'] = async (plan, options) => {
     const prevService = store.services.find((s) => s.id === plan.id);
-    const updated: ServicePlan = { ...plan, updatedAt: new Date().toISOString() };
+    const updated: ServicePlan = {
+      ...plan,
+      crewConfirmations: keepAnswers(
+        plan.crewConfirmations,
+        prevService?.crew || {},
+        plan.crew || {}
+      ),
+      updatedAt: new Date().toISOString(),
+    };
     if (mode === 'firebase' && db) {
       await setDoc(doc(db, 'services', updated.id), stripUndefined(updated as unknown as Record<string, unknown>));
     } else {
@@ -1969,6 +2011,60 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         targetAudience: 'leaders',
         category: 'leader_decline',
       });
+    }
+  };
+
+  // --- UNAVAILABLE DATES ---
+  const addUnavailability: AppContextValue['addUnavailability'] = async ({
+    startDate,
+    endDate,
+    reason,
+  }) => {
+    if (!currentUser) return false;
+    const entry = stripUndefined<Unavailability>({
+      id: makeId('unav'),
+      uid: currentUser.uid,
+      startDate,
+      endDate,
+      reason: reason?.trim() || undefined,
+      createdAt: new Date().toISOString(),
+    });
+    try {
+      if (mode === 'firebase' && db) {
+        await setDoc(doc(db, 'unavailability', entry.id), entry);
+      } else {
+        setStore((prev) => ({
+          ...prev,
+          unavailability: [...(prev.unavailability || []), entry],
+        }));
+      }
+    } catch (err) {
+      console.error('Error guardando la fecha:', err);
+      showToast('No se pudo guardar la fecha. Intenta de nuevo.', 'err');
+      return false;
+    }
+    showToast(
+      offline
+        ? 'Fecha guardada. Los líderes la verán cuando haya conexión.'
+        : 'Fecha guardada. Los líderes ya la pueden ver.'
+    );
+    return true;
+  };
+
+  const deleteUnavailability = async (id: string) => {
+    try {
+      if (mode === 'firebase' && db) {
+        await deleteDoc(doc(db, 'unavailability', id));
+      } else {
+        setStore((prev) => ({
+          ...prev,
+          unavailability: (prev.unavailability || []).filter((u) => u.id !== id),
+        }));
+      }
+      showToast('Fecha quitada', 'info');
+    } catch (err) {
+      console.error('Error quitando la fecha:', err);
+      showToast('No se pudo quitar la fecha. Intenta de nuevo.', 'err');
     }
   };
 
@@ -3170,6 +3266,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         createEventPlans,
         recordServicePlayed,
         toggleCrewConfirmation,
+        unavailability: store.unavailability || [],
+        addUnavailability,
+        deleteUnavailability,
         liveSession,
         broadcastLiveStage,
         stopLiveStage,
