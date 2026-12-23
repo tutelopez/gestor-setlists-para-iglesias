@@ -3,9 +3,9 @@ const STEPS = 16;
 
 /** Height of a staff line at x, where 1 is one full wave: it repeats, so the drawing can loop. */
 const height = (line: number, x: number) =>
-  34 +
+  32 +
   line * (8 + 2.5 * Math.sin(TURN * x + 0.6)) +
-  17 * Math.sin(TURN * x + 2.4) +
+  23 * Math.sin(TURN * x + 2.4) +
   5 * Math.sin(2 * TURN * x + 0.5);
 
 /** Two waves in a row, as smooth curves in a 200 by 100 box. */
@@ -27,7 +27,7 @@ function staffLine(line: number) {
 
 const LINES = [0, 1, 2, 3, 4].map(staffLine);
 
-/** Staff lines flowing slowly behind Inicio: decorative, in the church color, and faded behind the greeting. */
+/** Staff lines flowing behind Inicio: decorative, in the church color, and faded behind the greeting. */
 export function HomeBackground() {
   return (
     <div className="home-bg no-print" aria-hidden="true">

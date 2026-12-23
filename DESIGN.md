@@ -13,7 +13,7 @@ Los dispositivos principales son **celulares y tablets**. Toda pantalla se dise�
 - **Letra**: Onest en todo; JetBrains Mono solo donde los acordes deben coincidir con la letra. Mínimo 0,9rem.
 - **Color**: superficies neutras, tinta para los controles y el naranja del logo para lo próximo y la acción principal. Como fondo, el naranja lleva texto oscuro (`--accent-on`); para texto o iconos se usa `--accent-text`. Los líderes pueden cambiar el color de la iglesia.
 - **Acordes** en naranja; **bajos (`/C#`)** en verde sobre fondo verde suave; **notas para el equipo dentro de la letra** en azul sobre fondo azul suave, con ícono (`.note-line`). Ese azul no se usa para otra cosa.
-- **Fondo de Inicio** (`HomeBackground`): líneas de pentagrama en el color de la iglesia, solo en esa pestaña. Fluyen despacio, y quedan quietas si el dispositivo pide menos movimiento. Se desvanecen detrás del saludo y las tarjetas siguen siendo opacas.
+- **Fondo de Inicio** (`HomeBackground`): líneas de pentagrama en el color de la iglesia, solo en esa pestaña. Fluyen con un movimiento que se nota a simple vista (pedido de Mateo), y quedan quietas si el dispositivo pide menos movimiento. Se desvanecen detrás del saludo y las tarjetas siguen siendo opacas.
 - **Toque**: 44px o más. Listas de una sola superficie (`.list-group`), sin tarjetas dentro de tarjetas.
 
 ## Tamaños
