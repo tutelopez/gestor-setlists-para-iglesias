@@ -103,7 +103,7 @@ function MainShell() {
           <p className="muted" style={{ margin: 0, fontSize: '0.92rem' }}>
             {currentUser.status === 'pending'
               ? `Hola ${currentUser.displayName}, un líder de ${churchSettings.churchName} aprobará tu ingreso pronto.`
-              : 'Tu solicitud no fue aprobada. Comunícate con el líder de alabanza.'}
+              : 'Tu cuenta no tiene acceso a la app. Comunícate con el líder de alabanza.'}
           </p>
           <button type="button" className="btn btn-tinted" onClick={logout}>
             <LogOut size={16} /> Cerrar sesión

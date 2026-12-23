@@ -27,6 +27,17 @@ service cloud.firestore {
     // PII isolation before broad production launch, consider splitting public
     // display fields into a separate users_public/{uid} collection.
     //
+    // Collection: invites (people a leader added by email, who have not signed in yet)
+    // Document ID: {email} (lower case)
+    // Fields:
+    //   - email: string (required, matches doc ID)
+    //   - displayName: string (required, 1..100 chars)
+    //   - role: string (required, enum: 'admin' | 'musician')
+    //   - instrument: string | null (optional, <= 100 chars)
+    //   - groupId: string (required, 1..128 chars)
+    //   - invitedByUid: string (required, 1..128 chars)
+    //   - createdAt: string (required, ISO 8601, <= 64 chars)
+    //
     // Collection: groups
     // Document ID: {groupId}
     // Fields:
@@ -443,6 +454,42 @@ service cloud.firestore {
              isValidDateOrIsoString(data.createdAt);
     }
 
+    function isValidInvite(data, docId) {
+      return hasOnlyAllowedFields(data, [
+               'email', 'displayName', 'role', 'instrument', 'groupId', 'invitedByUid', 'createdAt'
+             ]) &&
+             hasRequiredFields(data, [
+               'email', 'displayName', 'role', 'groupId', 'invitedByUid', 'createdAt'
+             ]) &&
+             isValidEmail(data.email) &&
+             data.email == data.email.lower() &&
+             data.email == docId &&
+             isNonEmptyString(data.displayName, 100) &&
+             data.role in ['admin', 'musician'] &&
+             isValidOptionalString(data, 'instrument', 100) &&
+             isNonEmptyString(data.groupId, 128) &&
+             isNonEmptyString(data.invitedByUid, 128) &&
+             isValidDateOrIsoString(data.createdAt);
+    }
+
+    function hasEmail(email) {
+      return isAuthenticated() &&
+             'email' in request.auth.token &&
+             request.auth.token.email.lower() == email;
+    }
+
+    // The new profile is exactly what a leader set for this person's email. The email must be
+    // verified: anyone can sign up with someone else's email and a password.
+    function joinsWithInvite(data) {
+      let email = request.auth.token.email;
+      let invite = get(/databases/$(database)/documents/invites/$(email.lower())).data;
+      return request.auth.token.email_verified == true &&
+             data.email == email &&
+             data.status == 'approved' &&
+             data.role == invite.role &&
+             data.groupIds == [invite.groupId];
+    }
+
     function isValidGroup(data, docId) {
       return hasOnlyAllowedFields(data, [
                'id', 'name', 'description', 'churchName',
@@ -831,19 +878,21 @@ service cloud.firestore {
 
       // Newly signed-in user can self-register ONLY as 'pending' with role
       // 'admin' or 'musician' and empty groupIds (never 'superadmin' or 'approved').
-      // Approved superadmin may also create user docs.
+      // Approved superadmin may also create user docs, and someone a leader added by email
+      // creates theirs already approved, with the role and group the leader chose.
       allow create: if isValidUser(request.resource.data, uid) && (
                        (isOwner(uid) &&
                         uidUnchanged() &&
                         request.resource.data.status == 'pending' &&
                         request.resource.data.role in ['admin', 'musician'] &&
                         request.resource.data.groupIds.size() == 0) ||
-                       isApprovedSuperadmin()
+                       isApprovedSuperadmin() ||
+                       (isOwner(uid) && joinsWithInvite(request.resource.data))
                      );
 
       // Update rules prevent self-escalation and enforce role hierarchy:
       // - Owner: only safe profile fields (displayName, instrument, photoURL, requestedGroupId).
-      // - Approved admin: only manage musician status, groupIds, and requestedGroupId (no role changes).
+      // - Approved admin: only manage musician status, groupIds, instrument, and requestedGroupId (no role changes).
       // - Approved superadmin: full user management except immutable identity fields.
       allow update: if isValidUser(request.resource.data, uid) &&
                        uidNotModified() &&
@@ -855,7 +904,7 @@ service cloud.firestore {
                           resource.data.role == 'musician' &&
                           request.resource.data.role == 'musician' &&
                           request.resource.data.diff(resource.data).affectedKeys()
-                            .hasOnly(['status', 'groupIds', 'requestedGroupId'])) ||
+                            .hasOnly(['status', 'groupIds', 'instrument', 'requestedGroupId'])) ||
                          isApprovedSuperadmin()
                        );
 
@@ -1176,6 +1225,23 @@ service cloud.firestore {
       allow create, update: if isApprovedUser() &&
                                request.resource.data.uid == request.auth.uid &&
                                isValidPersonalNotes(request.resource.data, noteId);
+    }
+
+    // 15. Invites: a leader adds musicians by email; only the superadmin adds leaders.
+    match /invites/{email} {
+      allow read: if isApprovedAdmin() || hasEmail(email);
+
+      allow create, update: if isValidInvite(request.resource.data, email) &&
+                               request.resource.data.invitedByUid == request.auth.uid &&
+                               (isApprovedSuperadmin() ||
+                                (isApprovedAdmin() &&
+                                 request.resource.data.role == 'musician' &&
+                                 (resource == null || resource.data.role == 'musician')));
+
+      // The person's own is deleted once they have joined
+      allow delete: if isApprovedSuperadmin() ||
+                       (isApprovedAdmin() && resource.data.role == 'musician') ||
+                       hasEmail(email);
     }
 
     // Default deny all other paths

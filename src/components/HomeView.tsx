@@ -209,7 +209,7 @@ export function HomeView({
                       type="button"
                       className="btn btn-sm btn-ink"
                       aria-label={`Aprobar a ${u.displayName}`}
-                      onClick={() => void approveUser(u.uid, u.requestedGroupId || activeGroupId)}
+                      onClick={() => void approveUser(u.uid)}
                     >
                       Aprobar
                     </button>
