@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   groupNames,
   groupsOnApproval,
+  hearsGroup,
   membersOf,
   receivesLeaderNotices,
 } from '../../src/lib/members.ts';
@@ -49,4 +50,14 @@ test('los avisos de líder son para los líderes de ese grupo y el superadmin', 
   assert.equal(receivesLeaderNotices(user('admin', []), 'g1'), true);
   assert.equal(receivesLeaderNotices(user('superadmin', ['g2']), 'g1'), true);
   assert.equal(receivesLeaderNotices(user('musician', ['g1']), 'g1'), false);
+});
+
+test('los avisos para todo un grupo son para quienes están en él', () => {
+  const user = (role: string, groupIds: string[]): any => ({ role, groupIds });
+  assert.equal(hearsGroup(user('musician', ['g1']), 'g1'), true);
+  assert.equal(hearsGroup(user('musician', ['g2']), 'g1'), false);
+  assert.equal(hearsGroup(user('musician', ['g1', 'g2']), 'g1'), true);
+  assert.equal(hearsGroup(user('musician', ['g2']), 'all'), true);
+  assert.equal(hearsGroup(user('admin', ['g2']), 'g1'), false);
+  assert.equal(hearsGroup(user('superadmin', ['g2']), 'g1'), true);
 });
