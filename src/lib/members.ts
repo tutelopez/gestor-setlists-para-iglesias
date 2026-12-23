@@ -47,3 +47,16 @@ export function groupsLedBy(
   if (user.role !== 'admin') return [];
   return groups.filter((g) => g.adminId === user.uid || user.groupIds.includes(g.id));
 }
+
+/**
+ * Whether a notice for the leaders of a group is for this person. It must match who gets the
+ * push notification, which the `send-push` function decides.
+ */
+export function receivesLeaderNotices(
+  user: Pick<UserProfile, 'role' | 'groupIds'>,
+  groupId: string
+): boolean {
+  if (user.role === 'superadmin') return true;
+  if (user.role !== 'admin') return false;
+  return groupId === 'all' || user.groupIds.length === 0 || user.groupIds.includes(groupId);
+}

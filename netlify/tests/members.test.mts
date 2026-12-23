@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { groupNames, groupsOnApproval, membersOf } from '../../src/lib/members.ts';
+import {
+  groupNames,
+  groupsOnApproval,
+  membersOf,
+  receivesLeaderNotices,
+} from '../../src/lib/members.ts';
 
 const groups: any = [
   { id: 'g1', name: 'Domingos' },
@@ -34,4 +39,14 @@ test('cuenta solo a los aprobados del grupo, sin las altas anteriores', () => {
 
 test('nombra los grupos que existen', () => {
   assert.equal(groupNames(['g2', 'x', 'g1'], groups), 'Domingos, Jóvenes');
+});
+
+test('los avisos de líder son para los líderes de ese grupo y el superadmin', () => {
+  const user = (role: string, groupIds: string[]): any => ({ role, groupIds });
+  assert.equal(receivesLeaderNotices(user('admin', ['g1']), 'g1'), true);
+  assert.equal(receivesLeaderNotices(user('admin', ['g2']), 'g1'), false);
+  assert.equal(receivesLeaderNotices(user('admin', ['g2']), 'all'), true);
+  assert.equal(receivesLeaderNotices(user('admin', []), 'g1'), true);
+  assert.equal(receivesLeaderNotices(user('superadmin', ['g2']), 'g1'), true);
+  assert.equal(receivesLeaderNotices(user('musician', ['g1']), 'g1'), false);
 });
