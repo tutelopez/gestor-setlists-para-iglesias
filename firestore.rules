@@ -329,6 +329,16 @@ service cloud.firestore {
       return name == getUserData().displayName;
     }
 
+    // A leader joins a group they have just created: one more, at the end, and it is theirs
+    function joinsOwnGroup() {
+      let before = resource.data.groupIds;
+      let after = request.resource.data.groupIds;
+      return after.size() == before.size() + 1 &&
+             after[0:before.size()] == before &&
+             get(/databases/$(database)/documents/groups/$(after[before.size()])).data.adminId
+               == request.auth.uid;
+    }
+
     // The list only gains or loses the person's own uid
     function togglesOnlySelf(field) {
       let before = resource.data.get(field, []).toSet();
@@ -936,6 +946,7 @@ service cloud.firestore {
       // Update rules prevent self-escalation and enforce role hierarchy:
       // - Owner: only safe profile fields (instrument, photoURL, requestedGroupId). Not the name:
       //   it signs their notices and proposals, and says who serves in each role.
+      // - Approved admin, own profile: join a group they created.
       // - Approved admin: only manage musician status, groupIds, instrument, and requestedGroupId (no role changes).
       // - Approved superadmin: full user management except immutable identity fields.
       allow update: if isValidUser(request.resource.data, uid) &&
@@ -944,6 +955,11 @@ service cloud.firestore {
                          (isOwner(uid) &&
                           request.resource.data.diff(resource.data).affectedKeys()
                             .hasOnly(['instrument', 'photoURL', 'requestedGroupId'])) ||
+                         (isOwner(uid) &&
+                          isApprovedAdmin() &&
+                          request.resource.data.diff(resource.data).affectedKeys()
+                            .hasOnly(['groupIds']) &&
+                          joinsOwnGroup()) ||
                          (isApprovedAdmin() &&
                           resource.data.role == 'musician' &&
                           request.resource.data.role == 'musician' &&
