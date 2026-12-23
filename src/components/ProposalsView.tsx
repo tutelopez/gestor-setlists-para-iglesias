@@ -30,6 +30,7 @@ import { MUSICAL_KEYS, type RehearsalSong, type SongTempo } from '../types';
 import { openStudySong } from '../lib/studySong';
 import { ActionSheet, type SheetAction } from './Sheet';
 import type { OpenSong } from './SongRow';
+import { InsertNoteButton } from './SongNotes';
 import { ChordSheet } from './ChordSheet';
 
 interface ProposalsViewProps {
@@ -764,6 +765,7 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
               <div className="field">
                 <div className="row-between" style={{ gap: 6, flexWrap: 'wrap' }}>
                   <label htmlFor="p-edit-chords">Letra y acordes propuestos</label>
+                  <InsertNoteButton textareaId="p-edit-chords" onChange={setDraftChords} />
                   {(() => {
                     const baseSong = songs.find((s) => s.id === selectedSongId);
                     if (!baseSong || suggestedKey === baseSong.originalKey) return null;
@@ -1078,17 +1080,23 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
               <div className="field">
                 <div className="row-between">
                   <label htmlFor="ed-lyrics">Letra y acordes</label>
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-soft"
-                    disabled={!editingDraft.lyricsChords?.trim()}
-                    onClick={() => {
-                      const { cleaned } = cleanPastedChordSheet(editingDraft.lyricsChords);
-                      setEditingDraft({ ...editingDraft, lyricsChords: cleaned });
-                    }}
-                  >
-                    <Wand2 size={13} /> Limpiar CifraClub
-                  </button>
+                  <div className="row-wrap" style={{ gap: 6 }}>
+                    <InsertNoteButton
+                      textareaId="ed-lyrics"
+                      onChange={(text) => setEditingDraft({ ...editingDraft, lyricsChords: text })}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-soft"
+                      disabled={!editingDraft.lyricsChords?.trim()}
+                      onClick={() => {
+                        const { cleaned } = cleanPastedChordSheet(editingDraft.lyricsChords);
+                        setEditingDraft({ ...editingDraft, lyricsChords: cleaned });
+                      }}
+                    >
+                      <Wand2 size={13} /> Limpiar CifraClub
+                    </button>
+                  </div>
                 </div>
                 <textarea
                   id="ed-lyrics"

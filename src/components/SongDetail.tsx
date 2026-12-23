@@ -16,6 +16,7 @@ import {
   Save,
   SlidersHorizontal,
   Sparkles,
+  StickyNote,
   Trash2,
   Volume2,
   VolumeX,
@@ -28,11 +29,18 @@ import {
   analyzeSong,
   cleanPastedChordSheet,
   getSemitoneDiff,
+  insertNote,
   parseAndTransposeLyrics,
+  prefersFlats,
+  replaceNote,
   transposeKey,
+  transposeNoteText,
+  type ParsedLine,
+  type SongNote,
 } from '../lib/chords';
 import { MUSICAL_KEYS, type ServiceSongItem, type Song } from '../types';
 import { ChordSheet, renderChordToken } from './ChordSheet';
+import { InsertNoteButton, NoteSheet } from './SongNotes';
 import { ActionSheet, type SheetAction } from './Sheet';
 import { LeadPill } from './SongRow';
 
@@ -71,6 +79,7 @@ export function SongDetail({
     offline,
     songs,
     updateSongKey,
+    updateSongLyrics,
     deleteSong,
     liveSession,
     broadcastLiveStage,
@@ -106,6 +115,15 @@ export function SongDetail({
   const [twoColumns, setTwoColumns] = useState(() => window.innerWidth >= 1000);
   const [showSettings, setShowSettings] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
+  // Notes in the lyrics: first the leader picks a line, then writes. `note` is the one to change
+  const [pickingNote, setPickingNote] = useState(false);
+  const [noteDraft, setNoteDraft] = useState<{ line: number; note?: SongNote } | null>(null);
+  const [noteSongId, setNoteSongId] = useState(song.id);
+  if (noteSongId !== song.id) {
+    setNoteSongId(song.id);
+    setPickingNote(false);
+    setNoteDraft(null);
+  }
 
   // Visual Metronome + Tap Tempo
   const [metroBpm, setMetroBpm] = useState<number>(
@@ -242,6 +260,33 @@ export function SongDetail({
     setSemitones(0);
   };
 
+  const saveNote = async (note: SongNote | null) => {
+    if (!noteDraft) return;
+    // It is written in the key on screen, and the song is saved in its original key
+    const saved = note && {
+      ...note,
+      text: note.fixed
+        ? note.text
+        : transposeNoteText(note.text, -displayedSemitones, prefersFlats(song.originalKey)),
+    };
+    try {
+      await updateSongLyrics(song.id, (lyrics) =>
+        noteDraft.note
+          ? replaceNote(lyrics, noteDraft.line, saved)
+          : saved
+            ? insertNote(lyrics, noteDraft.line, saved)
+            : lyrics
+      );
+      setNoteDraft(null);
+      setPickingNote(false);
+      showToast(note ? 'Nota guardada en la canción' : 'Nota borrada');
+    } catch {
+      showToast('No se pudo guardar la nota', 'err');
+    }
+  };
+
+  const pickNoteLine = (line: ParsedLine) => setNoteDraft({ line: line.source, note: line.note });
+
   const handleDelete = async () => {
     if (!window.confirm(`¿Eliminar "${song.title}" del repertorio?`)) return;
     await deleteSong(song.id);
@@ -304,6 +349,17 @@ export function SongDetail({
   if (song.youtubeUrl) {
     menu.push({ icon: ExternalLink, title: 'Escuchar en YouTube', href: song.youtubeUrl });
   }
+  if (isAdmin && isRepertoireSong && song.lyricsChords?.trim()) {
+    menu.push({
+      icon: StickyNote,
+      title: 'Notas en la letra',
+      detail: 'Agregar, editar o borrar notas para el equipo',
+      run: () => {
+        setAutoScroll(false);
+        setPickingNote(true);
+      },
+    });
+  }
   if (isRepertoireSong) {
     menu.push({
       icon: GitPullRequest,
@@ -364,6 +420,18 @@ export function SongDetail({
         }}
       >
         <div className="atril-inner">
+          {pickingNote && (
+            <div className="note-bar no-print" role="status">
+              <span>Toca la línea donde va la nota: queda justo arriba. Toca una nota para cambiarla.</span>
+              <button
+                type="button"
+                className="btn btn-sm btn-ink"
+                onClick={() => setPickingNote(false)}
+              >
+                Cancelar
+              </button>
+            </div>
+          )}
           <OfflineBar>
             {isLeaderBroadcasting
               ? 'El equipo no ve tus cambios.'
@@ -475,13 +543,27 @@ export function SongDetail({
 
           {/* Full-Bleed Chord Sheet */}
           {song.lyricsChords?.trim() ? (
-            <ChordSheet lines={parsedLines} fontSize={fontSize} twoColumns={twoColumns} />
+            <ChordSheet
+              lines={parsedLines}
+              fontSize={fontSize}
+              twoColumns={twoColumns}
+              onPickLine={pickingNote ? pickNoteLine : undefined}
+            />
           ) : (
             <div className="surface-tinted" style={{ textAlign: 'center', padding: 28 }}>
               <p className="muted" style={{ margin: 0 }}>
                 Esta canción aún no tiene letra cargada.
               </p>
             </div>
+          )}
+          {pickingNote && (
+            <button
+              type="button"
+              className="btn btn-tinted btn-block"
+              onClick={() => setNoteDraft({ line: song.lyricsChords.split('\n').length })}
+            >
+              <StickyNote size={18} /> Poner la nota al final
+            </button>
           )}
         </div>
       </div>
@@ -669,6 +751,15 @@ export function SongDetail({
         <ActionSheet title={song.title} actions={menu} onClose={() => setShowMenu(false)} />
       )}
 
+      {noteDraft && (
+        <NoteSheet
+          initial={noteDraft.note}
+          onSave={saveNote}
+          onDelete={noteDraft.note ? () => saveNote(null) : undefined}
+          onClose={() => setNoteDraft(null)}
+        />
+      )}
+
       {/* Propose Song Arrangement / Chord / Lyric / Key Edit Bottom Sheet */}
       <dialog ref={proposeEditSheetRef} aria-labelledby="propose-edit-title">
         <div className="sheet-handle" />
@@ -754,6 +845,7 @@ export function SongDetail({
                     Transponer acordes a {editProposedKey}
                   </button>
                 )}
+                <InsertNoteButton textareaId="se-lyrics" onChange={setEditLyricsChords} />
                 <button
                   type="button"
                   className="btn btn-sm btn-soft"

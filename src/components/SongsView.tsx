@@ -9,6 +9,7 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
+import { InsertNoteButton } from './SongNotes';
 import { useApp } from '../context/AppContext';
 import {
   analyzeSong,
@@ -819,14 +820,17 @@ export function SongsView({
             <div className="field">
               <div className="row-between">
                 <label htmlFor="s-lyrics">Letra y acordes</label>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-soft"
-                  disabled={!lyricsChords.trim()}
-                  onClick={handleCleanChords}
-                >
-                  <Wand2 size={13} /> Limpiar CifraClub
-                </button>
+                <div className="row-wrap" style={{ gap: 6 }}>
+                  <InsertNoteButton textareaId="s-lyrics" onChange={setLyricsChords} />
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-soft"
+                    disabled={!lyricsChords.trim()}
+                    onClick={handleCleanChords}
+                  >
+                    <Wand2 size={13} /> Limpiar CifraClub
+                  </button>
+                </div>
               </div>
               <textarea
                 id="s-lyrics"
