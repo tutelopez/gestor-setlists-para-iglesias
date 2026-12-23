@@ -337,9 +337,12 @@ a {
 
 .home-bg .top {
   top: 0;
-  height: 190px;
-  -webkit-mask-image: linear-gradient(to right, transparent 30%, #000 80%);
-  mask-image: linear-gradient(to right, transparent 30%, #000 80%);
+  height: 330px;
+  /* Faded behind the greeting, whole from there down, where the lines pass behind the hero */
+  --fade: linear-gradient(to right, transparent 30%, #000 80%),
+    linear-gradient(to bottom, transparent 105px, #000 165px);
+  -webkit-mask-image: var(--fade);
+  mask-image: var(--fade);
 }
 
 .home-bg .bottom {
@@ -351,8 +354,8 @@ a {
 .home-bg path {
   fill: none;
   stroke: var(--accent);
-  stroke-width: 2;
-  opacity: 0.75;
+  stroke-width: 2.25;
+  opacity: 0.9;
 }
 
 .topbar-left {
@@ -712,7 +715,11 @@ button.list-row:active,
   gap: 16px;
   padding: 20px;
   border-radius: var(--radius-lg);
-  background: var(--accent);
+  /* Lets the staff lines of Inicio show through; the ink text keeps enough contrast */
+  background: light-dark(
+    color-mix(in srgb, var(--accent) 74%, transparent),
+    color-mix(in srgb, var(--accent) 80%, transparent)
+  );
   color: var(--accent-on);
 }
 
