@@ -30,6 +30,11 @@ export function uniqueNames(names: string[]): string[] {
   return out;
 }
 
+/** Adds the themes typed in a text, separated by commas, to the ones a song has. */
+export function joinTags(tags: string[], text: string): string[] {
+  return uniqueNames([...tags, ...text.split(',')]).slice(0, MAX_TAGS);
+}
+
 export function cleanVocalists(vocalists: SongVocalist[]): SongVocalist[] {
   return uniqueNames(vocalists.map((v) => v.name))
     .slice(0, MAX_VOCALISTS)

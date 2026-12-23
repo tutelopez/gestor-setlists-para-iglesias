@@ -3,8 +3,10 @@ import { test } from 'node:test';
 import {
   buildServiceItem,
   cleanVocalists,
+  joinTags,
   leadsToReplace,
   matchUsersByName,
+  MAX_TAGS,
   songsByLead,
   splitPeople,
   warmupRecipients,
@@ -139,4 +141,14 @@ test('suggestions bring back rested songs of a theme, longest rest first', () =>
     ['older', 147],
     ['old', 84],
   ]);
+});
+
+test('las temáticas escritas se suman sin repetir y respetan el máximo', () => {
+  assert.deepEqual(joinTags(['Gracias'], 'gracias, Obrar  de Dios,, Adoración'), [
+    'Gracias',
+    'Obrar de Dios',
+    'Adoración',
+  ]);
+  assert.deepEqual(joinTags(['Gracias'], ''), ['Gracias']);
+  assert.equal(joinTags([], Array.from({ length: 20 }, (_, i) => `t${i}`).join(',')).length, MAX_TAGS);
 });

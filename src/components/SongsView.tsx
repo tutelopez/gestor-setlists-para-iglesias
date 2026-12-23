@@ -19,17 +19,10 @@ import {
   type ExternalLyricsResult,
   type ExternalMetadataResult,
 } from '../lib/chords';
-import {
-  findVocalist,
-  MAX_TAGS,
-  MAX_VOCALISTS,
-  normalizeText,
-  splitPeople,
-  uniqueNames,
-  VOICE_ROLES,
-} from '../lib/vocals';
+import { findVocalist, joinTags, normalizeText } from '../lib/vocals';
 import { ProposalsView } from './ProposalsView';
 import { Sheet } from './Sheet';
+import { SongLabelFields, useLabelOptions } from './SongLabels';
 import { LeadPill, SongRow, type OpenSong } from './SongRow';
 import { MUSICAL_KEYS, type Song, type SongTempo, type SongVocalist } from '../types';
 
@@ -52,9 +45,7 @@ export function SongsView({
 }: SongsViewProps) {
   const {
     currentUser,
-    users,
     songs,
-    services,
     activeGroupId,
     songProposals,
     songEdits,
@@ -137,45 +128,10 @@ export function SongsView({
 
   const liveAnalysis = useMemo(() => analyzeSong(lyricsChords), [lyricsChords]);
 
-  const byName = (a: string, b: string) => a.localeCompare(b, 'es');
-  const voiceOptions = useMemo(
-    () => uniqueNames(songs.flatMap((s) => (s.vocalists || []).map((v) => v.name))).sort(byName),
-    [songs]
-  );
-  const tagOptions = useMemo(
-    () => uniqueNames(songs.flatMap((s) => s.tags || [])).sort(byName),
-    [songs]
-  );
-  // Suggested when typing a singer: known singers, members registered as voices, past crews
-  const singerSuggestions = useMemo(
-    () =>
-      uniqueNames([
-        ...voiceOptions,
-        ...users
-          .filter(
-            (u) =>
-              u.status === 'approved' &&
-              normalizeText(u.instrument || '').includes('voz') &&
-              (u.groupIds.length === 0 || u.groupIds.includes(activeGroupId))
-          )
-          .map((u) => u.displayName),
-        ...services
-          .filter((s) => s.groupId === activeGroupId)
-          .flatMap((s) => VOICE_ROLES.flatMap((role) => splitPeople(s.crew?.[role] || ''))),
-      ]).sort(byName),
-    [voiceOptions, users, services, activeGroupId]
-  );
+  const { voiceOptions, tagOptions } = useLabelOptions();
   // Ignored if the last song with that singer or tag is gone
   const activeVoice = voiceOptions.includes(voiceFilter) ? voiceFilter : '';
   const activeTag = tagOptions.includes(tagFilter) ? tagFilter : '';
-
-  const commitTags = (text: string) =>
-    uniqueNames([...tags, ...text.split(',')]).slice(0, MAX_TAGS);
-
-  const addTags = (text: string) => {
-    setTags(commitTags(text));
-    setTagInput('');
-  };
 
   const filteredSongs = useMemo(() => {
     const q = normalizeText(query);
@@ -201,12 +157,18 @@ export function SongsView({
       });
   }, [songs, query, tempoFilter, sortBy, activeVoice, activeTag]);
 
-  const activeFilters = [tempoFilter !== 'all', activeTag, sortBy !== 'az'].filter(Boolean).length;
+  const activeFilters = [activeVoice, activeTag, tempoFilter !== 'all', sortBy !== 'az'].filter(
+    Boolean
+  ).length;
   const clearFilters = () => {
+    setVoiceFilter('');
     setTempoFilter('all');
     setTagFilter('');
     setSortBy('az');
   };
+  const howToLabel = isAdmin
+    ? 'Abre una canción y toca "Voz y temáticas".'
+    : 'Las carga el líder en cada canción.';
   const pendingNew = isAdmin
     ? [...songProposals, ...songEdits].filter(
         (p) =>
@@ -229,7 +191,7 @@ export function SongsView({
       rehearsalNotes,
       lyricsChords,
       vocalists,
-      tags: commitTags(tagInput),
+      tags: joinTags(tags, tagInput),
     });
     closeModal();
   };
@@ -426,6 +388,20 @@ export function SongsView({
         <Sheet title="Filtros" onClose={() => setFiltering(false)}>
           <div className="stack">
             <FilterChoice
+              label="Voz principal"
+              value={activeVoice}
+              onChange={setVoiceFilter}
+              options={[['', 'Todas'], ...voiceOptions.map((v): [string, string] => [v, v])]}
+              empty={`Todavía ninguna canción tiene voz principal. ${howToLabel}`}
+            />
+            <FilterChoice
+              label="Temática"
+              value={activeTag}
+              onChange={setTagFilter}
+              options={[['', 'Todas'], ...tagOptions.map((t): [string, string] => [t, t])]}
+              empty={`Todavía ninguna canción tiene temáticas. ${howToLabel}`}
+            />
+            <FilterChoice
               label="Tempo"
               value={tempoFilter}
               onChange={setTempoFilter}
@@ -435,14 +411,6 @@ export function SongsView({
                 ['lenta', 'Lentas'],
               ]}
             />
-            {tagOptions.length > 0 && (
-              <FilterChoice
-                label="Temática"
-                value={activeTag}
-                onChange={setTagFilter}
-                options={[['', 'Todas'], ...tagOptions.map((t): [string, string] => [t, t])]}
-              />
-            )}
             <FilterChoice
               label="Orden"
               value={sortBy}
@@ -693,131 +661,15 @@ export function SongsView({
               </div>
             </div>
 
-            <div className="field" role="group" aria-labelledby="s-voices-label">
-              <div className="row-between">
-                <strong id="s-voices-label" style={{ fontSize: '0.9rem' }}>
-                  Voz principal y tono de cada cantante
-                </strong>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-soft"
-                  disabled={vocalists.length >= MAX_VOCALISTS}
-                  onClick={() => setVocalists([...vocalists, { name: '', key: originalKey }])}
-                >
-                  <Plus size={13} /> Cantante
-                </button>
-              </div>
-              {vocalists.length === 0 ? (
-                <p className="muted" style={{ margin: 0, fontSize: '0.9rem' }}>
-                  Agrega quién la canta y en qué tono. Ej. Fede en D, Juli en C.
-                </p>
-              ) : (
-                <>
-                  {vocalists.map((v, idx) => (
-                    <div key={idx} className="row-wrap" style={{ flexWrap: 'nowrap' }}>
-                      <input
-                        type="text"
-                        list="singer-suggestions"
-                        aria-label={`Cantante ${idx + 1}`}
-                        placeholder="Nombre"
-                        maxLength={100}
-                        value={v.name}
-                        onChange={(e) =>
-                          setVocalists(
-                            vocalists.map((x, i) =>
-                              i === idx ? { ...x, name: e.target.value } : x
-                            )
-                          )
-                        }
-                        style={{ flex: 1, minWidth: 0 }}
-                      />
-                      <select
-                        aria-label={`Tono de ${v.name || `cantante ${idx + 1}`}`}
-                        value={v.key}
-                        onChange={(e) =>
-                          setVocalists(
-                            vocalists.map((x, i) => (i === idx ? { ...x, key: e.target.value } : x))
-                          )
-                        }
-                        style={{ width: 84 }}
-                      >
-                        {MUSICAL_KEYS.map((k) => (
-                          <option key={k} value={k}>
-                            {k}
-                          </option>
-                        ))}
-                      </select>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-icon btn-danger"
-                        aria-label={`Quitar ${v.name || `cantante ${idx + 1}`}`}
-                        onClick={() => setVocalists(vocalists.filter((_, i) => i !== idx))}
-                      >
-                        <X size={14} />
-                      </button>
-                    </div>
-                  ))}
-                  <p className="muted" style={{ margin: 0, fontSize: '0.9rem' }}>
-                    La primera es la voz habitual. En cada servicio puedes elegir otra.
-                  </p>
-                </>
-              )}
-              <datalist id="singer-suggestions">
-                {singerSuggestions.map((name) => (
-                  <option key={name} value={name} />
-                ))}
-              </datalist>
-            </div>
-
-            <div className="field">
-              <label htmlFor="s-tags">Etiquetas por temática</label>
-              {tags.length > 0 && (
-                <div className="row-wrap" style={{ gap: 6 }}>
-                  {tags.map((tag) => (
-                    <button
-                      key={tag}
-                      type="button"
-                      className="btn btn-sm btn-soft"
-                      aria-label={`Quitar etiqueta ${tag}`}
-                      onClick={() => setTags(tags.filter((t) => t !== tag))}
-                    >
-                      {tag} <X size={12} />
-                    </button>
-                  ))}
-                </div>
-              )}
-              <div className="row-wrap" style={{ flexWrap: 'nowrap' }}>
-                <input
-                  id="s-tags"
-                  type="text"
-                  list="tag-suggestions"
-                  maxLength={60}
-                  placeholder="Ej. Agradecimiento, Obrar de Dios"
-                  value={tagInput}
-                  onChange={(e) => setTagInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      addTags(tagInput);
-                    }
-                  }}
-                  style={{ flex: 1, minWidth: 0 }}
-                />
-                <button
-                  type="button"
-                  className="btn btn-soft"
-                  disabled={!tagInput.trim()}
-                  onClick={() => addTags(tagInput)}
-                >
-                  <Plus size={14} /> Agregar
-                </button>
-              </div>
-              <datalist id="tag-suggestions">
-                {tagOptions.map((tag) => (
-                  <option key={tag} value={tag} />
-                ))}
-              </datalist>
-            </div>
+            <SongLabelFields
+              songKey={originalKey}
+              vocalists={vocalists}
+              onChangeVocalists={setVocalists}
+              tags={tags}
+              onChangeTags={setTags}
+              tagInput={tagInput}
+              onChangeTagInput={setTagInput}
+            />
 
             <div className="field">
               <div className="row-between">
@@ -882,29 +734,38 @@ function FilterChoice<T extends string>({
   label,
   value,
   options,
+  empty,
   onChange,
 }: {
   label: string;
   value: T;
   options: [T, string][];
+  /** Shown instead of the options when the only one is "all". */
+  empty?: string;
   onChange: (value: T) => void;
 }) {
   return (
     <div className="stack-sm" role="group" aria-label={label}>
       <strong>{label}</strong>
-      <div className="row-wrap">
-        {options.map(([option, text]) => (
-          <button
-            key={option}
-            type="button"
-            className={`chip tinted ${value === option ? 'active' : ''}`}
-            aria-pressed={value === option}
-            onClick={() => onChange(option)}
-          >
-            {text}
-          </button>
-        ))}
-      </div>
+      {empty && options.length === 1 ? (
+        <p className="muted" style={{ margin: 0, fontSize: '0.9375rem' }}>
+          {empty}
+        </p>
+      ) : (
+        <div className="row-wrap">
+          {options.map(([option, text]) => (
+            <button
+              key={option}
+              type="button"
+              className={`chip tinted ${value === option ? 'active' : ''}`}
+              aria-pressed={value === option}
+              onClick={() => onChange(option)}
+            >
+              {text}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
