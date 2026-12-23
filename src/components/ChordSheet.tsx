@@ -1,4 +1,4 @@
-import { StickyNote } from 'lucide-react';
+import { StickyNote, UserRound } from 'lucide-react';
 import type { KeyboardEvent } from 'react';
 import { isChordToken, splitNoteChords, type ParsedLine, type SongNote } from '../lib/chords';
 
@@ -19,10 +19,15 @@ export function renderChordToken(token: string, keyPrefix: string) {
   );
 }
 
-function NoteLine({ note }: { note: SongNote }) {
+function NoteLine({ note, personal }: { note: SongNote; personal: boolean }) {
+  const Icon = personal ? UserRound : StickyNote;
   return (
-    <div className="note-line" role="note" aria-label={`Nota: ${note.text}`}>
-      <StickyNote size="1.1em" aria-hidden />
+    <div
+      className={`note-line ${personal ? 'personal' : ''}`}
+      role="note"
+      aria-label={`${personal ? 'Mi nota' : 'Nota'}: ${note.text}`}
+    >
+      <Icon size="1.1em" aria-hidden />
       <span>
         {(note.fixed ? [{ text: note.text, chord: false }] : splitNoteChords(note.text)).map(
           (part, idx) => (part.chord ? <strong key={idx}>{part.text}</strong> : part.text)
@@ -59,7 +64,7 @@ interface ChordSheetProps {
 export function ChordSheet({ lines, fontSize = 15, twoColumns = false, onPickLine }: ChordSheetProps) {
   const pickProps = (idx: number) => {
     const line = lines[idx];
-    if (!onPickLine || line.type === 'blank') return {};
+    if (!onPickLine || line.type === 'blank' || line.source < 0) return {};
     // A note over a lyric goes above its chords, so that it doesn't separate them
     const target = line.type === 'lyric' && lines[idx - 1]?.type === 'chord' ? lines[idx - 1] : line;
     const pick = () => onPickLine(target);
@@ -83,7 +88,7 @@ export function ChordSheet({ lines, fontSize = 15, twoColumns = false, onPickLin
             if (line.note) {
               return (
                 <div key={idx} {...pickProps(idx)}>
-                  <NoteLine note={line.note} />
+                  <NoteLine note={line.note} personal={Boolean(line.personal)} />
                 </div>
               );
             }

@@ -1,6 +1,7 @@
-import { Mic2, Share2 } from 'lucide-react';
+import { Headphones, Mic2, Share2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useApp } from '../context/AppContext';
+import { hasVersion, parseReferenceAudio } from '../lib/audio';
 import type { ServicePlan, Song } from '../types';
 import { PrintSetlist } from './PrintSetlist';
 import { WhatsAppShare } from './WhatsAppShare';
@@ -81,6 +82,10 @@ interface SetlistCardProps {
 /** The songs of a service, in playing order. */
 export function SetlistCard({ service, title, onOpenSong }: SetlistCardProps) {
   const { songs } = useApp();
+  // One song with a link to listen to makes room for it in every row, so that the keys line up
+  const anyAudio = service.items.some((item) =>
+    hasVersion(parseReferenceAudio(songs.find((s) => s.id === item.songId)?.youtubeUrl))
+  );
   return (
     <section className="list-group">
       <div className="list-head">
@@ -99,7 +104,8 @@ export function SetlistCard({ service, title, onOpenSong }: SetlistCardProps) {
       {service.items.map((item, index) => {
         const song = songs.find((s) => s.id === item.songId);
         if (!song) return null;
-        return (
+        const audio = parseReferenceAudio(song.youtubeUrl);
+        const row = (
           <SongRow
             key={`${item.songId}-${index}`}
             title={song.title}
@@ -108,6 +114,23 @@ export function SetlistCard({ service, title, onOpenSong }: SetlistCardProps) {
             labels={item.leadVocal && <LeadPill name={item.leadVocal} />}
             onOpen={() => openFromSetlist(service, index, songs, onOpenSong)}
           />
+        );
+        if (!anyAudio) return row;
+        return (
+          <div key={`${item.songId}-${index}`} className="row-with-link">
+            {row}
+            {hasVersion(audio) && (
+              <a
+                className="icon-circle-btn no-print"
+                href={audio.href}
+                target="_blank"
+                rel="noreferrer"
+                aria-label={`Escuchar ${song.title}${audio.site ? ` en ${audio.site}` : ''}`}
+              >
+                <Headphones size={20} />
+              </a>
+            )}
+          </div>
         );
       })}
     </section>

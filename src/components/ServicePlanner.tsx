@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { ArrowDown, ArrowUp, MessageCircle, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, ListOrdered, MessageCircle, Plus, Trash2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { formatLongDate } from '../lib/dates';
 import { suggestRestedSongs } from '../lib/suggestions';
@@ -12,8 +12,10 @@ import {
   withLeadVocal,
 } from '../lib/vocals';
 import { buildWhatsAppSetlistMessage, openWhatsAppWithMessage } from '../lib/whatsapp';
+import { describeOrder, withOrder } from '../lib/songOrder';
 import { CREW_ROLES, MUSICAL_KEYS, type ServicePlan } from '../types';
 import { Sheet } from './Sheet';
+import { SongOrderSheet } from './SongOrderSheet';
 
 /** For the leader: songs, singers, keys and team of one service. */
 export function ServicePlanner({ plan, onClose }: { plan: ServicePlan; onClose: () => void }) {
@@ -25,6 +27,7 @@ export function ServicePlanner({ plan, onClose }: { plan: ServicePlan; onClose: 
   }));
   const [suggestTag, setSuggestTag] = useState('');
   const [addSongId, setAddSongId] = useState<string>(songs[0]?.id || '');
+  const [orderingIndex, setOrderingIndex] = useState<number | null>(null);
   const [notifySetlist, setNotifySetlist] = useState(true);
   const songMap = useMemo(() => new Map(songs.map((s) => [s.id, s])), [songs]);
 
@@ -59,6 +62,9 @@ export function ServicePlanner({ plan, onClose }: { plan: ServicePlan; onClose: 
     await saveServicePlan(editingPlan, { notifySetlist });
     onClose();
   };
+
+  const orderingItem = orderingIndex === null ? undefined : editingPlan.items[orderingIndex];
+  const orderingSong = orderingItem && songMap.get(orderingItem.songId);
 
   return (
     <Sheet title={formatLongDate(plan.date)} onClose={onClose} isForm>
@@ -152,6 +158,9 @@ export function ServicePlanner({ plan, onClose }: { plan: ServicePlan; onClose: 
                       <div className="list-row-title">
                         {idx + 1}. {song?.title || 'Canción'}
                       </div>
+                      {item.order && (
+                        <div className="list-row-sub">{describeOrder(item.order)}</div>
+                      )}
                     </div>
                     <div
                       className="list-row-end"
@@ -197,6 +206,16 @@ export function ServicePlanner({ plan, onClose }: { plan: ServicePlan; onClose: 
                           </option>
                         ))}
                       </select>
+                      {song && (
+                        <button
+                          type="button"
+                          className={`btn btn-sm btn-icon ${item.order ? 'btn-ink' : 'btn-tinted'}`}
+                          aria-label={`Orden de las partes de ${song.title}`}
+                          onClick={() => setOrderingIndex(idx)}
+                        >
+                          <ListOrdered size={16} />
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="btn btn-sm btn-icon btn-tinted"
@@ -336,6 +355,23 @@ export function ServicePlanner({ plan, onClose }: { plan: ServicePlan; onClose: 
           </button>
         </div>
       </form>
+      {orderingItem && orderingSong && (
+        <SongOrderSheet
+          song={orderingSong}
+          order={orderingItem.order}
+          saveLabel="Usar este orden"
+          onSave={(order) => {
+            setEditingPlan({
+              ...editingPlan,
+              items: editingPlan.items.map((it, i) =>
+                i === orderingIndex ? withOrder(it, order) : it
+              ),
+            });
+            setOrderingIndex(null);
+          }}
+          onClose={() => setOrderingIndex(null)}
+        />
+      )}
     </Sheet>
   );
 }

@@ -1,4 +1,4 @@
-import type { SongAnalysis } from '../types';
+import type { PersonalNote, SongAnalysis } from '../types';
 
 const SHARP_NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const FLAT_NOTES = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
@@ -194,6 +194,8 @@ export interface ParsedLine {
   /** Line of the original text it comes from. */
   source: number;
   note?: SongNote;
+  /** Set when the note belongs to the person using the app, not to the song. */
+  personal?: PersonalNote;
 }
 
 export function parseAndTransposeLyrics(rawText: string, semitones: number, targetKey?: string): ParsedLine[] {
