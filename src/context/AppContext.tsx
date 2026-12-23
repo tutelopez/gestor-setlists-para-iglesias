@@ -1675,7 +1675,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       title: `Confirmación pendiente · ${svc.title}`,
       body: `Recuerda confirmar tu asistencia para el ${svc.date} (${
         svc.time || '10:00'
-      } hs) tocando Confirmo o No puedo en la app.`,
+      } hs) tocando Sí, voy o No puedo en la app.`,
       targetAudience: 'uids',
       targetUids: uidList,
       category: 'musician_pending_nudge',

@@ -33,7 +33,7 @@ Desarrollada inicialmente para **Iglesia Puerta del Cielo (IPC)** y estructurada
    - Envía notificaciones push personalizadas y configura los **12 avisos automáticos + horario silencioso**.
 3. **Integrante (Músico)**:
    - Al entrar elige perfil (Líder o Músico) e ingresa con **Google** o **Correo/Contraseña** (con recuperación de clave).
-   - **Inicio** centrado en el próximo servicio (setlist en orden, botón directo al Atril, confirmación personal de rol `Confirmo` / `No puedo`) y próximo ensayo (asistencia `Voy` / `Llego tarde` / `No puedo` + canciones nuevas para estudiar en casa con check *"Ya la estudié"*).
+   - **Inicio** centrado en el próximo servicio (setlist en orden, botón directo al Atril, confirmación personal de rol `Sí, voy` / `No puedo`) y próximo ensayo (asistencia `Voy` / `Llego tarde` / `No puedo` + canciones nuevas para estudiar en casa con check *"Ya la estudié"*).
    - Propone canciones nuevas para ensayar, canciones del repertorio para repasar o para el domingo, y **arreglos** (cambio de tonalidad, acordes, notas o letra) sobre cualquier canción del repertorio.
 
 ---
@@ -62,7 +62,7 @@ Desarrollada inicialmente para **Iglesia Puerta del Cielo (IPC)** y estructurada
 - Genera automáticamente los próximos domingos (`Culto Dominical`), con horario configurable (`HH:mm`).
 - Creación de **Eventos Especiales** (ej. *Semana Santa*, *Pentecostés*) con soporte para **varios días** (crea 1 setlist independiente por día o un evento de rango).
 - Planificador de setlist (ordenar canciones, elegir tonalidad específica del servicio) y asignación de servidores (`Piano`, `Bajo`, `Guitarra eléctrica`, `Guitarra acústica`, `Batería`, `Voz principal`, `Voz de apoyo`, `Segunda voz de apoyo`).
-- Confirmación de asistencia por rol (`Confirmo` / `No puedo`), registro de canciones tocadas (`timesPlayed` / `lastPlayedAt`), exportación/impresión en PDF y mensaje formateado listo para compartir por **WhatsApp** (`lib/whatsapp.ts`).
+- Confirmación de asistencia por rol (`Sí, voy` / `No puedo`), registro de canciones tocadas (`timesPlayed` / `lastPlayedAt`), exportación/impresión en PDF y mensaje formateado listo para compartir por **WhatsApp** (`lib/whatsapp.ts`).
 
 ### 4. Flujo de Ensayos Semanales y Estudio Previo (`RehearsalDetail.tsx` + `ProposalsView.tsx`)
 - **Día de ensayo semanal fijo** configurado por el líder (ej. todos los sábados 18:30 hs) + **cambio excepcional por única vez** con motivo que revierte automáticamente al día fijo una vez pasada la fecha.
