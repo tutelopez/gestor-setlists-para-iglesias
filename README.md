@@ -248,6 +248,12 @@ npm run build     # Ejecuta `tsc -b && vite build` (debe pasar con 0 errores)
   npx -y firebase-tools@latest deploy --only firestore:rules --project ipc-ministerio-alabanza --dry-run --non-interactive
   ```
 
+### Seguridad
+- Los permisos reales están en `firestore.rules`: ocultar un botón no protege nada. El rol sale solo del perfil (`users/{uid}`).
+- Una cuenta nueva necesita el correo confirmado para tener perfil y pedir entrar.
+- `firebase.json` limita con qué sitios habla la app (`Content-Security-Policy`). Si agregas un servicio externo, súmalo a `connect-src`; si cambias el script de `index.html`, cambia su hash (lo avisa `headers.test.mts`).
+- `send-push` cuenta los avisos de cada cuenta en `pushLimits` (solo el servidor puede verlo).
+
 ### 4. Caché PWA (Service Worker)
 - Cuando hagas cambios visibles en producción, incrementa `CACHE_NAME` en `public/sw.js` (ej. de `ipc-setlists-v5` a `ipc-setlists-v6`) para que las PWAs instaladas en Android/iOS refresquen los archivos automáticamente.
 

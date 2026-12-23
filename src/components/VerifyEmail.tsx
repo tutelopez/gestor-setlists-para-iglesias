@@ -66,7 +66,7 @@ export function VerifyEmail() {
           type="button"
           className="btn btn-block"
           disabled={busy}
-          onClick={() => void run(() => resendVerification().then(() => ''))}
+          onClick={() => void run(() => resendVerification().then(() => 'Te enviamos otro correo.'))}
         >
           Enviar otro correo
         </button>

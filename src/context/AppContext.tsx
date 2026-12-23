@@ -1470,7 +1470,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (authErrorCode(err) !== 'auth/user-not-found') throw new Error(formatAuthError(err));
     }
     saveGuard({ ...loadGuard(), lastEmail: Date.now() });
-    showToast('Si ese correo tiene cuenta, te llegará un enlace para cambiar la contraseña.', 'info');
   };
 
   const waitBetweenEmails = () => {
@@ -1488,7 +1487,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     waitBetweenEmails();
     try {
       await sendVerification(auth.currentUser);
-      showToast('Te enviamos otro correo.', 'info');
     } catch (err) {
       throw new Error(formatAuthError(err));
     }

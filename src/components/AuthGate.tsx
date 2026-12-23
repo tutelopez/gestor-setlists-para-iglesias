@@ -36,6 +36,7 @@ export function AuthGate() {
     inviteGroupId || groups[0]?.id || ''
   );
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   // Anti-spam: a field people don't see, and the time since the form was opened
   const [website, setWebsite] = useState('');
@@ -355,6 +356,12 @@ export function AuthGate() {
                 </div>
               )}
 
+              {notice && !error && (
+                <div role="status" className="surface-tinted" style={{ fontSize: '0.92rem' }}>
+                  {notice}
+                </div>
+              )}
+
               <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
                 {busy
                   ? 'Procesando...'
@@ -372,8 +379,12 @@ export function AuthGate() {
                   style={{ border: 'none', background: 'transparent', color: 'var(--accent-text)' }}
                   onClick={async () => {
                     setError('');
+                    setNotice('');
                     try {
                       await resetPassword(email);
+                      setNotice(
+                        'Si ese correo tiene cuenta, te llegará un enlace para cambiar la contraseña. Revisa también el correo no deseado.'
+                      );
                     } catch (err) {
                       setError(err instanceof Error ? err.message : 'Error enviando enlace.');
                     }
