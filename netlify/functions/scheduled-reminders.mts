@@ -528,7 +528,7 @@ export default async () => {
       if (targetUidList.length > 0) {
         const notifTitle = `Confirmación pendiente · ${title} (${dateStr})`;
         const notifBody =
-          'Estás asignado para servir este fin de semana y aún no confirmaste. Abre la app y toca Confirmo o No puedo.';
+          'Estás asignado para servir este fin de semana y aún no confirmaste. Abre la app y toca Sí, voy o No puedo.';
 
         await dispatchFcmBatch(
           fcmEndpoint,

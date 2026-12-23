@@ -73,7 +73,7 @@ export function ToolsView() {
             <Upload size={18} style={{ verticalAlign: 'middle', marginRight: 6 }} />
             Importar canciones en bloque
           </h3>
-          <p className="muted" style={{ margin: '4px 0 0', fontSize: '0.88rem' }}>
+          <p className="muted" style={{ margin: '4px 0 0', fontSize: '0.9rem' }}>
             Pega una o varias canciones separadas por <code>---</code>. La primera línea debe ser{' '}
             <code>Título - Artista</code>; el analizador detectará la tonalidad automáticamente.
           </p>
@@ -113,7 +113,7 @@ export function ToolsView() {
       <section className="card stack">
         <div>
           <h3>Respaldo del repertorio (JSON)</h3>
-          <p className="muted" style={{ margin: '4px 0 0', fontSize: '0.88rem' }}>
+          <p className="muted" style={{ margin: '4px 0 0', fontSize: '0.9rem' }}>
             Descarga una copia completa de tus canciones, grupos, cronogramas y propuestas, o restaura un respaldo anterior.
           </p>
         </div>

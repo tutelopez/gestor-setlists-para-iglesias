@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ipc-setlists-v5';
+const CACHE_NAME = 'ipc-setlists-v6';
 const APP_SHELL = ['/', '/index.html', '/ipc-logo.jpg', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {

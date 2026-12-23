@@ -1,14 +1,11 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
-  ArrowUpDown,
-  Edit3,
   ExternalLink,
   FileUp,
-  Mic2,
   Plus,
   Search,
+  SlidersHorizontal,
   Sparkles,
-  Trash2,
   Wand2,
   X,
 } from 'lucide-react';
@@ -30,20 +27,39 @@ import {
   uniqueNames,
   VOICE_ROLES,
 } from '../lib/vocals';
+import { ProposalsView } from './ProposalsView';
+import { Sheet } from './Sheet';
+import { LeadPill, SongRow, type OpenSong } from './SongRow';
 import { MUSICAL_KEYS, type Song, type SongTempo, type SongVocalist } from '../types';
 
+export type SongsSection = 'repertoire' | 'new';
+
 interface SongsViewProps {
-  onOpenSong: (song: Song, key?: string) => void;
+  section: SongsSection;
+  onChangeSection: (section: SongsSection) => void;
+  onOpenSong: OpenSong;
   editingSongExternal?: Song | null;
   onClearEditingExternal?: () => void;
 }
 
 export function SongsView({
+  section,
+  onChangeSection,
   onOpenSong,
   editingSongExternal,
   onClearEditingExternal,
 }: SongsViewProps) {
-  const { currentUser, users, songs, services, activeGroupId, saveSong, deleteSong, showToast } = useApp();
+  const {
+    currentUser,
+    users,
+    songs,
+    services,
+    activeGroupId,
+    proposals,
+    songEdits,
+    saveSong,
+    showToast,
+  } = useApp();
   const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'superadmin';
 
   const [query, setQuery] = useState('');
@@ -51,6 +67,7 @@ export function SongsView({
   const [voiceFilter, setVoiceFilter] = useState('');
   const [tagFilter, setTagFilter] = useState('');
   const [sortBy, setSortBy] = useState<'az' | 'least'>('az');
+  const [filtering, setFiltering] = useState(false);
 
   // Bottom sheet <dialog>
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -75,7 +92,7 @@ export function SongsView({
   const [apiLoading, setApiLoading] = useState(false);
   const [apiError, setApiError] = useState('');
 
-  const openModal = (song?: Song, defaultTempo?: SongTempo) => {
+  const openModal = (song?: Song) => {
     if (song) {
       setEditId(song.id);
       setTitle(song.title);
@@ -93,7 +110,7 @@ export function SongsView({
       setTitle('');
       setArtist('');
       setOriginalKey('G');
-      setTempo(defaultTempo || (tempoFilter === 'rapida' ? 'rapida' : 'lenta'));
+      setTempo(tempoFilter === 'rapida' ? 'rapida' : 'lenta');
       setBpm('');
       setYoutubeUrl('');
       setRehearsalNotes('');
@@ -183,17 +200,17 @@ export function SongsView({
       });
   }, [songs, query, tempoFilter, sortBy, activeVoice, activeTag]);
 
-  const fastSongs = useMemo(
-    () => filteredSongs.filter((s) => s.tempo === 'rapida'),
-    [filteredSongs]
-  );
-  const slowSongs = useMemo(
-    () => filteredSongs.filter((s) => s.tempo === 'lenta'),
-    [filteredSongs]
-  );
-
-  const totalFast = songs.filter((s) => s.tempo === 'rapida').length;
-  const totalSlow = songs.filter((s) => s.tempo === 'lenta').length;
+  const activeFilters = [tempoFilter !== 'all', activeTag, sortBy !== 'az'].filter(Boolean).length;
+  const clearFilters = () => {
+    setTempoFilter('all');
+    setTagFilter('');
+    setSortBy('az');
+  };
+  const pendingNew = isAdmin
+    ? [...proposals, ...songEdits].filter(
+        (p) => p.status === 'pending' && (!activeGroupId || p.groupId === activeGroupId)
+      ).length
+    : 0;
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -278,269 +295,170 @@ export function SongsView({
     `${title} ${artist}`.trim() || apiQuery.trim() || 'alabanza'
   );
 
-  const renderSongRow = (song: Song) => {
-    const filteredKey = findVocalist(song, activeVoice)?.key;
-    return (
-    <div
-      key={song.id}
-      className="list-row clickable"
-      role="button"
-      tabIndex={0}
-      onClick={() => onOpenSong(song, filteredKey)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onOpenSong(song, filteredKey);
-        }
-      }}
-    >
-      <div className="list-row-main">
-        <div className="list-row-title">{song.title}</div>
-        <div className="list-row-sub">
-          {song.artist}
-          {song.bpm ? ` · ${song.bpm} BPM` : ''} ·{' '}
-          {song.timesPlayed === 0 ? 'Sin tocar' : `${song.timesPlayed}×`}
-          {!song.lyricsChords?.trim() ? ' · Sin letra' : ''}
-        </div>
-        {Boolean(song.vocalists?.length || song.tags?.length) && (
-          <div className="row-wrap" style={{ gap: 5, marginTop: 6 }}>
-            {song.vocalists?.map((v, idx) => (
-              <span
-                key={`v-${v.name}`}
-                className={`pill ${
-                  (activeVoice ? findVocalist(song, activeVoice) === v : idx === 0)
-                    ? 'lead-pill'
-                    : 'pill-accent'
-                }`}
-              >
-                <Mic2 size={13} aria-label="Voz principal" /> {v.name} · {v.key}
-              </span>
-            ))}
-            {song.tags?.map((tag) => (
-              <span key={`t-${tag}`} className="pill">
-                {tag}
-              </span>
-            ))}
-          </div>
-        )}
-      </div>
-
-      <div className="list-row-end">
-        {song.youtubeUrl && (
-          <a
-            href={song.youtubeUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="icon-circle-btn"
-            style={{ width: 34, height: 34 }}
-            aria-label={`Escuchar ${song.title}`}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <ExternalLink size={14} />
-          </a>
-        )}
-        {isAdmin && (
-          <>
-            <button
-              type="button"
-              className="icon-circle-btn"
-              style={{ width: 34, height: 34 }}
-              aria-label={`Editar ${song.title}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                openModal(song);
-              }}
-            >
-              <Edit3 size={14} />
-            </button>
-            <button
-              type="button"
-              className="icon-circle-btn"
-              style={{ width: 34, height: 34, color: 'var(--danger)' }}
-              aria-label={`Eliminar ${song.title}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                if (window.confirm(`¿Eliminar "${song.title}" del repertorio?`)) {
-                  void deleteSong(song.id);
-                }
-              }}
-            >
-              <Trash2 size={14} />
-            </button>
-          </>
-        )}
-        <span className="key-badge">{filteredKey || song.originalKey}</span>
-      </div>
-    </div>
-    );
-  };
-
   return (
     <div className="stack">
-      <div className="row-between">
-        <h1>Canciones</h1>
+      <h1>Canciones</h1>
+
+      <div className="segmented" role="group" aria-label="Sección">
         <button
           type="button"
-          className="btn btn-sm btn-tinted"
-          onClick={() => setSortBy((s) => (s === 'az' ? 'least' : 'az'))}
+          className={`segmented-btn ${section === 'repertoire' ? 'active' : ''}`}
+          aria-pressed={section === 'repertoire'}
+          onClick={() => onChangeSection('repertoire')}
         >
-          <ArrowUpDown size={14} />
-          {sortBy === 'az' ? 'A–Z' : 'Menos tocadas'}
+          Repertorio
+        </button>
+        <button
+          type="button"
+          className={`segmented-btn ${section === 'new' ? 'active' : ''}`}
+          aria-pressed={section === 'new'}
+          onClick={() => onChangeSection('new')}
+        >
+          Nuevas{pendingNew > 0 ? ` (${pendingNew})` : ''}
         </button>
       </div>
 
-      {/* Search & Native Segmented Control */}
-      <search className="stack-sm">
-        <div style={{ position: 'relative' }}>
-          <Search
-            size={16}
-            className="muted"
-            style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)' }}
-          />
-          <input
-            type="search"
-            aria-label="Buscar canción, artista o tono"
-            autoCorrect="off"
-            spellCheck={false}
-            placeholder="Buscar título, artista o tono..."
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            style={{ paddingLeft: 40 }}
-          />
-        </div>
-
-        <div className="segmented" role="tablist" aria-label="Sección del repertorio">
-          <button
-            type="button"
-            className={`segmented-btn ${tempoFilter === 'all' ? 'active' : ''}`}
-            onClick={() => setTempoFilter('all')}
-          >
-            Todas ({songs.length})
-          </button>
-          <button
-            type="button"
-            className={`segmented-btn ${tempoFilter === 'rapida' ? 'active' : ''}`}
-            onClick={() => setTempoFilter('rapida')}
-          >
-            Rápidas ({totalFast})
-          </button>
-          <button
-            type="button"
-            className={`segmented-btn ${tempoFilter === 'lenta' ? 'active' : ''}`}
-            onClick={() => setTempoFilter('lenta')}
-          >
-            Lentas ({totalSlow})
-          </button>
-        </div>
-
-        {(voiceOptions.length > 0 || tagOptions.length > 0) && (
-          <div className="row-wrap" style={{ flexWrap: 'nowrap' }}>
-            {voiceOptions.length > 0 && (
-              <select
-                aria-label="Filtrar por voz principal"
-                value={activeVoice}
-                onChange={(e) => setVoiceFilter(e.target.value)}
-                style={{ flex: 1, minWidth: 0 }}
-              >
-                <option value="">Todas las voces</option>
-                {voiceOptions.map((name) => (
-                  <option key={name} value={name}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            )}
-            {tagOptions.length > 0 && (
-              <select
-                aria-label="Filtrar por temática"
-                value={activeTag}
-                onChange={(e) => setTagFilter(e.target.value)}
-                style={{ flex: 1, minWidth: 0 }}
-              >
-                <option value="">Todas las temáticas</option>
-                {tagOptions.map((tag) => (
-                  <option key={tag} value={tag}>
-                    {tag}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
-        )}
-      </search>
-
-      {/* Two-Section Hairline Lists (Zero Nested Cards) */}
-      {filteredSongs.length === 0 ? (
-        <div className="surface-panel" style={{ textAlign: 'center', padding: 28 }}>
-          <p className="muted" style={{ margin: 0 }}>
-            {songs.length === 0
-              ? 'El repertorio aún está vacío.'
-              : 'Ninguna canción coincide con tu búsqueda.'}
-          </p>
-        </div>
+      {section === 'new' ? (
+        <ProposalsView onOpenSong={onOpenSong} />
       ) : (
-        <div className="stack">
-          {(tempoFilter === 'all' || tempoFilter === 'rapida') && (
-            <section className="stack-sm">
-              <div className="row-between">
-                <h3>Rápidas · Alabanza ({fastSongs.length})</h3>
-                {isAdmin && (
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-soft"
-                    onClick={() => openModal(undefined, 'rapida')}
-                  >
-                    <Plus size={14} /> Rápida
-                  </button>
-                )}
-              </div>
-              {fastSongs.length === 0 ? (
-                <p className="muted" style={{ margin: 0, fontSize: '0.86rem' }}>
-                  Sin canciones rápidas en este filtro.
-                </p>
-              ) : (
-                <div className="list-group">{fastSongs.map(renderSongRow)}</div>
-              )}
-            </section>
+        <>
+          <search className="row-wrap" style={{ flexWrap: 'nowrap' }}>
+            <div style={{ position: 'relative', flex: 1 }}>
+              <Search
+                size={20}
+                className="muted"
+                style={{
+                  position: 'absolute',
+                  left: 14,
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                }}
+              />
+              <input
+                type="search"
+                className="on-bg"
+                aria-label="Buscar canción, artista, voz o tono"
+                autoCorrect="off"
+                spellCheck={false}
+                placeholder="Buscar canción"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                style={{ paddingLeft: 44 }}
+              />
+            </div>
+            <button
+              type="button"
+              className={`btn ${activeFilters > 0 ? 'btn-ink' : 'btn-tinted on-bg'}`}
+              aria-label={activeFilters > 0 ? `Filtros, ${activeFilters} en uso` : 'Filtros'}
+              onClick={() => setFiltering(true)}
+            >
+              <SlidersHorizontal size={20} />
+              {activeFilters > 0 && activeFilters}
+            </button>
+          </search>
+
+          {voiceOptions.length > 0 && (
+            <div className="chip-row" role="group" aria-label="Filtrar por voz principal">
+              {['', ...voiceOptions].map((name) => (
+                <button
+                  key={name}
+                  type="button"
+                  className={`chip ${activeVoice === name ? 'active' : ''}`}
+                  aria-pressed={activeVoice === name}
+                  onClick={() => setVoiceFilter(name)}
+                >
+                  {name || 'Todas las voces'}
+                </button>
+              ))}
+            </div>
           )}
 
-          {(tempoFilter === 'all' || tempoFilter === 'lenta') && (
-            <section className="stack-sm">
-              <div className="row-between">
-                <h3>Lentas · Adoración ({slowSongs.length})</h3>
-                {isAdmin && (
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-soft"
-                    onClick={() => openModal(undefined, 'lenta')}
-                  >
-                    <Plus size={14} /> Lenta
-                  </button>
-                )}
-              </div>
-              {slowSongs.length === 0 ? (
-                <p className="muted" style={{ margin: 0, fontSize: '0.86rem' }}>
-                  Sin canciones lentas en este filtro.
-                </p>
-              ) : (
-                <div className="list-group">{slowSongs.map(renderSongRow)}</div>
-              )}
-            </section>
+          {filteredSongs.length === 0 ? (
+            <div className="surface-panel" style={{ textAlign: 'center', padding: 28 }}>
+              <p className="muted" style={{ margin: 0 }}>
+                {songs.length === 0
+                  ? 'El repertorio aún está vacío.'
+                  : 'Ninguna canción coincide con tu búsqueda.'}
+              </p>
+            </div>
+          ) : (
+            <div className="list-group wide">
+              {filteredSongs.map((song) => {
+                const singer = findVocalist(song, activeVoice);
+                return (
+                  <SongRow
+                    key={song.id}
+                    title={song.title}
+                    songKey={singer?.key || song.originalKey}
+                    detail={
+                      <>
+                        {song.artist}
+                        {sortBy === 'least' &&
+                          (song.timesPlayed === 0
+                            ? ', sin tocar'
+                            : `, ${song.timesPlayed === 1 ? '1 vez' : `${song.timesPlayed} veces`}`)}
+                        {!song.lyricsChords?.trim() && ', falta la letra'}
+                      </>
+                    }
+                    labels={song.vocalists?.map((v) => (
+                      <LeadPill key={v.name} name={`${v.name} en ${v.key}`} />
+                    ))}
+                    tags={song.tags}
+                    onOpen={() => onOpenSong(song, singer?.key)}
+                  />
+                );
+              })}
+            </div>
           )}
-        </div>
+
+          {isAdmin && (
+            <button type="button" className="fab no-print" onClick={() => openModal()}>
+              <Plus size={22} /> Canción
+            </button>
+          )}
+        </>
       )}
 
-      {/* Contextual Leader FAB */}
-      {isAdmin && (
-        <button
-          type="button"
-          className="fab no-print"
-          onClick={() => openModal()}
-          aria-label="Cargar nueva canción"
-        >
-          <Plus size={18} strokeWidth={2.2} />
-          <span>Canción</span>
-        </button>
+      {filtering && (
+        <Sheet title="Filtros" onClose={() => setFiltering(false)}>
+          <div className="stack">
+            <FilterChoice
+              label="Tempo"
+              value={tempoFilter}
+              onChange={setTempoFilter}
+              options={[
+                ['all', 'Todas'],
+                ['rapida', 'Rápidas'],
+                ['lenta', 'Lentas'],
+              ]}
+            />
+            {tagOptions.length > 0 && (
+              <FilterChoice
+                label="Temática"
+                value={activeTag}
+                onChange={setTagFilter}
+                options={[['', 'Todas'], ...tagOptions.map((t): [string, string] => [t, t])]}
+              />
+            )}
+            <FilterChoice
+              label="Orden"
+              value={sortBy}
+              onChange={setSortBy}
+              options={[
+                ['az', 'De la A a la Z'],
+                ['least', 'Menos tocadas primero'],
+              ]}
+            />
+            <div className="answers">
+              <button type="button" className="btn btn-tinted" onClick={clearFilters}>
+                Quitar filtros
+              </button>
+              <button type="button" className="btn btn-ink" onClick={() => setFiltering(false)}>
+                Ver {filteredSongs.length === 1 ? '1 canción' : `${filteredSongs.length} canciones`}
+              </button>
+            </div>
+          </div>
+        </Sheet>
       )}
 
       {/* Bottom Sheet: Create / Edit Song */}
@@ -625,7 +543,7 @@ export function SongsView({
             </div>
 
             {apiError && (
-              <p className="muted" style={{ margin: 0, fontSize: '0.8rem' }}>
+              <p className="muted" style={{ margin: 0, fontSize: '0.9rem' }}>
                 {apiError}
               </p>
             )}
@@ -712,7 +630,11 @@ export function SongsView({
             <div className="grid-3">
               <div className="field">
                 <label htmlFor="s-key">Tono</label>
-                <select id="s-key" value={originalKey} onChange={(e) => setOriginalKey(e.target.value)}>
+                <select
+                  id="s-key"
+                  value={originalKey}
+                  onChange={(e) => setOriginalKey(e.target.value)}
+                >
                   {MUSICAL_KEYS.map((k) => (
                     <option key={k} value={k}>
                       {k}
@@ -770,7 +692,7 @@ export function SongsView({
 
             <div className="field" role="group" aria-labelledby="s-voices-label">
               <div className="row-between">
-                <strong id="s-voices-label" style={{ fontSize: '0.85rem' }}>
+                <strong id="s-voices-label" style={{ fontSize: '0.9rem' }}>
                   Voz principal y tono de cada cantante
                 </strong>
                 <button
@@ -783,7 +705,7 @@ export function SongsView({
                 </button>
               </div>
               {vocalists.length === 0 ? (
-                <p className="muted" style={{ margin: 0, fontSize: '0.8rem' }}>
+                <p className="muted" style={{ margin: 0, fontSize: '0.9rem' }}>
                   Agrega quién la canta y en qué tono. Ej. Fede en D, Juli en C.
                 </p>
               ) : (
@@ -799,7 +721,9 @@ export function SongsView({
                         value={v.name}
                         onChange={(e) =>
                           setVocalists(
-                            vocalists.map((x, i) => (i === idx ? { ...x, name: e.target.value } : x))
+                            vocalists.map((x, i) =>
+                              i === idx ? { ...x, name: e.target.value } : x
+                            )
                           )
                         }
                         style={{ flex: 1, minWidth: 0 }}
@@ -830,7 +754,7 @@ export function SongsView({
                       </button>
                     </div>
                   ))}
-                  <p className="muted" style={{ margin: 0, fontSize: '0.8rem' }}>
+                  <p className="muted" style={{ margin: 0, fontSize: '0.9rem' }}>
                     La primera es la voz habitual. En cada servicio puedes elegir otra.
                   </p>
                 </>
@@ -915,9 +839,12 @@ export function SongsView({
             </div>
 
             {lyricsChords.trim() && (
-              <div className="surface-tinted row-between" style={{ padding: '10px 12px', fontSize: '0.82rem' }}>
+              <div
+                className="surface-tinted row-between"
+                style={{ padding: '10px 12px', fontSize: '0.9rem' }}
+              >
                 <span className="row-wrap" style={{ gap: 6 }}>
-                  <Sparkles size={14} color="var(--accent)" />
+                  <Sparkles size={14} color="var(--accent-text)" />
                   <span>{liveAnalysis.chordCount} acordes</span>
                   {liveAnalysis.estimatedKey && (
                     <span className="pill pill-accent">Detectado {liveAnalysis.estimatedKey}</span>
@@ -941,6 +868,37 @@ export function SongsView({
           </form>
         </div>
       </dialog>
+    </div>
+  );
+}
+
+function FilterChoice<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: [T, string][];
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div className="stack-sm" role="group" aria-label={label}>
+      <strong>{label}</strong>
+      <div className="row-wrap">
+        {options.map(([option, text]) => (
+          <button
+            key={option}
+            type="button"
+            className={`chip tinted ${value === option ? 'active' : ''}`}
+            aria-pressed={value === option}
+            onClick={() => onChange(option)}
+          >
+            {text}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

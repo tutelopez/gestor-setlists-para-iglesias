@@ -250,7 +250,7 @@ export interface AppContextValue {
   recordServicePlayed: (serviceId: string) => Promise<void>;
   toggleCrewConfirmation: (
     serviceId: string,
-    role: string,
+    role: string | string[],
     status: CrewConfirmationStatus
   ) => Promise<void>;
 
@@ -484,9 +484,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (churchSettings.accentColor) {
       root.style.setProperty('--accent', churchSettings.accentColor);
       root.style.setProperty('--accent-strong', churchSettings.accentColor);
+      root.style.setProperty('--accent-on', '#ffffff');
+      root.style.setProperty(
+        '--accent-text',
+        `light-dark(${churchSettings.accentColor}, color-mix(in srgb, ${churchSettings.accentColor} 45%, white))`
+      );
     } else {
-      root.style.removeProperty('--accent');
-      root.style.removeProperty('--accent-strong');
+      for (const name of ['--accent', '--accent-strong', '--accent-on', '--accent-text']) {
+        root.style.removeProperty(name);
+      }
     }
     document.title = `${churchSettings.churchName} · Gestor de Alabanza y Setlists`;
   }, [churchSettings]);
@@ -1669,7 +1675,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       title: `Confirmación pendiente · ${svc.title}`,
       body: `Recuerda confirmar tu asistencia para el ${svc.date} (${
         svc.time || '10:00'
-      } hs) tocando Confirmo o No puedo en la app.`,
+      } hs) tocando Sí, voy o No puedo en la app.`,
       targetAudience: 'uids',
       targetUids: uidList,
       category: 'musician_pending_nudge',
@@ -1792,14 +1798,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const toggleCrewConfirmation = async (
     serviceId: string,
-    role: string,
+    roleOrRoles: string | string[],
     status: CrewConfirmationStatus
   ) => {
+    // Several roles of one person are saved together, so one write can't undo the other
+    const roles = Array.isArray(roleOrRoles) ? roleOrRoles : [roleOrRoles];
+    const role = roles.join(' y ');
+    const answers = Object.fromEntries(roles.map((r) => [r, status]));
     const svc = store.services.find((s) => s.id === serviceId);
     if (!svc) return;
     const nextConfirmations: Record<string, CrewConfirmationStatus> = {
       ...(svc.crewConfirmations || {}),
-      [role]: status,
+      ...answers,
     };
     const now = new Date().toISOString();
 
@@ -1829,9 +1839,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     // #1 Immediate alert to Leaders when a musician declines ("No puedo") on a service
     if (status === 'declined') {
-      const personLabel = svc.crew?.[role] || currentUser?.displayName || 'Un integrante';
+      const personLabel = svc.crew?.[roles[0]] || currentUser?.displayName || 'Un integrante';
       const uncovered = leadsToReplace(
-        { ...svc, crewConfirmations: { [role]: 'declined' } },
+        { ...svc, crewConfirmations: answers },
         store.songs
       ).map(({ song, options }) =>
         options.length

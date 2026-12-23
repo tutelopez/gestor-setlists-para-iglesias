@@ -6,15 +6,15 @@ import {
   Check,
   ChevronDown,
   Home,
-  Lightbulb,
-  MoreHorizontal,
   Music,
+  UserRound,
+  Users,
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { isIOSDevice, isStandalonePWA } from '../lib/push';
 
-export type AppTab = 'home' | 'songs' | 'schedule' | 'proposals' | 'more';
+export type AppTab = 'home' | 'schedule' | 'songs' | 'more';
 
 interface HeaderProps {
   activeTab: AppTab;
@@ -29,7 +29,6 @@ export function Header({ activeTab, onSelectTab }: HeaderProps) {
     activeGroupId,
     setActiveGroupId,
     proposals,
-    rehearsalSongs,
     songEdits,
     users,
     churchSettings,
@@ -49,9 +48,6 @@ export function Header({ activeTab, onSelectTab }: HeaderProps) {
     proposals.filter(
       (p) => p.status === 'pending' && (!activeGroupId || p.groupId === activeGroupId)
     ).length +
-    rehearsalSongs.filter(
-      (s) => s.status === 'studying' && (!activeGroupId || s.groupId === activeGroupId)
-    ).length +
     songEdits.filter(
       (e) => e.status === 'pending' && (!activeGroupId || e.groupId === activeGroupId)
     ).length;
@@ -68,9 +64,26 @@ export function Header({ activeTab, onSelectTab }: HeaderProps) {
     (n) => n.groupId === 'all' || !activeGroupId || n.groupId === activeGroupId
   );
 
+  const tabs = [
+    { id: 'home' as const, label: 'Inicio', icon: Home, count: 0 },
+    { id: 'schedule' as const, label: 'Agenda', icon: Calendar, count: 0 },
+    {
+      id: 'songs' as const,
+      label: 'Canciones',
+      icon: Music,
+      count: isAdmin ? pendingProposalsCount : 0,
+    },
+    {
+      id: 'more' as const,
+      label: isAdmin ? 'Equipo' : 'Perfil',
+      icon: isAdmin ? Users : UserRound,
+      count: pendingUsersCount,
+    },
+  ];
+
   return (
     <>
-      {/* Compact 56px Top App Bar */}
+      {/* Group switcher and notices */}
       <header className="topbar no-print">
         <div className="topbar-left">
           <img
@@ -94,16 +107,6 @@ export function Header({ activeTab, onSelectTab }: HeaderProps) {
         </div>
 
         <div className="topbar-right">
-          {currentUser && (
-            <span className="pill pill-accent">
-              {currentUser.role === 'superadmin'
-                ? 'Superadmin'
-                : currentUser.role === 'admin'
-                  ? 'Líder'
-                  : 'Músico'}
-            </span>
-          )}
-
           <button
             type="button"
             className="icon-circle-btn"
@@ -113,11 +116,7 @@ export function Header({ activeTab, onSelectTab }: HeaderProps) {
               notifSheetRef.current?.showModal();
             }}
           >
-            {unreadNotificationsCount > 0 ? (
-              <BellRing size={18} strokeWidth={1.8} color="var(--accent)" />
-            ) : (
-              <Bell size={18} strokeWidth={1.8} />
-            )}
+            {unreadNotificationsCount > 0 ? <BellRing size={23} /> : <Bell size={23} />}
             {unreadNotificationsCount > 0 && (
               <span className="notif-dot">{unreadNotificationsCount}</span>
             )}
@@ -125,57 +124,27 @@ export function Header({ activeTab, onSelectTab }: HeaderProps) {
         </div>
       </header>
 
-      {/* Persistent 5-Tab Bottom Navigation Bar */}
       <nav className="bottom-tabbar no-print" aria-label="Navegación principal">
         <div className="bottom-tabbar-inner">
-          <button
-            type="button"
-            className={`tabbar-item ${activeTab === 'home' ? 'active' : ''}`}
-            onClick={() => onSelectTab('home')}
-          >
-            <Home size={20} strokeWidth={1.8} />
-            <span>Hoy</span>
-          </button>
-
-          <button
-            type="button"
-            className={`tabbar-item ${activeTab === 'songs' ? 'active' : ''}`}
-            onClick={() => onSelectTab('songs')}
-          >
-            <Music size={20} strokeWidth={1.8} />
-            <span>Canciones</span>
-          </button>
-
-          <button
-            type="button"
-            className={`tabbar-item ${activeTab === 'schedule' ? 'active' : ''}`}
-            onClick={() => onSelectTab('schedule')}
-          >
-            <Calendar size={20} strokeWidth={1.8} />
-            <span>Agenda</span>
-          </button>
-
-          <button
-            type="button"
-            className={`tabbar-item ${activeTab === 'proposals' ? 'active' : ''}`}
-            onClick={() => onSelectTab('proposals')}
-          >
-            <Lightbulb size={20} strokeWidth={1.8} />
-            <span>Propuestas</span>
-            {pendingProposalsCount > 0 && (
-              <span className="tabbar-badge">{pendingProposalsCount}</span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            className={`tabbar-item ${activeTab === 'more' ? 'active' : ''}`}
-            onClick={() => onSelectTab('more')}
-          >
-            <MoreHorizontal size={20} strokeWidth={1.8} />
-            <span>{isAdmin ? 'Líder' : 'Más'}</span>
-            {pendingUsersCount > 0 && <span className="tabbar-badge">{pendingUsersCount}</span>}
-          </button>
+          {tabs.map(({ id, label, icon: Icon, count }) => (
+            <button
+              key={id}
+              type="button"
+              className={`tabbar-item ${activeTab === id ? 'active' : ''}`}
+              aria-current={activeTab === id ? 'page' : undefined}
+              onClick={() => onSelectTab(id)}
+            >
+              <span className="tabbar-icon">
+                <Icon size={23} />
+                {count > 0 && (
+                  <span className="tabbar-badge" aria-label={`${count} por resolver`}>
+                    {count}
+                  </span>
+                )}
+              </span>
+              {label}
+            </button>
+          ))}
         </div>
       </nav>
 
@@ -213,7 +182,7 @@ export function Header({ activeTab, onSelectTab }: HeaderProps) {
                       {g.description || `${g.memberIds.length} integrante(s)`}
                     </div>
                   </div>
-                  {active && <Check size={18} color="var(--accent)" />}
+                  {active && <Check size={18} color="var(--accent-text)" />}
                 </button>
               );
             })}
@@ -239,13 +208,15 @@ export function Header({ activeTab, onSelectTab }: HeaderProps) {
 
           <div className="surface-tinted row-between">
             <div style={{ flex: 1, minWidth: 180 }}>
-              <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>Push en este dispositivo</div>
-              <div className="muted" style={{ fontSize: '0.78rem', marginTop: 2 }}>
+              <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>
+                Avisos en este celular o tablet
+              </div>
+              <div className="muted" style={{ fontSize: '0.9rem', marginTop: 2 }}>
                 {pushPermission === 'granted'
-                  ? 'Activo para avisos del líder y recordatorios 1h antes.'
+                  ? 'Activos: avisos del líder y recordatorios antes de cada servicio.'
                   : isIOSDevice() && !isStandalonePWA()
-                    ? 'En iPhone: usa Compartir → Agregar a inicio primero.'
-                    : 'Actívalo para recibir avisos en tu celular.'}
+                    ? 'En iPhone: usa Compartir y Agregar a inicio primero.'
+                    : 'Actívalos para enterarte aunque la app esté cerrada.'}
               </div>
             </div>
             <button
@@ -254,7 +225,7 @@ export function Header({ activeTab, onSelectTab }: HeaderProps) {
               onClick={enableMobilePush}
             >
               <BellRing size={14} />
-              {pushPermission === 'granted' ? 'Activo' : 'Activar'}
+              {pushPermission === 'granted' ? 'Activos' : 'Activar'}
             </button>
           </div>
 
@@ -269,7 +240,7 @@ export function Header({ activeTab, onSelectTab }: HeaderProps) {
                   <div className="list-row-main">
                     <div className="row-between">
                       <span className="list-row-title">{n.title}</span>
-                      <span className="muted" style={{ fontSize: '0.75rem' }}>
+                      <span className="muted" style={{ fontSize: '0.9rem' }}>
                         {new Date(n.createdAt).toLocaleString('es-ES', {
                           day: '2-digit',
                           month: 'short',
@@ -278,7 +249,7 @@ export function Header({ activeTab, onSelectTab }: HeaderProps) {
                         })}
                       </span>
                     </div>
-                    <p style={{ margin: '4px 0', fontSize: '0.88rem' }}>{n.body}</p>
+                    <p style={{ margin: '4px 0', fontSize: '0.9rem' }}>{n.body}</p>
                     <div className="list-row-sub">Por {n.senderName}</div>
                   </div>
                 </div>

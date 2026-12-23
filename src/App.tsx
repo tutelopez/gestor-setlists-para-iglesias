@@ -1,20 +1,39 @@
 import React, { useEffect, useState } from 'react';
 import { Clock, LogOut, Radio } from 'lucide-react';
+import { serviceIdFromUrl } from './lib/whatsapp';
 import { AppProvider, useApp } from './context/AppContext';
 import { AuthGate } from './components/AuthGate';
 import { Header, type AppTab } from './components/Header';
-import { MusicianHome } from './components/MusicianHome';
+import { HomeView } from './components/HomeView';
 import { AdminDashboard } from './components/AdminDashboard';
-import { SongsView } from './components/SongsView';
+import { SongsView, type SongsSection } from './components/SongsView';
 import { SongDetail, type StageQueueContext } from './components/SongDetail';
-import { ScheduleView } from './components/ScheduleView';
-import { ProposalsView } from './components/ProposalsView';
+import { ScheduleView, type AgendaTarget } from './components/ScheduleView';
 import type { Song } from './types';
 
 function MainShell() {
-  const { loading, currentUser, songs, services, liveSession, stopLiveStage, churchSettings, logout, toast } =
-    useApp();
-  const [activeTab, setActiveTab] = useState<AppTab>('home');
+  const {
+    loading,
+    currentUser,
+    songs,
+    services,
+    liveSession,
+    stopLiveStage,
+    churchSettings,
+    logout,
+    toast,
+    activeGroupId,
+    setActiveGroupId,
+  } = useApp();
+  const [activeTab, setActiveTab] = useState<AppTab>(() =>
+    serviceIdFromUrl(window.location.search) ? 'schedule' : 'home'
+  );
+  // Kept here so that closing the atril returns to the same screen
+  const [agendaTarget, setAgendaTarget] = useState<AgendaTarget | null>(() => {
+    const id = serviceIdFromUrl(window.location.search);
+    return id ? { kind: 'service', id } : null;
+  });
+  const [songsSection, setSongsSection] = useState<SongsSection>('repertoire');
   const [openSongState, setOpenSongState] = useState<{
     songId: string;
     adHocSong?: Song;
@@ -45,6 +64,16 @@ function MainShell() {
     });
   }, [followingLeader, liveSession, services, currentUser?.uid]);
 
+  // A shared link opens one service, in its own group; it is used once, after signing in
+  const isApproved = currentUser?.status === 'approved';
+  useEffect(() => {
+    const id = serviceIdFromUrl(window.location.search);
+    const linked = id && isApproved ? services.find((s) => s.id === id) : undefined;
+    if (!linked) return;
+    if (linked.groupId !== activeGroupId) setActiveGroupId(linked.groupId);
+    window.history.replaceState(null, '', window.location.pathname);
+  }, [isApproved, services, activeGroupId, setActiveGroupId]);
+
   if (loading) {
     return (
       <div className="auth-page">
@@ -60,16 +89,17 @@ function MainShell() {
   if (currentUser.status !== 'approved') {
     return (
       <div className="auth-page">
-        <div className="auth-card surface-panel stack" style={{ textAlign: 'center', alignItems: 'center' }}>
+        <div
+          className="auth-card surface-panel stack"
+          style={{ textAlign: 'center', alignItems: 'center' }}
+        >
           <img
             src={churchSettings.logoUrl || '/ipc-logo.jpg'}
             alt={churchSettings.churchName}
             style={{ width: 64, height: 64, borderRadius: 16, objectFit: 'cover' }}
           />
-          <Clock size={30} color="var(--accent)" />
-          <h2>
-            {currentUser.status === 'pending' ? 'Solicitud enviada' : 'Acceso no autorizado'}
-          </h2>
+          <Clock size={30} color="var(--accent-text)" />
+          <h2>{currentUser.status === 'pending' ? 'Solicitud enviada' : 'Acceso no autorizado'}</h2>
           <p className="muted" style={{ margin: 0, fontSize: '0.92rem' }}>
             {currentUser.status === 'pending'
               ? `Hola ${currentUser.displayName}, un líder de ${churchSettings.churchName} aprobará tu ingreso pronto.`
@@ -120,7 +150,15 @@ function MainShell() {
 
   const handleSelectTab = (tab: AppTab) => {
     setOpenSongState(null);
+    setAgendaTarget(null);
     setActiveTab(tab);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+
+  const openAgenda = (target: AgendaTarget | null) => {
+    setAgendaTarget(target);
+    setActiveTab('schedule');
+    window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const liveSong = liveSession?.active ? songs.find((s) => s.id === liveSession.songId) : null;
@@ -134,7 +172,6 @@ function MainShell() {
           song={openSong}
           initialKey={openSongState.key}
           queue={openSongState.queue}
-          initialStageMode={openSongState.stageMode}
           followingLeader={followingLeader}
           onToggleFollowLeader={setFollowingLeader}
           onNavigateQueue={handleNavigateQueue}
@@ -145,6 +182,7 @@ function MainShell() {
           onEdit={(s) => {
             setOpenSongState(null);
             setActiveTab('songs');
+            setSongsSection('repertoire');
             setEditingSong(s);
           }}
         />
@@ -166,12 +204,25 @@ function MainShell() {
           <div className="live-bar no-print">
             <div className="row-wrap" style={{ flex: 1, minWidth: 0, flexWrap: 'nowrap' }}>
               <span className="live-dot" />
-              <span style={{ fontSize: '0.86rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: isLeadingLive ? 'normal' : 'nowrap' }}>
-                <strong>EN VIVO:</strong> {isLeadingLive ? 'sigues dirigiendo' : `${liveSession.leaderName} dirige`} <strong>{liveSong.title}</strong> ({liveSession.songKey})
+              <span
+                style={{
+                  fontSize: '0.9rem',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: isLeadingLive ? 'normal' : 'nowrap',
+                }}
+              >
+                <strong>En vivo:</strong>{' '}
+                {isLeadingLive ? 'sigues dirigiendo' : `${liveSession.leaderName} dirige`}{' '}
+                <strong>{liveSong.title}</strong>
               </span>
             </div>
             {isLeadingLive && (
-              <button type="button" className="btn btn-sm btn-danger" onClick={() => void stopLiveStage()}>
+              <button
+                type="button"
+                className="btn btn-sm btn-danger"
+                onClick={() => void stopLiveStage()}
+              >
                 Detener
               </button>
             )}
@@ -186,7 +237,9 @@ function MainShell() {
                 handleOpenSong(
                   liveSong,
                   liveSession.songKey,
-                  svc ? { serviceId: svc.id, items: svc.items, index: liveSession.songIndex } : null,
+                  svc
+                    ? { serviceId: svc.id, items: svc.items, index: liveSession.songIndex }
+                    : null,
                   true
                 );
               }}
@@ -197,22 +250,26 @@ function MainShell() {
         )}
 
         {activeTab === 'home' ? (
-          <MusicianHome
+          <HomeView
             onOpenSong={handleOpenSong}
-            onGoProposals={() => setActiveTab('proposals')}
-            onGoSchedule={() => setActiveTab('schedule')}
-            onGoMore={() => setActiveTab('more')}
+            onOpenService={(id, edit) => openAgenda({ kind: 'service', id, edit })}
+            onOpenRehearsal={() => openAgenda({ kind: 'rehearsal' })}
+            onOpenNewSongs={() => {
+              setSongsSection('new');
+              handleSelectTab('songs');
+            }}
+            onOpenTeam={() => handleSelectTab('more')}
           />
         ) : activeTab === 'songs' ? (
           <SongsView
-            onOpenSong={(s, key) => handleOpenSong(s, key, null, true)}
+            section={songsSection}
+            onChangeSection={setSongsSection}
+            onOpenSong={handleOpenSong}
             editingSongExternal={editingSong}
             onClearEditingExternal={() => setEditingSong(null)}
           />
         ) : activeTab === 'schedule' ? (
-          <ScheduleView onOpenSong={handleOpenSong} />
-        ) : activeTab === 'proposals' ? (
-          <ProposalsView onOpenSong={handleOpenSong} />
+          <ScheduleView target={agendaTarget} onNavigate={openAgenda} onOpenSong={handleOpenSong} />
         ) : (
           <AdminDashboard />
         )}

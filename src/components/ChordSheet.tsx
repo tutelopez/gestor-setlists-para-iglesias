@@ -18,6 +18,18 @@ export function renderChordToken(token: string, keyPrefix: string) {
   );
 }
 
+/** Keeps a chord line with its lyric, and a section title with its first lines, in one column. */
+function groupLines(lines: ParsedLine[]): number[][] {
+  const groups: number[][] = [];
+  lines.forEach((line, idx) => {
+    const previous = lines[idx - 1]?.type;
+    const joins = previous === 'section' || (previous === 'chord' && line.type !== 'section');
+    if (joins && groups.length > 0) groups[groups.length - 1].push(idx);
+    else groups.push([idx]);
+  });
+  return groups;
+}
+
 interface ChordSheetProps {
   lines: ParsedLine[];
   fontSize?: number;
@@ -27,26 +39,28 @@ interface ChordSheetProps {
 export function ChordSheet({ lines, fontSize = 15, twoColumns = false }: ChordSheetProps) {
   return (
     <pre className={`chord-sheet ${twoColumns ? 'two-col' : ''}`} style={{ fontSize }}>
-      {lines.map((line, idx) => {
-        if (line.type === 'chord') {
-          const parts = line.text.split(/(\s+)/);
-          return (
-            <div key={idx} className="chord-line">
-              {parts.map((part, pIdx) =>
-                part.trim() ? renderChordToken(part, `${idx}-${pIdx}`) : part
-              )}
-            </div>
-          );
-        }
-        return (
-          <div
-            key={idx}
-            className={line.type === 'section' ? 'section-line' : 'lyric-line'}
-          >
-            {line.text || ' '}
-          </div>
-        );
-      })}
+      {groupLines(lines).map((group) => (
+        <div key={group[0]} style={{ breakInside: 'avoid' }}>
+          {group.map((idx) => {
+            const line = lines[idx];
+            if (line.type === 'chord') {
+              const parts = line.text.split(/(\s+)/);
+              return (
+                <div key={idx} className="chord-line">
+                  {parts.map((part, pIdx) =>
+                    part.trim() ? renderChordToken(part, `${idx}-${pIdx}`) : part
+                  )}
+                </div>
+              );
+            }
+            return (
+              <div key={idx} className={line.type === 'section' ? 'section-line' : 'lyric-line'}>
+                {line.text || ' '}
+              </div>
+            );
+          })}
+        </div>
+      ))}
     </pre>
   );
 }

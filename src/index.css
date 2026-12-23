@@ -1,8 +1,8 @@
 /* ==========================================================================
-   "Atril" Design System — Iglesia Puerta del Cielo (Impeccable Mobile-First)
-   - OKLCH warm paper & stage espresso surfaces
-   - Zero nested cards, zero one-sided accent bars, zero eyebrow kickers
-   - Thumb-first bottom dock, native <dialog> bottom sheets, tabular numerals
+   IPC Setlists design system (see DESIGN.md)
+   - Neutral surfaces, ink controls, and the orange of the church logo for what comes next
+   - One typeface (Onest); monospace only where chords must line up with lyrics
+   - Touch targets of 44px or more, native <dialog> bottom sheets
    ========================================================================== */
 
 :root {
@@ -15,45 +15,46 @@
     color-scheme: light;
   }
 
-  /* Surfaces (OKLCH with hex fallback via light-dark) */
-  --bg: light-dark(#faf6f0, #13110f);
-  --surface: light-dark(#ffffff, #1d1916);
-  --surface-2: light-dark(#f2ebe1, #27221d);
-  --surface-3: light-dark(#e7ddd0, #322b25);
-  --text: light-dark(#1c1611, #f7f2ea);
-  --muted: light-dark(#6b5c4d, #a89b8c);
-  --border: light-dark(rgba(36, 26, 14, 0.1), rgba(247, 242, 234, 0.09));
-  --border-strong: light-dark(rgba(36, 26, 14, 0.2), rgba(247, 242, 234, 0.18));
+  /* Surfaces */
+  --bg: light-dark(#f1f2f4, #0f1013);
+  --surface: light-dark(#ffffff, #1b1d22);
+  --surface-2: light-dark(#eceef1, #282b32);
+  --surface-3: light-dark(#dfe2e7, #363a43);
+  --text: light-dark(#15161a, #f5f6f8);
+  --muted: light-dark(#585c66, #a9adb8);
+  --border: light-dark(#e4e6ea, #2c2f37);
+  --border-strong: light-dark(#c9cdd4, #434853);
 
-  /* Brand Amber (from IPC Emblem) */
-  --accent: light-dark(#d96b07, #f5a524);
-  --accent-strong: light-dark(#bd5900, #f9b84a);
-  --accent-soft: light-dark(rgba(217, 107, 7, 0.11), rgba(245, 165, 36, 0.15));
-  --accent-on: light-dark(#ffffff, #17120b);
+  /* Orange from the church logo. As a background it always carries ink text (--accent-on);
+     as text or an icon on a surface use --accent-text, which has enough contrast. */
+  --accent: #ff9a1f;
+  --accent-strong: #f58a08;
+  --accent-soft: color-mix(in srgb, var(--accent) 18%, transparent);
+  --accent-on: #15161a;
+  --accent-text: light-dark(#a04700, #ffb55c);
 
   /* Musical & Semantic States */
-  --chord: light-dark(#b84700, #ffbe55);
-  --bass: light-dark(#15803d, #4ade80);
-  --bass-bg: light-dark(rgba(21, 128, 61, 0.12), rgba(74, 222, 128, 0.16));
+  --chord: light-dark(#a04700, #ffb55c);
+  --bass: light-dark(#0e6536, #7be0a4);
+  --bass-bg: light-dark(#ddf3e5, #153524);
 
-  --ok: light-dark(#15803d, #34d399);
-  --ok-soft: light-dark(rgba(21, 128, 61, 0.11), rgba(52, 211, 153, 0.15));
-  --warn: light-dark(#a16207, #fbbf24);
-  --warn-soft: light-dark(rgba(161, 98, 7, 0.11), rgba(251, 191, 36, 0.15));
-  --danger: light-dark(#dc2626, #f87171);
-  --danger-soft: light-dark(rgba(220, 38, 38, 0.1), rgba(248, 113, 113, 0.16));
+  --ok: light-dark(#0e6536, #7be0a4);
+  --ok-soft: light-dark(#ddf3e5, #153524);
+  --warn: light-dark(#7a5200, #ffd479);
+  --warn-soft: light-dark(#fdf0cf, #3a2e12);
+  --danger: light-dark(#a81e1e, #ffa9a3);
+  --danger-soft: light-dark(#fbe3e1, #451d1c);
 
-  /* Radii & Shadows (offset + soft blur per Impeccable craft-floor) */
-  --radius-sm: 10px;
-  --radius-md: 16px;
-  --radius-lg: 22px;
+  /* Radii & Shadows */
+  --radius-sm: 12px;
+  --radius-md: 20px;
+  --radius-lg: 26px;
   --radius-sheet: 26px;
-  --shadow-sm: 0 2px 8px light-dark(rgba(28, 22, 17, 0.05), rgba(0, 0, 0, 0.28));
-  --shadow-md: 0 12px 32px light-dark(rgba(28, 22, 17, 0.1), rgba(0, 0, 0, 0.45));
+  --shadow-sm: 0 1px 3px light-dark(rgba(21, 22, 26, 0.1), rgba(0, 0, 0, 0.35));
+  --shadow-md: 0 10px 28px light-dark(rgba(21, 22, 26, 0.16), rgba(0, 0, 0, 0.5));
 
   /* Typography */
-  --font-serif: 'Literata', Georgia, serif;
-  --font-sans: 'Atkinson Hyperlegible Next', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Onest', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, Menlo, monospace;
 
   accent-color: var(--accent);
@@ -96,33 +97,32 @@ h4 {
 
 h1,
 .screen-title {
-  font-family: var(--font-serif);
-  font-size: clamp(1.45rem, 4vw, 1.85rem);
-  font-weight: 700;
+  font-size: 1.875rem;
+  font-weight: 800;
+  line-height: 1.12;
   letter-spacing: -0.02em;
 }
 
 h2 {
-  font-family: var(--font-serif);
-  font-size: 1.25rem;
+  font-size: 1.1875rem;
   font-weight: 700;
-  letter-spacing: -0.015em;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
 }
 
 h3 {
-  font-family: var(--font-sans);
-  font-size: 1rem;
+  font-size: 1.0625rem;
   font-weight: 700;
 }
 
 a {
-  color: var(--accent);
+  color: var(--accent-text);
   text-decoration: none;
   text-underline-offset: 3px;
 }
 
 :focus-visible {
-  outline: 2.5px solid var(--accent);
+  outline: 2.5px solid var(--accent-text);
   outline-offset: 2px;
 }
 
@@ -138,17 +138,127 @@ a {
   padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
 }
 
-@media (min-width: 900px) {
+@media (min-width: 744px) {
   .app-shell {
-    max-width: 820px;
+    max-width: none;
+    padding-left: 104px;
+    padding-bottom: 40px;
   }
 }
 
 .app-main {
-  padding: 16px 16px 24px;
+  padding: 10px 16px 24px;
 }
 
-/* Compact 56px Top Bar */
+/* Tablets, the other main device: two columns side by side, stacked on phones */
+.columns {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.columns > .stack {
+  min-width: 0;
+}
+
+@media (min-width: 744px) {
+  .app-main,
+  .topbar {
+    width: 100%;
+    max-width: 1080px;
+    margin-inline: auto;
+    padding-inline: 24px;
+  }
+
+  .columns {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 20px;
+  }
+
+  .columns > .full {
+    grid-column: 1 / -1;
+  }
+
+  /* Long song lists use the width instead of leaving half the tablet empty */
+  .list-group.wide {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .list-group.wide > .list-row {
+    border-bottom: 1px solid var(--border);
+  }
+
+  .list-group.wide > .list-row:nth-child(odd) {
+    border-right: 1px solid var(--border);
+  }
+}
+
+/* List and detail: one at a time, or side by side on a tablet held sideways */
+.split:not(.has-detail) > .split-detail,
+.split.has-detail > .split-list {
+  display: none;
+}
+
+@media (min-width: 1000px) {
+  .split {
+    display: grid;
+    grid-template-columns: minmax(300px, 5fr) 8fr;
+    align-items: start;
+    gap: 24px;
+  }
+
+  .split > .split-list,
+  .split > .split-detail {
+    display: flex !important;
+    min-width: 0;
+  }
+
+  .split-detail > .back-btn {
+    display: none;
+  }
+
+  /* In the list's heading, so that it never covers the detail */
+  .split-list .fab {
+    position: static;
+    min-height: 48px;
+    padding: 0 16px;
+    border-radius: 14px;
+    box-shadow: none;
+  }
+
+  .split-list .list-row.selected {
+    background: var(--accent-soft);
+  }
+}
+
+/* Cards that fill the width: one per row on phones, two on tablets */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 12px;
+}
+
+/* Forms and settings stay readable on wide screens */
+.narrow {
+  width: 100%;
+  max-width: 720px;
+  margin-inline: auto;
+}
+
+/* Text on the page background that opens a hidden part */
+.fold {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  color: var(--muted);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* Compact Top Bar */
 .topbar {
   position: sticky;
   top: 0;
@@ -159,9 +269,7 @@ a {
   gap: 10px;
   min-height: 58px;
   padding: 8px 16px;
-  background: color-mix(in oklab, var(--bg) 88%, transparent);
-  backdrop-filter: blur(14px);
-  border-bottom: 1px solid var(--border);
+  background: var(--bg);
 }
 
 .topbar-left {
@@ -174,25 +282,22 @@ a {
 .topbar-logo {
   width: 36px;
   height: 36px;
-  border-radius: 10px;
+  border-radius: 11px;
   object-fit: cover;
   flex-shrink: 0;
-  border: 1.5px solid var(--accent);
 }
 
 .group-chip-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-height: 40px;
-  max-width: 220px;
-  padding: 6px 12px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--surface);
+  gap: 4px;
+  min-height: 44px;
+  max-width: 240px;
+  padding: 0;
+  border: none;
+  background: none;
   color: var(--text);
   font: inherit;
-  font-size: 0.88rem;
   font-weight: 600;
   cursor: pointer;
 }
@@ -215,11 +320,13 @@ a {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--surface);
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 14px;
+  border: none;
+  background: transparent;
   color: var(--text);
   cursor: pointer;
   transition: background-color 150ms ease-out, transform 120ms ease-out;
@@ -246,86 +353,116 @@ a {
   justify-content: center;
 }
 
-/* Persistent 5-Tab Bottom Navigation Bar */
+/* Four-tab navigation: bottom bar on phones, side rail on wide screens */
 .bottom-tabbar {
   position: fixed;
   left: 0;
   right: 0;
   bottom: 0;
   z-index: 60;
-  background: color-mix(in oklab, var(--surface) 92%, transparent);
-  backdrop-filter: blur(16px);
+  background: var(--surface);
   border-top: 1px solid var(--border);
-  padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+  padding: 8px 8px calc(8px + env(safe-area-inset-bottom, 0px));
 }
 
 .bottom-tabbar-inner {
   max-width: 680px;
   margin-inline: auto;
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
 }
 
 .tabbar-item {
-  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 3px;
-  min-height: 50px;
-  padding: 4px 2px;
+  min-height: 54px;
+  padding: 0;
   border: none;
-  border-radius: 12px;
   background: transparent;
   color: var(--muted);
   font: inherit;
-  font-size: 0.72rem;
+  font-size: 0.8125rem;
   font-weight: 600;
   cursor: pointer;
-  transition: color 150ms ease-out, background-color 150ms ease-out;
 }
 
 .tabbar-item.active {
-  color: var(--accent);
-  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.tabbar-icon {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 60px;
+  height: 32px;
+  border-radius: 16px;
+  transition: background-color 150ms ease-out;
+}
+
+.tabbar-item.active .tabbar-icon {
+  background: var(--accent);
+  color: var(--accent-on);
 }
 
 .tabbar-badge {
   position: absolute;
-  top: 3px;
-  right: calc(50% - 18px);
-  min-width: 17px;
-  height: 17px;
+  top: -6px;
+  right: 0;
+  min-width: 22px;
+  height: 22px;
   padding: 0 4px;
   border-radius: 999px;
-  background: var(--danger);
-  color: #ffffff;
-  font-size: 0.65rem;
+  background: var(--text);
+  color: var(--bg);
+  border: 2px solid var(--surface);
+  box-sizing: border-box;
+  font-size: 0.75rem;
+  line-height: 1;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
 
+@media (min-width: 744px) {
+  .bottom-tabbar {
+    top: 0;
+    right: auto;
+    width: 104px;
+    padding: 24px 8px;
+    border-top: none;
+    border-right: 1px solid var(--border);
+  }
+
+  .bottom-tabbar-inner {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+}
+
 /* Contextual Floating Action Button (Leader / Proposer) */
 .fab {
   position: fixed;
-  right: max(16px, calc(50vw - 380px));
-  bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+  right: 16px;
+  bottom: calc(86px + env(safe-area-inset-bottom, 0px));
   z-index: 55;
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-height: 50px;
-  padding: 0 18px;
-  border-radius: 999px;
+  min-height: 54px;
+  padding: 0 20px;
+  border-radius: 18px;
   border: none;
   background: var(--accent);
   color: var(--accent-on);
   font: inherit;
-  font-size: 0.9rem;
+  font-size: 1rem;
   font-weight: 700;
   box-shadow: var(--shadow-md);
   cursor: pointer;
@@ -340,6 +477,13 @@ a {
   transform: scale(0.96);
 }
 
+@media (min-width: 744px) {
+  .fab {
+    right: 28px;
+    bottom: 28px;
+  }
+}
+
 /* ==========================================================================
    Surfaces & Single-Surface Hairline Lists (Zero Nested Cards)
    ========================================================================== */
@@ -347,7 +491,7 @@ a {
 .stack {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 16px;
 }
 
 .stack-sm {
@@ -371,9 +515,17 @@ a {
   flex-wrap: wrap;
 }
 
+/* A checkbox stays beside its text, however long */
+label.row-wrap {
+  flex-wrap: nowrap;
+}
+
+label.row-wrap > input {
+  flex-shrink: 0;
+}
+
 .surface-panel {
   background: var(--surface);
-  border: 1px solid var(--border);
   border-radius: var(--radius-md);
   padding: 16px;
 }
@@ -387,7 +539,6 @@ a {
 /* Single-surface grouped list (Apple Music / iOS Settings pattern) */
 .list-group {
   background: var(--surface);
-  border: 1px solid var(--border);
   border-radius: var(--radius-md);
   overflow: hidden;
 }
@@ -398,8 +549,8 @@ a {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 58px;
-  padding: 12px 15px;
+  min-height: 64px;
+  padding: 12px 16px;
   background: transparent;
   border: none;
   border-bottom: 1px solid var(--border);
@@ -409,6 +560,11 @@ a {
 }
 
 .list-row:last-child {
+  border-bottom: none;
+}
+
+/* A row used as the heading of a card, not of a list */
+.surface-panel > .list-row {
   border-bottom: none;
 }
 
@@ -436,16 +592,17 @@ button.list-row:active,
 }
 
 .list-row-title {
-  font-weight: 600;
-  font-size: 0.96rem;
+  font-weight: 700;
+  font-size: 1rem;
   color: var(--text);
   line-height: 1.3;
 }
 
 .list-row-sub {
-  font-size: 0.82rem;
+  font-size: 0.9rem;
   color: var(--muted);
   margin-top: 2px;
+  line-height: 1.35;
 }
 
 .list-row-end {
@@ -455,79 +612,189 @@ button.list-row:active,
   flex-shrink: 0;
 }
 
-/* Signature Move: Setlist Program Spine (1 -> 2 -> 3 -> 4) */
-.setlist-spine {
+.list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  padding: 6px 8px 6px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+/* What comes next: the one orange block of the home screen */
+.hero {
   display: flex;
   flex-direction: column;
-}
-
-.spine-row {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 13px;
-  padding: 11px 4px;
-  background: transparent;
-  border: none;
-  color: var(--text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.spine-row:not(:last-child)::after {
-  content: '';
-  position: absolute;
-  left: 20px;
-  top: 47px;
-  bottom: -9px;
-  width: 1.5px;
-  background: var(--border-strong);
-}
-
-.spine-num {
-  width: 34px;
-  height: 34px;
-  border-radius: 999px;
-  background: var(--surface-2);
-  color: var(--text);
-  font-family: var(--font-mono);
-  font-size: 0.82rem;
-  font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  z-index: 1;
-}
-
-.spine-row:active .spine-num {
+  gap: 16px;
+  padding: 20px;
+  border-radius: var(--radius-lg);
   background: var(--accent);
   color: var(--accent-on);
 }
 
-/* Segmented Control (replaces clunky select boxes) */
+.hero-when {
+  font-weight: 700;
+}
+
+.hero-title {
+  margin-top: 4px;
+  font-size: 2.375rem;
+  line-height: 1.05;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+.hero-text {
+  margin: 6px 0 0;
+  font-size: 1.0625rem;
+}
+
+/* Numbered steps and small round icons */
+.num-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  font-weight: 700;
+}
+
+/* Two answers side by side, sharing the width */
+.answers {
+  display: flex;
+  gap: 8px;
+}
+
+.answers > .btn {
+  flex: 1 1 0;
+  padding-inline: 8px;
+  white-space: nowrap;
+}
+
+/* Three answers in a narrow card: each as wide as its text needs */
+.answers > .btn-sm {
+  flex: 1 1 auto;
+  padding-inline: 6px;
+}
+
+/* Square date: weekday over the day number */
+.date-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 52px;
+  height: 56px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  font-size: 0.875rem;
+  line-height: 1;
+}
+
+.date-tile strong {
+  font-size: 1.375rem;
+  font-weight: 800;
+  line-height: 1.15;
+}
+
+.date-tile.next {
+  background: var(--accent);
+  color: var(--accent-on);
+}
+
+.row-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+
+.back-btn {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 8px 0 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* Row of filters that scrolls sideways instead of wrapping */
+.chip-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin-inline: -16px;
+  padding: 2px 16px;
+}
+
+.chip {
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* The key shown now; ink is kept for who sings today */
+.chip.current {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.chip.tinted {
+  background: var(--surface-2);
+}
+
+.chip.active {
+  background: var(--text);
+  color: var(--bg);
+}
+
+/* Segmented Control */
 .segmented {
   display: flex;
-  background: var(--surface-2);
+  background: var(--surface-3);
   padding: 4px;
-  border-radius: 13px;
+  border-radius: 16px;
   gap: 4px;
 }
 
 .segmented-btn {
   flex: 1;
-  min-height: 38px;
+  min-height: 44px;
   padding: 6px 10px;
   border: none;
-  border-radius: 10px;
+  border-radius: 12px;
   background: transparent;
-  color: var(--muted);
+  color: var(--text);
   font: inherit;
-  font-size: 0.84rem;
-  font-weight: 600;
+  font-size: 0.9375rem;
+  font-weight: 700;
   cursor: pointer;
-  transition: background-color 150ms ease-out, color 150ms ease-out;
+  transition: background-color 150ms ease-out;
 }
 
 .segmented-btn.active {
@@ -544,16 +811,18 @@ button.list-row:active,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  min-height: 46px;
+  gap: 8px;
+  min-height: 48px;
   padding: 10px 16px;
-  border-radius: 13px;
-  border: 1px solid var(--border);
-  background: var(--surface);
+  border-radius: 14px;
+  border: none;
+  background: var(--surface-2);
   color: var(--text);
   font: inherit;
-  font-size: 0.92rem;
-  font-weight: 600;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.2;
+  text-decoration: none;
   cursor: pointer;
   transition: transform 120ms ease-out, background-color 150ms ease-out;
 }
@@ -570,7 +839,6 @@ button.list-row:active,
 .btn-primary {
   background: var(--accent);
   color: var(--accent-on);
-  border-color: transparent;
   font-weight: 700;
 }
 
@@ -580,26 +848,44 @@ button.list-row:active,
 
 .btn-soft {
   background: var(--accent-soft);
-  color: var(--accent);
-  border-color: transparent;
+  color: var(--accent-text);
+}
+
+/* Main action inside a card; orange is kept for the hero, the FAB and forms */
+.btn-ink {
+  background: var(--text);
+  color: var(--bg);
+}
+
+/* Buttons on the orange hero, in either theme */
+.btn-hero {
+  background: #15161a;
+  color: #ffffff;
+}
+
+.btn-hero-soft {
+  background: rgba(255, 255, 255, 0.45);
+  color: var(--accent-on);
 }
 
 .btn-tinted {
   background: var(--surface-2);
   color: var(--text);
-  border-color: transparent;
+}
+
+/* The same button straight on the page background */
+.btn-tinted.on-bg {
+  background: var(--surface);
 }
 
 .btn-ok {
   background: var(--ok-soft);
   color: var(--ok);
-  border-color: transparent;
 }
 
 .btn-danger {
   background: var(--danger-soft);
   color: var(--danger);
-  border-color: transparent;
 }
 
 .btn-block {
@@ -607,63 +893,63 @@ button.list-row:active,
 }
 
 .btn-sm {
-  min-height: 36px;
-  padding: 6px 12px;
-  border-radius: 10px;
-  font-size: 0.82rem;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 14px;
+  font-size: 0.9375rem;
 }
 
 .btn-icon {
-  min-width: 38px;
-  padding: 6px;
+  min-width: 44px;
+  padding: 8px;
 }
 
 .key-badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 36px;
-  padding: 4px 9px;
-  border-radius: 9px;
-  font-family: var(--font-mono);
-  font-size: 0.82rem;
-  font-weight: 700;
-  background: var(--accent-soft);
-  color: var(--accent);
+  flex-shrink: 0;
+  min-width: 42px;
+  min-height: 42px;
+  padding: 4px 8px;
+  border-radius: 12px;
+  font-size: 1.0625rem;
+  font-weight: 800;
+  background: var(--surface-2);
+  color: var(--text);
 }
 
 .pill {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 4px 10px;
+  min-height: 26px;
+  padding: 3px 10px;
   border-radius: 999px;
-  font-size: 0.76rem;
+  font-size: 0.875rem;
   font-weight: 600;
+  line-height: 1.2;
   background: var(--surface-2);
   color: var(--muted);
 }
 
 .pill-accent {
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .lead-pill {
-  padding: 5px 12px;
-  font-size: 0.86rem;
+  flex-shrink: 0;
+  max-width: 100%;
   font-weight: 700;
-  background: var(--accent-strong);
-  color: var(--accent-on);
+  background: var(--text);
+  color: var(--bg);
 }
 
 .lead-pill-lg {
-  padding: 8px 16px;
-  font-size: 1.02rem;
-}
-
-.list-row-main > .lead-pill {
-  margin-top: 6px;
+  min-height: 34px;
+  padding: 5px 13px 5px 11px;
+  font-size: 1rem;
 }
 
 .pill-ok {
@@ -689,7 +975,7 @@ button.list-row:active,
 }
 
 .field label {
-  font-size: 0.85rem;
+  font-size: 0.9375rem;
   font-weight: 600;
   color: var(--text);
 }
@@ -719,7 +1005,11 @@ input:focus,
 select:focus,
 textarea:focus {
   background: var(--surface);
-  border-color: var(--accent);
+  border-color: var(--accent-text);
+}
+
+input.on-bg {
+  background: var(--surface);
 }
 
 textarea {
@@ -729,7 +1019,7 @@ textarea {
 
 textarea.mono-input {
   font-family: var(--font-mono);
-  font-size: 0.88rem;
+  font-size: 1rem;
   line-height: 1.55;
 }
 
@@ -800,8 +1090,7 @@ dialog:modal {
 }
 
 dialog::backdrop {
-  background: rgba(10, 8, 6, 0.58);
-  backdrop-filter: blur(4px);
+  background: rgba(0, 0, 0, 0.5);
   overflow: hidden;
   overscroll-behavior: contain;
 }
@@ -821,7 +1110,7 @@ dialog::backdrop {
 }
 
 /* ==========================================================================
-   Atril / Stage Mode & Chord Sheet (Amber Chords + Emerald Slash-Bass)
+   Atril / Stage Mode & Chord Sheet (orange chords, green slash-bass)
    ========================================================================== */
 
 .atril-shell {
@@ -838,10 +1127,21 @@ dialog::backdrop {
 .atril-topbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 16px;
+  gap: 8px;
+  min-height: 64px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--border);
+}
+
+.atril-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 1.1875rem;
+  line-height: 1.2;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .atril-scroll {
@@ -875,14 +1175,74 @@ dialog::backdrop {
 .dock-controls-strip {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
-  overflow-x: auto;
-  scrollbar-width: none;
+  flex-wrap: wrap;
 }
 
-.dock-controls-strip::-webkit-scrollbar {
+/* Key, live and settings: on phones the settings open on demand, tablets always show them */
+.dock-settings {
   display: none;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dock-settings.open {
+  display: flex;
+}
+
+.queue-btn {
+  min-width: 48px;
+}
+
+.queue-btn > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 743px) {
+  .tablet-only {
+    display: none !important;
+  }
+}
+
+@media (min-width: 744px) {
+  .phone-only {
+    display: none !important;
+  }
+
+  .atril-dock-inner {
+    flex-flow: row wrap;
+    align-items: center;
+  }
+
+  .atril-dock-inner > .row-between {
+    flex: 1 0 100%;
+  }
+
+  .dock-controls-strip,
+  .dock-settings {
+    display: contents;
+  }
+
+  .atril-inner,
+  .atril-dock-inner {
+    max-width: 1160px;
+  }
+
+  .atril-topbar,
+  .atril-dock {
+    padding-inline: 24px;
+  }
+
+  .atril-scroll {
+    padding: 20px 32px 32px;
+  }
+
+  .queue-btn {
+    flex: 1;
+  }
 }
 
 .stepper {
@@ -891,14 +1251,14 @@ dialog::backdrop {
   gap: 4px;
   background: var(--surface-2);
   padding: 3px;
-  border-radius: 11px;
+  border-radius: 14px;
 }
 
 .stepper button {
-  width: 34px;
-  height: 34px;
+  width: 44px;
+  height: 44px;
   border: none;
-  border-radius: 8px;
+  border-radius: 11px;
   background: var(--surface);
   color: var(--text);
   font: inherit;
@@ -910,11 +1270,10 @@ dialog::backdrop {
 }
 
 .stepper-val {
-  min-width: 42px;
+  min-width: 48px;
   text-align: center;
-  font-family: var(--font-mono);
-  font-size: 0.82rem;
-  font-weight: 700;
+  font-size: 1.25rem;
+  font-weight: 800;
 }
 
 .chord-sheet {
@@ -934,7 +1293,7 @@ dialog::backdrop {
   column-rule: 1px solid var(--border);
 }
 
-@media (max-width: 680px) {
+@media (max-width: 743px) {
   .chord-sheet.two-col {
     column-count: 1;
   }
@@ -958,10 +1317,6 @@ dialog::backdrop {
   color: var(--muted);
   font-weight: 700;
   margin-top: 10px;
-  display: inline-block;
-  text-transform: uppercase;
-  font-size: 0.75em;
-  letter-spacing: 0.06em;
 }
 
 .lyric-line {
@@ -1023,25 +1378,30 @@ dialog::backdrop {
 /* Toast */
 .toast {
   position: fixed;
-  bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(92px + env(safe-area-inset-bottom, 0px));
   left: 50%;
   transform: translateX(-50%);
   z-index: 9999;
   padding: 11px 18px;
-  border-radius: 999px;
+  border-radius: 20px;
   font-weight: 600;
-  font-size: 0.88rem;
+  font-size: 0.9375rem;
+  text-align: center;
   box-shadow: var(--shadow-md);
   background: var(--text);
   color: var(--bg);
+  width: max-content;
   max-width: calc(100vw - 32px);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+/* In the atril it goes on top, so that it never covers the controls */
+.atril-shell ~ .toast {
+  top: calc(74px + env(safe-area-inset-top, 0px));
+  bottom: auto;
 }
 
 .toast.err {
-  background: var(--danger);
+  background: #a81e1e;
   color: #ffffff;
 }
 
@@ -1060,6 +1420,11 @@ dialog::backdrop {
 }
 
 @media print {
+  /* A setlist is printed from its own copy, outside the app */
+  body.printing > #root {
+    display: none !important;
+  }
+
   .no-print,
   .topbar,
   .bottom-tabbar,
@@ -1092,11 +1457,11 @@ dialog::backdrop {
   }
 
   .chord-line {
-    color: #b84700 !important;
+    color: #a04700 !important;
   }
 
   .chord-bass {
-    color: #15803d !important;
+    color: #0e6536 !important;
     background: transparent !important;
   }
 }

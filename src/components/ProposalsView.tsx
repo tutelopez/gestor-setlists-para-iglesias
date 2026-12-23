@@ -1,20 +1,17 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
-  BookOpen,
-  CalendarClock,
   Check,
   ChevronDown,
   ChevronUp,
-  Clock,
   Edit3,
+  Ellipsis,
   ExternalLink,
   FileUp,
   Forward,
   GitPullRequest,
-  MessageCircle,
   Plus,
-  RotateCcw,
   Sparkles,
+  ThumbsUp,
   Trash2,
   Wand2,
   X,
@@ -28,46 +25,31 @@ import {
   searchFreeLyricsApi,
   type ExternalLyricsResult,
 } from '../lib/chords';
-import { formatSpanishDate } from '../lib/dates';
-import { buildWhatsAppRehearsalMessage, openWhatsAppWithMessage } from '../lib/whatsapp';
-import {
-  MUSICAL_KEYS,
-  WEEKDAY_NAMES,
-  type RehearsalSong,
-  type Song,
-  type SongTempo,
-} from '../types';
-import type { StageQueueContext } from './SongDetail';
+import { formatLongDate } from '../lib/dates';
+import { MUSICAL_KEYS, type RehearsalSong, type SongTempo } from '../types';
+import { openStudySong } from '../lib/studySong';
+import { ActionSheet, type SheetAction } from './Sheet';
+import type { OpenSong } from './SongRow';
 import { ChordSheet } from './ChordSheet';
 
 interface ProposalsViewProps {
-  onOpenSong: (
-    song: Song,
-    overrideKey?: string,
-    queue?: StageQueueContext | null,
-    stageMode?: boolean
-  ) => void;
+  onOpenSong: OpenSong;
 }
 
 export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
   const {
     currentUser,
     users,
-    activeGroup,
     activeGroupId,
     nextSundayISO,
     songs,
     proposals,
-    rehearsalConfig,
-    nextRehearsal,
     rehearsalSongs,
     songEdits,
-    saveRehearsalConfig,
     proposeRehearsalSong,
     updateRehearsalSongDraft,
     toggleRehearsalSongVote,
     toggleRehearsalSongStudied,
-    setRehearsalAttendance,
     promoteRehearsalSongToRepertoire,
     markRehearsalPracticeDone,
     postponeRehearsalSong,
@@ -85,13 +67,12 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
   } = useApp();
 
   const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'superadmin';
-  const [viewMode, setViewMode] = useState<'rehearsal' | 'sunday' | 'edits'>('rehearsal');
   const [expandedEditId, setExpandedEditId] = useState<string | null>(null);
   const [alsoAddToSundayOnPromote, setAlsoAddToSundayOnPromote] = useState<boolean>(false);
 
   // Bottom Sheets
   const proposeSheetRef = useRef<HTMLDialogElement>(null);
-  const configSheetRef = useRef<HTMLDialogElement>(null);
+  const [optionsFor, setOptionsFor] = useState<RehearsalSong | null>(null);
   const editDraftSheetRef = useRef<HTMLDialogElement>(null);
 
   // Proposal form state: 4 clear paths
@@ -107,24 +88,6 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
   const [draftChords, setDraftChords] = useState('');
   const [note, setNote] = useState('');
   const [editRehearsalNoteInput, setEditRehearsalNoteInput] = useState('');
-
-  // Rehearsal Schedule Config form state
-  const [cfgWeekday, setCfgWeekday] = useState<number>(rehearsalConfig.weekday);
-  const [cfgTime, setCfgTime] = useState<string>(rehearsalConfig.time || '18:30');
-  const [cfgNotes, setCfgNotes] = useState<string>(rehearsalConfig.notes || '');
-  const [cfgAutoNotify, setCfgAutoNotify] = useState<boolean>(
-    rehearsalConfig.autoNotifyEnabled !== false
-  );
-  const [useOverride, setUseOverride] = useState<boolean>(
-    Boolean(rehearsalConfig.overrideNewDate)
-  );
-  const [ovDate, setOvDate] = useState<string>(
-    rehearsalConfig.overrideNewDate || nextRehearsal.regularDate
-  );
-  const [ovTime, setOvTime] = useState<string>(
-    rehearsalConfig.overrideNewTime || rehearsalConfig.time || '18:30'
-  );
-  const [ovReason, setOvReason] = useState<string>(rehearsalConfig.overrideReason || '');
 
   // Edit New-Song Draft state (for Leader before promoting to Repertorio)
   const [editingDraft, setEditingDraft] = useState<RehearsalSong | null>(null);
@@ -167,53 +130,7 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
     [songEdits, activeGroupId]
   );
 
-  const pendingSongEditsCount = groupSongEdits.filter((e) => e.status === 'pending').length;
   const userMap = useMemo(() => new Map(users.map((u) => [u.uid, u])), [users]);
-
-  const activeAttendance =
-    rehearsalConfig.attendanceDate === nextRehearsal.date
-      ? rehearsalConfig.attendance || {}
-      : {};
-  const myAttendanceStatus = currentUser ? activeAttendance[currentUser.uid]?.status : undefined;
-  const attendanceEntries = Object.entries(activeAttendance);
-
-  const openDraftInAtril = (rs: RehearsalSong) => {
-    if (rs.songId) {
-      const repoSong = songs.find((s) => s.id === rs.songId);
-      if (repoSong) {
-        onOpenSong(repoSong, rs.suggestedKey, null, true);
-        return;
-      }
-    }
-    const virtualSong: Song = {
-      id: rs.id,
-      groupId: rs.groupId,
-      title: rs.title,
-      artist: rs.artist,
-      originalKey: rs.suggestedKey,
-      tempo: rs.tempo,
-      bpm: rs.bpm,
-      youtubeUrl: rs.youtubeUrl,
-      rehearsalNotes: rs.rehearsalNotes || rs.note,
-      lyricsChords: rs.lyricsChords,
-      timesPlayed: 0,
-      createdBy: rs.proposedByUid,
-      updatedAt: rs.updatedAt,
-    };
-    onOpenSong(virtualSong, rs.suggestedKey, null, true);
-  };
-
-  const openConfigSheet = () => {
-    setCfgWeekday(rehearsalConfig.weekday);
-    setCfgTime(rehearsalConfig.time || '18:30');
-    setCfgNotes(rehearsalConfig.notes || '');
-    setCfgAutoNotify(rehearsalConfig.autoNotifyEnabled !== false);
-    setUseOverride(Boolean(rehearsalConfig.overrideNewDate && nextRehearsal.isOverridden));
-    setOvDate(rehearsalConfig.overrideNewDate || nextRehearsal.regularDate);
-    setOvTime(rehearsalConfig.overrideNewTime || rehearsalConfig.time || '18:30');
-    setOvReason(rehearsalConfig.overrideReason || '');
-    configSheetRef.current?.showModal();
-  };
 
   const openEditDraft = (rs: RehearsalSong) => {
     setEditingDraft({ ...rs });
@@ -248,7 +165,6 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
         lyricsChords: cleaned,
         note,
       });
-      setViewMode('rehearsal');
     } else if (proposalTarget === 'repo_for_rehearsal') {
       const s = songs.find((item) => item.id === selectedSongId);
       if (!s) return;
@@ -264,7 +180,6 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
         lyricsChords: s.lyricsChords,
         note,
       });
-      setViewMode('rehearsal');
     } else if (proposalTarget === 'song_edit') {
       const s = songs.find((item) => item.id === selectedSongId);
       if (!s || !note.trim()) return;
@@ -275,7 +190,6 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
         proposedLyricsChords: draftChords,
         summaryNote: note,
       });
-      setViewMode('edits');
     } else {
       const s = songs.find((item) => item.id === selectedSongId);
       if (!s) return;
@@ -289,7 +203,6 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
         note,
         targetServiceDate: nextSundayISO,
       });
-      setViewMode('sunday');
     }
     setTitle('');
     setArtist('');
@@ -305,597 +218,283 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
     [editingDraft?.lyricsChords]
   );
 
-  return (
-    <div className="stack">
-      <h1>Ensayo y Propuestas</h1>
+  const openProposeSheet = () => {
+    setProposalTarget('new_for_rehearsal');
+    if (!selectedSongId && songs[0]) setSelectedSongId(songs[0].id);
+    proposeSheetRef.current?.showModal();
+  };
 
-      <div className="segmented" role="tablist" aria-label="Tipo de propuestas">
-        <button
-          type="button"
-          className={`segmented-btn ${viewMode === 'rehearsal' ? 'active' : ''}`}
-          onClick={() => setViewMode('rehearsal')}
-        >
-          Ensayo ({activeRehearsalItems.length})
-        </button>
-        <button
-          type="button"
-          className={`segmented-btn ${viewMode === 'sunday' ? 'active' : ''}`}
-          onClick={() => setViewMode('sunday')}
-        >
-          Domingo ({sundayProposals.filter((p) => p.status === 'pending').length})
-        </button>
-        <button
-          type="button"
-          className={`segmented-btn ${viewMode === 'edits' ? 'active' : ''}`}
-          onClick={() => setViewMode('edits')}
-        >
-          Arreglos ({pendingSongEditsCount})
-        </button>
-      </div>
+  /** Moves a studied song to the repertoire; without lyrics it opens the editor first. */
+  const promote = (rs: RehearsalSong, toSunday: boolean) => {
+    if (rs.lyricsChords?.trim()) {
+      void promoteRehearsalSongToRepertoire(rs.id, toSunday);
+      return;
+    }
+    showToast('Primero agrega la letra y los acordes.', 'info');
+    openEditDraft(rs);
+    setAlsoAddToSundayOnPromote(toSunday);
+  };
 
-      {viewMode === 'rehearsal' ? (
-        <div className="stack">
-          {/* Weekly Rehearsal Schedule Panel */}
-          <section className="surface-panel stack-sm">
-            <div className="row-between" style={{ alignItems: 'flex-start' }}>
-              <div>
-                <h2 style={{ fontSize: '1.1rem', textTransform: 'capitalize' }}>
-                  Próximo ensayo · {formatSpanishDate(nextRehearsal.date)} · {nextRehearsal.time} hs
-                </h2>
-                <div className="muted" style={{ fontSize: '0.82rem', marginTop: 3 }}>
-                  Día fijo: todos los <strong>{WEEKDAY_NAMES[rehearsalConfig.weekday]}s</strong> a las{' '}
-                  {rehearsalConfig.time} hs · Push automático 2h antes
-                </div>
-                {nextRehearsal.isOverridden && (
-                  <div style={{ marginTop: 6 }}>
-                    <span className="pill pill-warn">
-                      Cambio por única vez
-                      {nextRehearsal.overrideReason ? `: ${nextRehearsal.overrideReason}` : ''}
-                    </span>
-                  </div>
-                )}
-                {rehearsalConfig.notes && (
-                  <p className="muted" style={{ margin: '6px 0 0', fontSize: '0.84rem' }}>
-                    {rehearsalConfig.notes}
-                  </p>
-                )}
-              </div>
+  const optionsOf = (rs: RehearsalSong): SheetAction[] => {
+    const isNew = rs.kind === 'new_song';
+    const actions: SheetAction[] = [];
+    if (rs.youtubeUrl) {
+      actions.push({ icon: ExternalLink, title: 'Escuchar en YouTube', href: rs.youtubeUrl });
+    }
+    if (isAdmin && isNew) {
+      actions.push(
+        { icon: Edit3, title: 'Editar letra y acordes', run: () => openEditDraft(rs) },
+        { icon: Check, title: 'Pasar al repertorio', run: () => promote(rs, false) },
+        {
+          icon: Sparkles,
+          title: 'Estrenarla el domingo',
+          detail: 'Pasa al repertorio y a la lista del próximo domingo',
+          run: () => promote(rs, true),
+        }
+      );
+    }
+    if (isAdmin && !isNew) {
+      actions.push({
+        icon: Check,
+        title: 'Ya la repasamos',
+        run: () => markRehearsalPracticeDone(rs.id),
+      });
+    }
+    if (isAdmin) {
+      actions.push({
+        icon: Forward,
+        title: 'Dejarla para el próximo ensayo',
+        run: () => postponeRehearsalSong(rs.id),
+      });
+    }
+    if (isAdmin || rs.proposedByUid === currentUser?.uid) {
+      actions.push({
+        icon: Trash2,
+        title: 'Quitar del ensayo',
+        danger: true,
+        run: () => {
+          if (window.confirm(`¿Quitar "${rs.title}" del ensayo?`)) void deleteRehearsalSong(rs.id);
+        },
+      });
+    }
+    return actions;
+  };
 
-              <div className="row-wrap">
-                <button
-                  type="button"
-                  className="btn btn-sm btn-ok"
-                  onClick={() => {
-                    const msg = buildWhatsAppRehearsalMessage(
-                      nextRehearsal.date,
-                      nextRehearsal.time,
-                      activeRehearsalItems,
-                      activeGroup?.name,
-                      rehearsalConfig.notes
-                    );
-                    openWhatsAppWithMessage(msg);
-                  }}
-                >
-                  <MessageCircle size={14} /> WhatsApp
-                </button>
-                {isAdmin && (
-                  <button type="button" className="btn btn-sm btn-soft" onClick={openConfigSheet}>
-                    <CalendarClock size={14} /> Configurar día
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Rehearsal Attendance RSVP */}
-            <div
-              className="stack-sm"
-              style={{ paddingTop: 10, borderTop: '1px solid var(--border)' }}
+  const rehearsalCard = (rs: RehearsalSong) => {
+    const voted = Boolean(rs.votes?.includes(currentUser?.uid || ''));
+    const studied = Boolean(rs.studiedByUids?.includes(currentUser?.uid || ''));
+    const studiedNames = (rs.studiedByUids || []).map(
+      (uid) => userMap.get(uid)?.displayName?.split(' ')[0] || 'Músico'
+    );
+    return (
+      <article key={rs.id} className="surface-panel stack-sm">
+        <SongHeading
+          title={rs.title}
+          songKey={rs.suggestedKey}
+          detail={`${rs.artist}. La propuso ${rs.proposedByName}`}
+          onOpen={() => openStudySong(rs, songs, onOpenSong)}
+        />
+        {rs.note && <p style={{ margin: 0 }}>“{rs.note}”</p>}
+        {(rs.postponedCount > 0 || !rs.lyricsChords?.trim()) && (
+          <div className="row-wrap">
+            {!rs.lyricsChords?.trim() && <span className="pill pill-warn">Falta la letra</span>}
+            {rs.postponedCount > 0 && (
+              <span className="pill">
+                Pospuesta {rs.postponedCount === 1 ? '1 vez' : `${rs.postponedCount} veces`}
+              </span>
+            )}
+          </div>
+        )}
+        {rs.kind === 'new_song' && studiedNames.length > 0 && (
+          <div className="muted">Ya la estudiaron: {studiedNames.join(', ')}</div>
+        )}
+        <div className="row-wrap" style={{ flexWrap: 'nowrap' }}>
+          {rs.kind === 'new_song' && (
+            <button
+              type="button"
+              className={`btn btn-sm ${studied ? 'btn-ok' : 'btn-ink'}`}
+              style={{ flex: 1 }}
+              aria-pressed={studied}
+              onClick={() => void toggleRehearsalSongStudied(rs.id)}
             >
-              <div className="row-between" style={{ gap: 8 }}>
-                <span style={{ fontSize: '0.84rem', fontWeight: 600 }}>
-                  Confirmar asistencia al ensayo
-                </span>
-                <div className="row-wrap" style={{ gap: 6 }}>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${myAttendanceStatus === 'going' ? 'btn-ok' : 'btn-tinted'}`}
-                    onClick={() => setRehearsalAttendance('going')}
-                  >
-                    <Check size={14} /> Voy
-                  </button>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${myAttendanceStatus === 'late' ? 'btn-soft' : 'btn-tinted'}`}
-                    onClick={() => setRehearsalAttendance('late')}
-                  >
-                    <Clock size={14} /> Llego tarde
-                  </button>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${myAttendanceStatus === 'cant' ? 'btn-danger' : 'btn-tinted'}`}
-                    onClick={() => setRehearsalAttendance('cant')}
-                  >
-                    <X size={14} /> No puedo
-                  </button>
-                </div>
-              </div>
-
-              {attendanceEntries.length > 0 && (
-                <div className="row-wrap" style={{ gap: 6 }}>
-                  {attendanceEntries.map(([uid, att]) => (
-                    <span
-                      key={uid}
-                      className={`pill ${
-                        att.status === 'going'
-                          ? 'pill-ok'
-                          : att.status === 'late'
-                            ? 'pill-warn'
-                            : 'pill-danger'
-                      }`}
-                    >
-                      {att.name}
-                      {att.instrument ? ` (${att.instrument})` : ''} ·{' '}
-                      {att.status === 'going'
-                        ? 'Va'
-                        : att.status === 'late'
-                          ? 'Llega tarde'
-                          : 'No puede'}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-          </section>
-
-          {/* 1) NEW SONGS IN STUDY PIPELINE (Not in Repertorio yet!) */}
-          <section className="stack-sm">
-            <div>
-              <h3>Canciones nuevas en estudio ({newStudySongs.length})</h3>
-              <p className="muted" style={{ margin: '2px 0 0', fontSize: '0.82rem' }}>
-                Primero se estudian en casa y se prueban en el ensayo. Luego de editar letra y acordes, el líder aprueba su ingreso al repertorio.
-              </p>
-            </div>
-
-            {newStudySongs.length === 0 ? (
-              <div className="surface-tinted muted" style={{ fontSize: '0.88rem' }}>
-                No hay canciones nuevas en estudio para este ensayo.
-              </div>
-            ) : (
-              <div className="stack-sm">
-                {newStudySongs.map((rs) => {
-                  const voted = Boolean(rs.votes?.includes(currentUser?.uid || ''));
-                  const hasChords = Boolean(rs.lyricsChords?.trim());
-                  const studiedByMe = Boolean(
-                    currentUser && rs.studiedByUids?.includes(currentUser.uid)
-                  );
-                  const studiedNames = (rs.studiedByUids || []).map(
-                    (uid) => userMap.get(uid)?.displayName?.split(' ')[0] || 'Músico'
-                  );
-                  return (
-                    <article key={rs.id} className="surface-panel stack-sm">
-                      <div className="row-between" style={{ alignItems: 'flex-start', flexWrap: 'nowrap' }}>
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div className="row-wrap" style={{ gap: 6 }}>
-                            <strong style={{ fontSize: '1rem' }}>{rs.title}</strong>
-                            <span className="key-badge">{rs.suggestedKey}</span>
-                            {rs.postponedCount > 0 && (
-                              <span className="pill pill-warn">
-                                Pospuesta {rs.postponedCount}×
-                              </span>
-                            )}
-                          </div>
-                          <div className="muted" style={{ fontSize: '0.82rem', marginTop: 2 }}>
-                            {rs.artist} · {rs.tempo === 'rapida' ? 'Rápida' : 'Lenta'} · propuesta por{' '}
-                            <strong>{rs.proposedByName}</strong>
-                            {hasChords ? ' · Con acordes' : ' · Falta cargar letra/acordes'}
-                          </div>
-                        </div>
-
-                        <button
-                          type="button"
-                          className={`btn btn-sm ${voted ? 'btn-primary' : 'btn-tinted'}`}
-                          onClick={() => toggleRehearsalSongVote(rs.id)}
-                          aria-label="Apoyar canción para ensayo"
-                        >
-                          <ChevronUp size={15} strokeWidth={2.4} />
-                          <span>{rs.votes?.length || 0}</span>
-                        </button>
-                      </div>
-
-                      {rs.note && (
-                        <p className="muted" style={{ margin: 0, fontSize: '0.86rem' }}>
-                          “{rs.note}”
-                        </p>
-                      )}
-
-                      {studiedNames.length > 0 && (
-                        <div className="muted" style={{ fontSize: '0.79rem' }}>
-                          Ya la estudiaron ({studiedNames.length}):{' '}
-                          <strong style={{ color: 'var(--ok)' }}>{studiedNames.join(', ')}</strong>
-                        </div>
-                      )}
-
-                      <div className="row-between">
-                        <div className="row-wrap" style={{ gap: 6 }}>
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-tinted"
-                            onClick={() => openDraftInAtril(rs)}
-                          >
-                            <BookOpen size={14} /> Estudiar en Atril
-                          </button>
-                          <button
-                            type="button"
-                            className={`btn btn-sm ${studiedByMe ? 'btn-ok' : 'btn-tinted'}`}
-                            onClick={() => toggleRehearsalSongStudied(rs.id)}
-                          >
-                            <Check size={14} />
-                            <span>
-                              {studiedByMe ? 'Ya la estudié' : 'Marcar estudiada'} (
-                              {rs.studiedByUids?.length || 0})
-                            </span>
-                          </button>
-                          {rs.youtubeUrl && (
-                            <a
-                              href={rs.youtubeUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="btn btn-sm btn-tinted"
-                            >
-                              <ExternalLink size={13} /> Escuchar
-                            </a>
-                          )}
-                        </div>
-
-                        <div className="row-wrap" style={{ gap: 6 }}>
-                          {isAdmin && (
-                            <>
-                              <button
-                                type="button"
-                                className="btn btn-sm btn-soft"
-                                onClick={() => openEditDraft(rs)}
-                              >
-                                <Edit3 size={14} /> Editar acordes
-                              </button>
-                              <button
-                                type="button"
-                                className="btn btn-sm btn-ok"
-                                onClick={() => {
-                                  if (!rs.lyricsChords?.trim()) {
-                                    showToast(
-                                      'Edita y agrega la letra y acordes antes de subirla al repertorio.',
-                                      'info'
-                                    );
-                                    openEditDraft(rs);
-                                    return;
-                                  }
-                                  void promoteRehearsalSongToRepertoire(rs.id, false);
-                                }}
-                              >
-                                <Check size={14} /> Al repertorio
-                              </button>
-                              <button
-                                type="button"
-                                className="btn btn-sm btn-primary"
-                                title="Aprobar al repertorio y agregar directo a la setlist del próximo domingo"
-                                onClick={() => {
-                                  if (!rs.lyricsChords?.trim()) {
-                                    showToast(
-                                      'Edita y agrega la letra y acordes antes de estrenarla este domingo.',
-                                      'info'
-                                    );
-                                    openEditDraft(rs);
-                                    setAlsoAddToSundayOnPromote(true);
-                                    return;
-                                  }
-                                  void promoteRehearsalSongToRepertoire(rs.id, true);
-                                }}
-                              >
-                                <Sparkles size={14} /> + Estrenar domingo
-                              </button>
-                              <button
-                                type="button"
-                                className="btn btn-sm btn-tinted"
-                                title="Si no se logró aprender hoy, pasar al siguiente ensayo"
-                                onClick={() => postponeRehearsalSong(rs.id)}
-                              >
-                                <Forward size={14} /> Posponer
-                              </button>
-                            </>
-                          )}
-                          {(isAdmin || rs.proposedByUid === currentUser?.uid) && (
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-icon btn-danger"
-                              aria-label="Eliminar canción de ensayo"
-                              onClick={() => {
-                                if (window.confirm(`¿Eliminar "${rs.title}" de la lista de ensayo?`)) {
-                                  void deleteRehearsalSong(rs.id);
-                                }
-                              }}
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-
-          {/* 2) EXISTING REPERTOIRE SONGS PROPOSED FOR REHEARSAL */}
-          <section className="stack-sm">
-            <h3>Del repertorio para repasar en el ensayo ({repoPracticeSongs.length})</h3>
-            {repoPracticeSongs.length === 0 ? (
-              <div className="surface-tinted muted" style={{ fontSize: '0.88rem' }}>
-                Ninguna canción del repertorio pedida para repasar aún.
-              </div>
-            ) : (
-              <div className="list-group">
-                {repoPracticeSongs.map((rs) => {
-                  const voted = Boolean(rs.votes?.includes(currentUser?.uid || ''));
-                  return (
-                    <div key={rs.id} className="list-row" style={{ flexWrap: 'wrap' }}>
-                      <div
-                        className="list-row-main"
-                        style={{ cursor: 'pointer', minWidth: 180 }}
-                        onClick={() => openDraftInAtril(rs)}
-                      >
-                        <div className="list-row-title">
-                          {rs.title}{' '}
-                          {rs.postponedCount > 0 && (
-                            <span className="pill pill-warn">Pospuesta {rs.postponedCount}×</span>
-                          )}
-                        </div>
-                        <div className="list-row-sub">
-                          {rs.artist} · Tono {rs.suggestedKey} · por {rs.proposedByName}
-                          {rs.note ? ` · “${rs.note}”` : ''}
-                        </div>
-                      </div>
-
-                      <div className="list-row-end">
-                        <button
-                          type="button"
-                          className={`btn btn-sm ${voted ? 'btn-primary' : 'btn-tinted'}`}
-                          onClick={() => toggleRehearsalSongVote(rs.id)}
-                        >
-                          <ChevronUp size={14} /> {rs.votes?.length || 0}
-                        </button>
-                        {isAdmin && (
-                          <>
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-ok"
-                              title="Marcar como ya repasada"
-                              onClick={() => markRehearsalPracticeDone(rs.id)}
-                            >
-                              <Check size={14} /> Lista
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-tinted"
-                              onClick={() => postponeRehearsalSong(rs.id)}
-                            >
-                              <Forward size={14} /> Posponer
-                            </button>
-                          </>
-                        )}
-                        {(isAdmin || rs.proposedByUid === currentUser?.uid) && (
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-icon btn-danger"
-                            aria-label="Quitar"
-                            onClick={() => deleteRehearsalSong(rs.id)}
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-        </div>
-      ) : viewMode === 'sunday' ? (
-        /* SUNDAY SERVICE PROPOSALS (Repertoire songs -> Sunday Setlist) */
-        <div className="stack-sm">
-          <p className="muted" style={{ margin: 0, fontSize: '0.86rem' }}>
-            Canciones del repertorio propuestas para el{' '}
-            <span style={{ textTransform: 'capitalize' }}>{formatSpanishDate(nextSundayISO)}</span>.
-          </p>
-
-          {sundayProposals.length === 0 ? (
-            <div className="surface-panel" style={{ textAlign: 'center', padding: 28 }}>
-              <p className="muted" style={{ margin: 0 }}>
-                Sin propuestas del repertorio para este domingo todavía.
-              </p>
-            </div>
-          ) : (
-            sundayProposals.map((p) => {
-              const voted = Boolean(p.votes?.includes(currentUser?.uid || ''));
-              return (
-                <article key={p.id} className="surface-panel stack-sm">
-                  <div className="row-between" style={{ alignItems: 'flex-start', flexWrap: 'nowrap' }}>
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <div className="row-wrap" style={{ gap: 6 }}>
-                        <strong style={{ fontSize: '1rem' }}>{p.title}</strong>
-                        <span className="key-badge">{p.suggestedKey}</span>
-                      </div>
-                      <div className="muted" style={{ fontSize: '0.82rem', marginTop: 2 }}>
-                        {p.artist} · {p.tempo === 'rapida' ? 'Rápida' : 'Lenta'} · por{' '}
-                        <strong>{p.proposedByName}</strong>
-                      </div>
-                    </div>
-
-                    {p.status === 'pending' ? (
-                      <button
-                        type="button"
-                        className={`btn btn-sm ${voted ? 'btn-primary' : 'btn-tinted'}`}
-                        onClick={() => toggleProposalVote(p.id)}
-                      >
-                        <ChevronUp size={15} strokeWidth={2.4} />
-                        <span>{p.votes?.length || 0}</span>
-                      </button>
-                    ) : (
-                      <span className={`pill ${p.status === 'approved' ? 'pill-ok' : 'pill-danger'}`}>
-                        {p.status === 'approved' ? 'En setlist' : 'Descartada'}
-                      </span>
-                    )}
-                  </div>
-
-                  {p.note && (
-                    <p className="muted" style={{ margin: 0, fontSize: '0.86rem' }}>
-                      “{p.note}”
-                    </p>
-                  )}
-
-                  <div className="row-between">
-                    <div>
-                      {p.youtubeUrl && (
-                        <a
-                          href={p.youtubeUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="btn btn-sm btn-tinted"
-                        >
-                          <ExternalLink size={13} /> Escuchar
-                        </a>
-                      )}
-                    </div>
-                    <div className="row-wrap">
-                      {isAdmin && p.status === 'pending' && (
-                        <>
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-ok"
-                            onClick={() => approveProposal(p.id)}
-                          >
-                            <Check size={14} /> Aceptar al domingo
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-tinted"
-                            onClick={() => rejectProposal(p.id)}
-                          >
-                            <X size={14} /> Descartar
-                          </button>
-                        </>
-                      )}
-                      {(isAdmin ||
-                        (p.proposedByUid === currentUser?.uid && p.status === 'pending')) && (
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-icon btn-danger"
-                          aria-label="Eliminar"
-                          onClick={() => deleteProposal(p.id)}
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </article>
-              );
-            })
+              <Check size={18} /> {studied ? 'Estudiada' : 'Ya la estudié'}
+            </button>
+          )}
+          <VoteButton
+            count={rs.votes?.length || 0}
+            voted={voted}
+            title={rs.title}
+            onVote={() => void toggleRehearsalSongVote(rs.id)}
+          />
+          {optionsOf(rs).length > 0 && (
+            <button
+              type="button"
+              className="btn btn-sm btn-icon btn-tinted"
+              style={{ marginLeft: 'auto' }}
+              aria-label={`Más opciones de ${rs.title}`}
+              onClick={() => setOptionsFor(rs)}
+            >
+              <Ellipsis size={20} />
+            </button>
           )}
         </div>
-      ) : (
-        /* SONG ARRANGEMENT / KEY / CHORD / LYRIC EDITS ON REPERTOIRE SONGS */
-        <div className="stack-sm">
-          <p className="muted" style={{ margin: 0, fontSize: '0.86rem' }}>
-            Cambios de tonalidad, acordes, notas o letra propuestos por los músicos. Al aceptarlos el líder, se reflejan al instante en todos los dispositivos y en el repertorio.
-          </p>
+      </article>
+    );
+  };
 
-          {groupSongEdits.length === 0 ? (
-            <div className="surface-panel stack-sm" style={{ textAlign: 'center', padding: 28 }}>
-              <p className="muted" style={{ margin: 0 }}>
-                No hay propuestas de arreglos sobre canciones del repertorio.
-              </p>
-              <p className="muted" style={{ margin: 0, fontSize: '0.82rem' }}>
-                Puedes proponer un cambio desde el botón <strong>Proponer arreglo</strong> dentro del Atril de cualquier canción o tocando <strong>+ Proponer</strong>.
-              </p>
-            </div>
-          ) : (
-            groupSongEdits.map((edit) => {
+  const isEmpty =
+    activeRehearsalItems.length === 0 &&
+    sundayProposals.length === 0 &&
+    groupSongEdits.length === 0;
+
+  return (
+    <div className="stack">
+      {isEmpty && (
+        <div className="surface-panel stack-sm">
+          <h2>No hay canciones nuevas</h2>
+          <p className="muted" style={{ margin: 0 }}>
+            Propón una para estudiar, para repasar en el ensayo o para el próximo domingo.
+          </p>
+        </div>
+      )}
+
+      {newStudySongs.length > 0 && (
+        <section className="stack-sm">
+          <h2>Para estudiar</h2>
+          <div className="cards">{newStudySongs.map(rehearsalCard)}</div>
+        </section>
+      )}
+
+      {repoPracticeSongs.length > 0 && (
+        <section className="stack-sm">
+          <h2>Para repasar en el ensayo</h2>
+          <div className="cards">{repoPracticeSongs.map(rehearsalCard)}</div>
+        </section>
+      )}
+
+      {sundayProposals.length > 0 && (
+        <section className="stack-sm">
+          <h2>Propuestas para el domingo</h2>
+          <div className="cards">
+            {sundayProposals.map((p) => (
+              <article key={p.id} className="surface-panel stack-sm">
+                <SongHeading
+                  title={p.title}
+                  songKey={p.suggestedKey}
+                  detail={`${p.artist}. La propuso ${p.proposedByName}`}
+                  onOpen={() => {
+                    const song = songs.find((s) => s.id === p.songId);
+                    if (song) onOpenSong(song, p.suggestedKey, null, true);
+                  }}
+                />
+                {p.note && <p style={{ margin: 0 }}>“{p.note}”</p>}
+                {p.status !== 'pending' && (
+                  <div>
+                    <span className={`pill ${p.status === 'approved' ? 'pill-ok' : ''}`}>
+                      {p.status === 'approved' ? 'Va el domingo' : 'Descartada'}
+                    </span>
+                  </div>
+                )}
+                <div className="row-wrap">
+                  {isAdmin && p.status === 'pending' && (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ink"
+                        onClick={() => approveProposal(p.id)}
+                      >
+                        <Check size={18} /> Aceptar
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-tinted"
+                        onClick={() => rejectProposal(p.id)}
+                      >
+                        Descartar
+                      </button>
+                    </>
+                  )}
+                  {p.status === 'pending' && (
+                    <VoteButton
+                      count={p.votes?.length || 0}
+                      voted={Boolean(p.votes?.includes(currentUser?.uid || ''))}
+                      title={p.title}
+                      onVote={() => void toggleProposalVote(p.id)}
+                    />
+                  )}
+                  {(isAdmin
+                    ? p.status !== 'pending'
+                    : p.proposedByUid === currentUser?.uid && p.status === 'pending') && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-icon btn-tinted"
+                      style={{ marginLeft: 'auto' }}
+                      aria-label={`Eliminar la propuesta de ${p.title}`}
+                      onClick={() => {
+                        if (window.confirm(`¿Eliminar la propuesta de "${p.title}"?`)) {
+                          void deleteProposal(p.id);
+                        }
+                      }}
+                    >
+                      <Trash2 size={18} />
+                    </button>
+                  )}
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {groupSongEdits.length > 0 && (
+        <section className="stack-sm">
+          <h2>Arreglos propuestos</h2>
+          <div className="cards">
+            {groupSongEdits.map((edit) => {
               const keyChanged = edit.originalKey !== edit.proposedKey;
               const notesChanged =
                 (edit.originalRehearsalNotes || '') !== (edit.proposedRehearsalNotes || '');
               const lyricsChanged =
                 edit.originalLyricsChords.trim() !== edit.proposedLyricsChords.trim();
               const isExpanded = expandedEditId === edit.id;
-              const repoSong = songs.find((s) => s.id === edit.songId);
-
+              const song = songs.find((s) => s.id === edit.songId);
               return (
                 <article key={edit.id} className="surface-panel stack-sm">
-                  <div
-                    className="row-between"
-                    style={{ alignItems: 'flex-start', flexWrap: 'nowrap', gap: 8 }}
-                  >
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div className="row-wrap" style={{ gap: 6 }}>
-                        <strong style={{ fontSize: '1rem' }}>{edit.songTitle}</strong>
-                        <span className="key-badge">
-                          {keyChanged
-                            ? `Tono ${edit.originalKey} → ${edit.proposedKey}`
-                            : `Tono ${edit.proposedKey}`}
-                        </span>
-                        {lyricsChanged && <span className="pill pill-accent">Letra / Acordes</span>}
-                        {notesChanged && <span className="pill">Nota ensayo</span>}
-                      </div>
-                      <div className="muted" style={{ fontSize: '0.82rem', marginTop: 2 }}>
-                        Propuesto por <strong>{edit.proposedByName}</strong> ·{' '}
-                        {new Date(edit.createdAt).toLocaleDateString('es-ES', {
-                          day: '2-digit',
-                          month: 'short',
-                        })}
-                      </div>
-                    </div>
-
-                    <span
-                      className={`pill ${
-                        edit.status === 'accepted'
-                          ? 'pill-ok'
-                          : edit.status === 'rejected'
-                            ? 'pill-danger'
-                            : 'pill-warn'
-                      }`}
-                    >
-                      {edit.status === 'accepted'
-                        ? 'Aplicado'
-                        : edit.status === 'rejected'
-                          ? 'Descartado'
-                          : 'Pendiente'}
-                    </span>
+                  <SongHeading
+                    title={edit.songTitle}
+                    songKey={edit.proposedKey}
+                    detail={`Lo propuso ${edit.proposedByName}`}
+                    onOpen={() => song && onOpenSong(song, edit.proposedKey, null, true)}
+                  />
+                  <p style={{ margin: 0 }}>“{edit.summaryNote}”</p>
+                  <div className="row-wrap">
+                    {edit.status !== 'pending' && (
+                      <span className={`pill ${edit.status === 'accepted' ? 'pill-ok' : ''}`}>
+                        {edit.status === 'accepted' ? 'Aplicado' : 'Descartado'}
+                      </span>
+                    )}
+                    {keyChanged && (
+                      <span className="pill">
+                        Tono: de {edit.originalKey} a {edit.proposedKey}
+                      </span>
+                    )}
+                    {lyricsChanged && <span className="pill">Letra o acordes</span>}
+                    {notesChanged && <span className="pill">Nota de ensayo</span>}
                   </div>
-
-                  <p style={{ margin: 0, fontSize: '0.9rem', fontWeight: 600 }}>
-                    “{edit.summaryNote}”
-                  </p>
-
-                  {edit.proposedRehearsalNotes && (
-                    <div className="muted" style={{ fontSize: '0.83rem' }}>
-                      <strong>Nota de arreglo propuesta:</strong> {edit.proposedRehearsalNotes}
-                    </div>
+                  {notesChanged && edit.proposedRehearsalNotes && (
+                    <div className="muted">Nota: {edit.proposedRehearsalNotes}</div>
                   )}
-
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-tinted"
+                    aria-expanded={isExpanded}
+                    onClick={() => setExpandedEditId(isExpanded ? null : edit.id)}
+                  >
+                    {isExpanded ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+                    {isExpanded ? 'Ocultar letra y acordes' : 'Ver letra y acordes'}
+                  </button>
                   {isExpanded && (
-                    <div
-                      className="stack-sm"
-                      style={{
-                        paddingTop: 10,
-                        borderTop: '1px solid var(--border)',
-                        maxHeight: 340,
-                        overflowY: 'auto',
-                      }}
-                    >
-                      <div className="muted" style={{ fontSize: '0.78rem', fontWeight: 600 }}>
-                        Vista previa propuesta (Tono {edit.proposedKey}):
-                      </div>
+                    <div style={{ maxHeight: 340, overflowY: 'auto' }}>
                       <ChordSheet
                         lines={parseAndTransposeLyrics(
                           edit.proposedLyricsChords,
@@ -906,90 +505,61 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
                       />
                     </div>
                   )}
-
-                  <div className="row-between">
-                    <div className="row-wrap" style={{ gap: 6 }}>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-tinted"
-                        onClick={() => setExpandedEditId(isExpanded ? null : edit.id)}
-                      >
-                        {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                        <span>{isExpanded ? 'Ocultar cifra' : 'Revisar letra y acordes'}</span>
-                      </button>
-                      {repoSong && (
+                  <div className="row-wrap">
+                    {isAdmin && edit.status === 'pending' && (
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ink"
+                          onClick={() => acceptSongEdit(edit.id)}
+                        >
+                          <Check size={18} /> Aceptar
+                        </button>
                         <button
                           type="button"
                           className="btn btn-sm btn-tinted"
-                          onClick={() => onOpenSong(repoSong, edit.proposedKey, null, true)}
+                          onClick={() => rejectSongEdit(edit.id)}
                         >
-                          <BookOpen size={14} /> Ver en Atril
+                          Descartar
                         </button>
-                      )}
-                    </div>
-
-                    <div className="row-wrap" style={{ gap: 6 }}>
-                      {isAdmin && edit.status === 'pending' && (
-                        <>
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-ok"
-                            onClick={() => acceptSongEdit(edit.id)}
-                          >
-                            <Check size={14} /> Aceptar cambio
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-tinted"
-                            onClick={() => rejectSongEdit(edit.id)}
-                          >
-                            <X size={14} /> Descartar
-                          </button>
-                        </>
-                      )}
-                      {(isAdmin ||
-                        (edit.proposedByUid === currentUser?.uid &&
-                          edit.status === 'pending')) && (
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-icon btn-danger"
-                          aria-label="Eliminar propuesta de arreglo"
-                          onClick={() => deleteSongEdit(edit.id)}
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      )}
-                    </div>
+                      </>
+                    )}
+                    {(isAdmin
+                      ? edit.status !== 'pending'
+                      : edit.proposedByUid === currentUser?.uid && edit.status === 'pending') && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-icon btn-tinted"
+                        style={{ marginLeft: 'auto' }}
+                        aria-label={`Eliminar el arreglo de ${edit.songTitle}`}
+                        onClick={() => {
+                          if (window.confirm(`¿Eliminar el arreglo de "${edit.songTitle}"?`)) {
+                            void deleteSongEdit(edit.id);
+                          }
+                        }}
+                      >
+                        <Trash2 size={18} />
+                      </button>
+                    )}
                   </div>
                 </article>
               );
-            })
-          )}
-        </div>
+            })}
+          </div>
+        </section>
       )}
 
-      {/* Contextual FAB for All Musicians & Leader */}
-      <button
-        type="button"
-        className="fab no-print"
-        onClick={() => {
-          const initialId = selectedSongId || songs[0]?.id || '';
-          if (viewMode === 'edits' && songs.length > 0) {
-            setProposalTarget('song_edit');
-            selectSongForEditForm(initialId);
-          } else if (viewMode === 'sunday' && songs.length > 0) {
-            setProposalTarget('repo_for_sunday');
-            setSelectedSongId(initialId);
-          } else {
-            setProposalTarget('new_for_rehearsal');
-            if (!selectedSongId && songs[0]) setSelectedSongId(songs[0].id);
-          }
-          proposeSheetRef.current?.showModal();
-        }}
-      >
-        <Plus size={18} strokeWidth={2.2} />
-        <span>Proponer</span>
+      <button type="button" className="fab no-print" onClick={openProposeSheet}>
+        <Plus size={22} /> Proponer
       </button>
+
+      {optionsFor && (
+        <ActionSheet
+          title={optionsFor.title}
+          actions={optionsOf(optionsFor)}
+          onClose={() => setOptionsFor(null)}
+        />
+      )}
 
       {/* BOTTOM SHEET 1: Propose Song (New for Rehearsal, Repertoire for Rehearsal, or Repertoire for Sunday) */}
       <dialog ref={proposeSheetRef} aria-labelledby="prop-sheet-title">
@@ -1014,12 +584,12 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
               onClick={() => setProposalTarget('new_for_rehearsal')}
             >
               <div className="list-row-main">
-                <div className="list-row-title">Canción NUEVA → Para estudiar y ensayar</div>
-                <div className="list-row-sub">
-                  Se estudia antes del ensayo; luego el líder edita acordes y decide si entra al repertorio
-                </div>
+                <div className="list-row-title">Canción nueva</div>
+                <div className="list-row-sub">Para estudiarla y probarla en el ensayo</div>
               </div>
-              {proposalTarget === 'new_for_rehearsal' && <Check size={18} color="var(--accent)" />}
+              {proposalTarget === 'new_for_rehearsal' && (
+                <Check size={18} color="var(--accent-text)" />
+              )}
             </button>
 
             {songs.length > 0 && (
@@ -1030,11 +600,11 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
                   onClick={() => setProposalTarget('repo_for_rehearsal')}
                 >
                   <div className="list-row-main">
-                    <div className="list-row-title">Del repertorio → Para practicar en el ensayo</div>
-                    <div className="list-row-sub">Repasar una canción que ya existe en el repertorio</div>
+                    <div className="list-row-title">Repasar en el ensayo</div>
+                    <div className="list-row-sub">Una canción que ya está en el repertorio</div>
                   </div>
                   {proposalTarget === 'repo_for_rehearsal' && (
-                    <Check size={18} color="var(--accent)" />
+                    <Check size={18} color="var(--accent-text)" />
                   )}
                 </button>
 
@@ -1044,10 +614,12 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
                   onClick={() => setProposalTarget('repo_for_sunday')}
                 >
                   <div className="list-row-main">
-                    <div className="list-row-title">Del repertorio → Para el próximo domingo</div>
-                    <div className="list-row-sub">Sugerirla directo para la setlist dominical</div>
+                    <div className="list-row-title">Tocar el próximo domingo</div>
+                    <div className="list-row-sub">Una canción que ya está en el repertorio</div>
                   </div>
-                  {proposalTarget === 'repo_for_sunday' && <Check size={18} color="var(--accent)" />}
+                  {proposalTarget === 'repo_for_sunday' && (
+                    <Check size={18} color="var(--accent-text)" />
+                  )}
                 </button>
 
                 <button
@@ -1059,12 +631,10 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
                   }}
                 >
                   <div className="list-row-main">
-                    <div className="list-row-title">Arreglo / cambio a canción del repertorio</div>
-                    <div className="list-row-sub">
-                      Proponer cambio de tonalidad, acorde o letra para que el líder lo apruebe
-                    </div>
+                    <div className="list-row-title">Cambiar un arreglo</div>
+                    <div className="list-row-sub">Tono, acordes o letra de una canción</div>
                   </div>
-                  {proposalTarget === 'song_edit' && <Check size={18} color="var(--accent)" />}
+                  {proposalTarget === 'song_edit' && <Check size={18} color="var(--accent-text)" />}
                 </button>
               </>
             )}
@@ -1296,166 +866,13 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
         </form>
       </dialog>
 
-      {/* BOTTOM SHEET 2: Leader Weekly Rehearsal Day & One-Time Override */}
-      <dialog ref={configSheetRef} aria-labelledby="reh-cfg-title">
-        <div className="sheet-handle" />
-        <form
-          className="stack"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            await saveRehearsalConfig({
-              weekday: cfgWeekday,
-              time: cfgTime,
-              notes: cfgNotes,
-              autoNotifyEnabled: cfgAutoNotify,
-              overrideOriginalDate: useOverride ? nextRehearsal.regularDate : undefined,
-              overrideNewDate: useOverride ? ovDate : undefined,
-              overrideNewTime: useOverride ? ovTime : undefined,
-              overrideReason: useOverride ? ovReason : undefined,
-            });
-            configSheetRef.current?.close();
-          }}
-        >
-          <div className="row-between">
-            <h2 id="reh-cfg-title">Configurar día de ensayo</h2>
-            <button
-              type="button"
-              className="btn btn-sm btn-icon btn-tinted"
-              aria-label="Cerrar"
-              onClick={() => configSheetRef.current?.close()}
-            >
-              <X size={16} />
-            </button>
-          </div>
-
-          <div className="grid-2">
-            <div className="field">
-              <label htmlFor="cfg-day">Día semanal fijo</label>
-              <select
-                id="cfg-day"
-                value={cfgWeekday}
-                onChange={(e) => setCfgWeekday(Number(e.target.value))}
-              >
-                {WEEKDAY_NAMES.map((name, idx) => (
-                  <option key={name} value={idx}>
-                    Todos los {name}s
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="field">
-              <label htmlFor="cfg-time">Horario fijo</label>
-              <input
-                id="cfg-time"
-                type="time"
-                required
-                value={cfgTime}
-                onChange={(e) => setCfgTime(e.target.value)}
-              />
-            </div>
-          </div>
-
-          <div className="field">
-            <label htmlFor="cfg-notes">Indicaciones generales del ensayo (opcional)</label>
-            <input
-              id="cfg-notes"
-              type="text"
-              placeholder="Ej. Templo principal · Traer auriculares"
-              value={cfgNotes}
-              onChange={(e) => setCfgNotes(e.target.value)}
-            />
-          </div>
-
-          <label className="row-wrap" style={{ cursor: 'pointer', fontSize: '0.88rem' }}>
-            <input
-              type="checkbox"
-              checked={cfgAutoNotify}
-              onChange={(e) => setCfgAutoNotify(e.target.checked)}
-              style={{ width: 20, height: 20, minHeight: 20 }}
-            />
-            <span>
-              <strong>Push automático 2 horas antes</strong> (a todos los músicos + líder, recordando estudiar canciones nuevas)
-            </span>
-          </label>
-
-          {/* One-time exception / override */}
-          <div className="surface-tinted stack-sm">
-            <div className="row-between">
-              <label className="row-wrap" style={{ cursor: 'pointer', fontWeight: 600, fontSize: '0.9rem' }}>
-                <input
-                  type="checkbox"
-                  checked={useOverride}
-                  onChange={(e) => setUseOverride(e.target.checked)}
-                  style={{ width: 18, height: 18, minHeight: 18 }}
-                />
-                <span>Cambiar fecha/hora por única vez</span>
-              </label>
-              {useOverride && (
-                <button
-                  type="button"
-                  className="btn btn-sm btn-tinted"
-                  onClick={() => setUseOverride(false)}
-                >
-                  <RotateCcw size={13} /> Volver al fijo
-                </button>
-              )}
-            </div>
-
-            {useOverride && (
-              <div className="stack-sm">
-                <div className="grid-2">
-                  <div className="field">
-                    <label htmlFor="ov-date">Nueva fecha excepcional</label>
-                    <input
-                      id="ov-date"
-                      type="date"
-                      required
-                      value={ovDate}
-                      onChange={(e) => setOvDate(e.target.value)}
-                    />
-                  </div>
-                  <div className="field">
-                    <label htmlFor="ov-time">Horario de ese día</label>
-                    <input
-                      id="ov-time"
-                      type="time"
-                      required
-                      value={ovTime}
-                      onChange={(e) => setOvTime(e.target.value)}
-                    />
-                  </div>
-                </div>
-                <div className="field">
-                  <label htmlFor="ov-reason">Motivo (opcional)</label>
-                  <input
-                    id="ov-reason"
-                    type="text"
-                    placeholder="Ej. Pasado al viernes por evento especial"
-                    value={ovReason}
-                    onChange={(e) => setOvReason(e.target.value)}
-                  />
-                </div>
-                <p className="muted" style={{ margin: 0, fontSize: '0.78rem' }}>
-                  Una vez pasada esta fecha, la agenda vuelve sola al día semanal fijo.
-                </p>
-              </div>
-            )}
-          </div>
-
-          <button type="submit" className="btn btn-primary btn-block">
-            Guardar configuración de ensayo
-          </button>
-        </form>
-      </dialog>
-
       {/* BOTTOM SHEET 3: Leader Edit New-Song Chords & Lyrics Before Adding to Repertoire */}
       <dialog ref={editDraftSheetRef} aria-labelledby="draft-edit-title">
         <div className="sheet-handle" />
         {editingDraft && (
           <div className="stack">
             <div className="row-between">
-              <h2 id="draft-edit-title">Editar acordes y letra (Ensayo)</h2>
+              <h2 id="draft-edit-title">Letra y acordes</h2>
               <button
                 type="button"
                 className="btn btn-sm btn-icon btn-tinted"
@@ -1685,9 +1102,12 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
               </div>
 
               {editingDraft.lyricsChords.trim() && (
-                <div className="surface-tinted row-between" style={{ padding: '8px 12px', fontSize: '0.8rem' }}>
+                <div
+                  className="surface-tinted row-between"
+                  style={{ padding: '8px 12px', fontSize: '0.9rem' }}
+                >
                   <span className="row-wrap" style={{ gap: 6 }}>
-                    <Sparkles size={13} color="var(--accent)" />
+                    <Sparkles size={13} color="var(--accent-text)" />
                     <span>{draftAnalysis.chordCount} acordes detectados</span>
                     {draftAnalysis.estimatedKey && (
                       <span className="pill pill-accent">Tono {draftAnalysis.estimatedKey}</span>
@@ -1696,7 +1116,7 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
                 </div>
               )}
 
-              <label className="row-wrap" style={{ cursor: 'pointer', fontSize: '0.86rem' }}>
+              <label className="row-wrap" style={{ cursor: 'pointer', fontSize: '0.9rem' }}>
                 <input
                   type="checkbox"
                   checked={alsoAddToSundayOnPromote}
@@ -1705,7 +1125,7 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
                 />
                 <span>
                   <strong>Estrenar también este domingo</strong> (agregar directo a la setlist del{' '}
-                  {formatSpanishDate(nextSundayISO)})
+                  {formatLongDate(nextSundayISO)})
                 </span>
               </label>
 
@@ -1747,5 +1167,62 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
         )}
       </dialog>
     </div>
+  );
+}
+
+function SongHeading({
+  title,
+  songKey,
+  detail,
+  onOpen,
+}: {
+  title: string;
+  songKey: string;
+  detail: string;
+  onOpen: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="list-row"
+      style={{ padding: 0, minHeight: 44, background: 'none' }}
+      onClick={onOpen}
+    >
+      <span className="list-row-main">
+        <span className="list-row-title" style={{ fontSize: '1.0625rem' }}>
+          {title}
+        </span>
+        <span className="list-row-sub" style={{ display: 'block' }}>
+          {detail}
+        </span>
+      </span>
+      <span className="key-badge" aria-label={`Tono ${songKey}`}>
+        {songKey}
+      </span>
+    </button>
+  );
+}
+
+function VoteButton({
+  count,
+  voted,
+  title,
+  onVote,
+}: {
+  count: number;
+  voted: boolean;
+  title: string;
+  onVote: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={`btn btn-sm ${voted ? 'btn-soft' : 'btn-tinted'}`}
+      aria-pressed={voted}
+      aria-label={`Me gusta ${title}, ${count} ${count === 1 ? 'voto' : 'votos'}`}
+      onClick={onVote}
+    >
+      <ThumbsUp size={18} /> {count}
+    </button>
   );
 }
