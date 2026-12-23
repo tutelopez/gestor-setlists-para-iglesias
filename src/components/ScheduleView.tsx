@@ -163,7 +163,10 @@ export function ScheduleView({ target, onNavigate, onOpenSong }: ScheduleViewPro
           <ChevronLeft size={22} /> Agenda
         </button>
         {target?.kind === 'rehearsal' ? (
-          <RehearsalDetail onOpenSong={onOpenSong} />
+          <RehearsalDetail
+            onOpenSong={onOpenSong}
+            onOpenService={(id) => onNavigate({ kind: 'service', id })}
+          />
         ) : (
           shown && (
             <ServiceDetail

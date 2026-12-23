@@ -122,3 +122,21 @@ test('no warm-up too early, or when the leader turned it off', async () => {
   assert.equal(warmups().length, 0);
   assert.equal(reminders().length, 2);
 });
+
+test('the rehearsal reminder names the songs of that day, not those left for later', async () => {
+  const study = (title: string, rehearsalDate: string, status = 'studying') =>
+    encFields({ groupId: 'g1', kind: 'new_song', status, title, suggestedKey: 'G', rehearsalDate });
+  db.rehearsalConfigs = {
+    g1: encFields({ groupId: 'g1', time: '10:00', overrideOriginalDate: '2026-12-26', overrideNewDate: '2026-12-27' }),
+  };
+  db.rehearsalSongs = {
+    a: study('Hoy', '2026-12-26'),
+    b: study('Otro día', '2027-01-02'),
+    c: study('Sin aceptar', '2026-12-26', 'proposed'),
+  };
+  await run();
+  const rehearsal = sent.filter((m) => m.title.startsWith('Hoy tenemos ensayo'));
+  assert.ok(rehearsal.length > 0);
+  assert.match(rehearsal[0].body, /Hoy \(G\)/);
+  assert.doesNotMatch(rehearsal[0].body, /Otro día|Sin aceptar/);
+});

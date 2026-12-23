@@ -63,7 +63,7 @@ export function NewServiceSheet({ onClose }: { onClose: () => void }) {
 
         {newType === 'event' && (
           <div className="row-wrap" style={{ gap: 6 }}>
-            {['Día de Pentecostés', 'Semana Santa', 'Congreso', 'Vigilia'].map((preset) => (
+            {['Jóvenes', 'Día de Pentecostés', 'Semana Santa', 'Congreso', 'Vigilia'].map((preset) => (
               <button
                 key={preset}
                 type="button"

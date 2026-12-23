@@ -17,6 +17,7 @@ import { LeadReplacementRows } from './LeadReplacements';
 import { RehearsalCard } from './RehearsalCard';
 import { ServiceAnswer } from './ServiceAnswer';
 import { openFromSetlist, SetlistCard, type OpenSong } from './SongRow';
+import { isForNextRehearsal, isLeftFromLastRehearsal } from '../lib/rehearsal';
 import { openStudySong } from '../lib/studySong';
 
 interface HomeViewProps {
@@ -41,7 +42,8 @@ export function HomeView({
     activeGroupId,
     services,
     songs,
-    proposals,
+    songProposals,
+    nextRehearsal,
     rehearsalSongs,
     songEdits,
     toggleRehearsalSongStudied,
@@ -76,11 +78,16 @@ export function HomeView({
   const unanswered = crewRoles.length - confirmed - answered('declined');
 
   const inGroup = (item: { groupId: string }) => !activeGroupId || item.groupId === activeGroupId;
-  const pendingProposals = proposals.filter((p) => inGroup(p) && p.status === 'pending').length;
+  const pendingProposals = songProposals.filter(
+    (p) => inGroup(p) && p.status === 'proposed'
+  ).length;
+  const rehearsed = rehearsalSongs.filter(
+    (rs) => inGroup(rs) && isLeftFromLastRehearsal(rs, nextRehearsal, now)
+  ).length;
   const pendingEdits = songEdits.filter((e) => inGroup(e) && e.status === 'pending').length;
   const pendingUsers = isAdmin ? users.filter((u) => u.status === 'pending') : [];
   const studySongs = rehearsalSongs.filter(
-    (rs) => inGroup(rs) && rs.status === 'studying' && rs.kind === 'new_song'
+    (rs) => inGroup(rs) && isForNextRehearsal(rs, nextRehearsal) && rs.kind === 'new_song'
   );
 
   const askLeader = isAdmin && myRoles.length > 0 && myAnswer(service, myRoles) === 'pending';
@@ -89,6 +96,7 @@ export function HomeView({
     (askLeader ||
       pendingUsers.length > 0 ||
       pendingProposals > 0 ||
+      rehearsed > 0 ||
       pendingEdits > 0 ||
       unanswered > 0 ||
       leadsToReplace(service, songs).length > 0);
@@ -223,6 +231,17 @@ export function HomeView({
                   title={`${pendingUsers.length - 3} solicitudes más`}
                   detail="Ver todas en Equipo"
                   onClick={onOpenTeam}
+                />
+              )}
+              {rehearsed > 0 && (
+                <TaskRow
+                  title="Falta armar la setlist"
+                  detail={
+                    rehearsed === 1
+                      ? '1 canción del último ensayo'
+                      : `${rehearsed} canciones del último ensayo`
+                  }
+                  onClick={onOpenRehearsal}
                 />
               )}
               {pendingProposals > 0 && (
