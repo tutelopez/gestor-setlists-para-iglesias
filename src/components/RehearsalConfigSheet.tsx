@@ -35,7 +35,11 @@ export function RehearsalConfigSheet({ onClose }: { onClose: () => void }) {
             time: cfgTime,
             notes: cfgNotes,
             autoNotifyEnabled: cfgAutoNotify,
-            overrideOriginalDate: useOverride ? nextRehearsal.regularDate : undefined,
+            // Editing a change already made keeps the day it replaces
+            overrideOriginalDate: useOverride
+              ? (nextRehearsal.isOverridden && rehearsalConfig.overrideOriginalDate) ||
+                nextRehearsal.regularDate
+              : undefined,
             overrideNewDate: useOverride ? ovDate : undefined,
             overrideNewTime: useOverride ? ovTime : undefined,
             overrideReason: useOverride ? ovReason : undefined,

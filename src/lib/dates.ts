@@ -10,6 +10,19 @@ export function parseISODate(iso: string): Date {
   return new Date(y, (m || 1) - 1, d || 1);
 }
 
+export function addDaysISO(iso: string, days: number): string {
+  const d = parseISODate(iso);
+  d.setDate(d.getDate() + days);
+  return toISODate(d);
+}
+
+/** First weekly rehearsal after `date`, counting from a regular rehearsal day. */
+export function rehearsalAfter(regularDate: string, date: string): string {
+  let following = addDaysISO(regularDate, 7);
+  while (following <= date) following = addDaysISO(following, 7);
+  return following;
+}
+
 /**
  * Returns the next upcoming Sunday (or today if today is Sunday).
  * Because every Sunday has a service!
@@ -109,21 +122,16 @@ export function getNextRehearsalOccurrence(
   regularTarget.setDate(today.getDate() + diff);
   const regularISO = toISODate(regularTarget);
 
-  const followingTarget = new Date(regularTarget);
-  followingTarget.setDate(regularTarget.getDate() + 7);
-  const followingISO = toISODate(followingTarget);
-
-  // Check if there is an active one-time override for this cycle (or an upcoming overrideNewDate >= today)
-  if (
-    config.overrideNewDate &&
-    config.overrideNewDate >= todayISO &&
-    (!config.overrideOriginalDate || config.overrideOriginalDate === regularISO || config.overrideOriginalDate >= todayISO)
-  ) {
+  // A one-time change lasts until its new date, also when the day it replaced already passed
+  if (config.overrideNewDate && config.overrideNewDate >= todayISO) {
     return {
       date: config.overrideNewDate,
       time: config.overrideNewTime || config.time || '18:30',
       regularDate: regularISO,
-      followingRehearsalDate: followingISO,
+      followingRehearsalDate: rehearsalAfter(
+        config.overrideOriginalDate || regularISO,
+        config.overrideNewDate
+      ),
       isOverridden: config.overrideNewDate !== regularISO || Boolean(config.overrideNewTime && config.overrideNewTime !== config.time),
       overrideReason: config.overrideReason,
     };
@@ -133,7 +141,7 @@ export function getNextRehearsalOccurrence(
     date: regularISO,
     time: config.time || '18:30',
     regularDate: regularISO,
-    followingRehearsalDate: followingISO,
+    followingRehearsalDate: rehearsalAfter(regularISO, regularISO),
     isOverridden: false,
   };
 }

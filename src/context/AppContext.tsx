@@ -26,12 +26,14 @@ import {
   terminate,
   waitForPendingWrites,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import {
   deleteDoc,
   onWriteOverdue,
   setDoc,
   setWritesOffline,
+  untilSavedOrOffline,
   updateDoc,
 } from '../lib/firestoreWrites';
 import { liveSessionRemainingMs } from '../lib/live';
@@ -50,7 +52,14 @@ import {
 import { keepAnswers } from '../lib/unavailability';
 import { groupsOnApproval, isOldInvite } from '../lib/members';
 import { withOrder } from '../lib/songOrder';
-import { getNextRehearsalOccurrence, getNextSundayISO, parseISODate, toISODate, type ComputedNextRehearsal } from '../lib/dates';
+import {
+  fromSundayProposal,
+  isForNextRehearsal,
+  missingForSetlist,
+  turnAfter,
+  withRehearsed,
+} from '../lib/rehearsal';
+import { getNextRehearsalOccurrence, getNextSundayISO, toISODate, type ComputedNextRehearsal } from '../lib/dates';
 import {
   CREW_ROLES,
   MAX_GROUPS_PER_ADMIN,
@@ -323,20 +332,12 @@ export interface AppContextValue {
   stopLiveStage: () => Promise<void>;
 
   // Proposals
-  createProposal: (data: {
-    songId?: string;
-    title: string;
-    artist: string;
-    suggestedKey: string;
-    tempo: SongTempo;
-    youtubeUrl?: string;
-    note?: string;
-    targetServiceDate?: string;
-  }) => Promise<void>;
-  toggleProposalVote: (proposalId: string) => Promise<void>;
-  approveProposal: (proposalId: string) => Promise<void>;
-  rejectProposal: (proposalId: string) => Promise<void>;
-  deleteProposal: (proposalId: string) => Promise<void>;
+  /** Songs waiting for the leader's answer, and those not accepted. */
+  songProposals: RehearsalSong[];
+  acceptSongProposal: (id: string) => Promise<void>;
+  rejectSongProposal: (id: string) => Promise<void>;
+  toggleSongProposalVote: (id: string) => Promise<void>;
+  deleteSongProposal: (id: string) => Promise<void>;
 
   // Church Branding / SaaS Settings
   churchSettings: ChurchSettings;
@@ -405,7 +406,14 @@ export interface AppContextValue {
   toggleRehearsalSongVote: (id: string) => Promise<void>;
   toggleRehearsalSongStudied: (id: string) => Promise<void>;
   setRehearsalAttendance: (status: RehearsalAttendanceStatus) => Promise<void>;
-  promoteRehearsalSongToRepertoire: (id: string, alsoAddToNextSunday?: boolean) => Promise<void>;
+  promoteRehearsalSongToRepertoire: (id: string) => Promise<void>;
+  /** Adds the ready songs to a service and leaves the rest for the next rehearsal. */
+  moveRehearsalToService: (
+    plan: ServicePlan,
+    readyIds: string[],
+    laterIds: string[],
+    notify: boolean
+  ) => Promise<boolean>;
   markRehearsalPracticeDone: (id: string) => Promise<void>;
   postponeRehearsalSong: (id: string) => Promise<void>;
   deleteRehearsalSong: (id: string) => Promise<void>;
@@ -1039,6 +1047,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [store.rehearsalSongs]
   );
 
+  const songProposals = useMemo<RehearsalSong[]>(
+    () => [
+      ...rehearsalSongs.filter((rs) => rs.status === 'proposed' || rs.status === 'rejected'),
+      ...store.proposals
+        .filter((p) => p.status === 'pending')
+        .map((p) => fromSundayProposal(p, store.songs)),
+    ],
+    [rehearsalSongs, store.proposals, store.songs]
+  );
+
   const songEdits = useMemo<SongEditProposal[]>(
     () => store.songEdits || [],
     [store.songEdits]
@@ -1219,7 +1237,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 .filter(
                   (rs) =>
                     rs.groupId === rehearsalConfig.groupId &&
-                    rs.status === 'studying' &&
+                    isForNextRehearsal(rs, nextRehearsal) &&
                     rs.kind === 'new_song'
                 )
                 .map((rs) => `${rs.title} (${rs.suggestedKey})`);
@@ -1836,13 +1854,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   // Tells each singer which songs they lead and in which key
-  const notifyLeadSingers = (service: ServicePlan, items: ServicePlan['items']) => {
+  const notifyLeadSingers = (
+    service: ServicePlan,
+    items: ServicePlan['items'],
+    songs = store.songs
+  ) => {
     const groupUsers = store.users.filter(
       (u) =>
         u.status === 'approved' &&
         (u.groupIds.length === 0 || u.groupIds.includes(service.groupId))
     );
-    for (const [uid, titles] of songsByLead(items, store.songs, groupUsers)) {
+    for (const [uid, titles] of songsByLead(items, songs, groupUsers)) {
       if (uid === currentUser?.uid) continue;
       void dispatchSmartNotification({
         groupId: service.groupId,
@@ -2319,41 +2341,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   // --- PROPOSALS ---
-  const createProposal: AppContextValue['createProposal'] = async (data) => {
-    if (!currentUser) return;
-    const prop: SongProposal = {
-      id: makeId('prop'),
-      groupId: activeGroupId || store.groups[0]?.id || 'grp-domingo',
-      targetServiceDate: data.targetServiceDate || nextSundayISO,
-      songId: data.songId,
-      title: data.title.trim(),
-      artist: data.artist.trim() || 'Desconocido',
-      suggestedKey: data.suggestedKey || 'C',
-      tempo: data.tempo,
-      youtubeUrl: data.youtubeUrl?.trim() || undefined,
-      note: data.note?.trim() || undefined,
-      proposedByUid: currentUser.uid,
-      proposedByName: currentUser.displayName,
-      status: 'pending',
-      createdAt: new Date().toISOString(),
-    };
-    if (mode === 'firebase' && db) {
-      await setDoc(doc(db, 'proposals', prop.id), stripUndefined(prop as unknown as Record<string, unknown>));
-    } else {
-      setStore((prev) => ({ ...prev, proposals: [prop, ...prev.proposals] }));
-    }
-    showToast('Propuesta enviada para el próximo servicio');
-
-    // #3 Alert Leaders of new Sunday proposal
-    void dispatchSmartNotification({
-      groupId: prop.groupId,
-      title: 'Nueva propuesta para el domingo',
-      body: `${currentUser.displayName} propuso "${prop.title}" (Tono ${prop.suggestedKey}).`,
-      targetAudience: 'leaders',
-      category: 'leader_new_proposal',
-    });
-  };
-
   const toggleProposalVote = async (proposalId: string) => {
     if (!currentUser) return;
     const prop = store.proposals.find((p) => p.id === proposalId);
@@ -2518,94 +2505,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [visibleUserNotifications, activeGroupId, lastReadAt]
   );
 
-  const approveProposal = async (proposalId: string) => {
-    if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'superadmin')) {
-      showToast('Solo un administrador puede aprobar propuestas.', 'err');
-      return;
-    }
-    const prop = store.proposals.find((p) => p.id === proposalId);
-    if (!prop) return;
-
-    const now = new Date().toISOString();
-    let songId = prop.songId;
-
-    // If the proposed song doesn't exist in repertoire yet, create it automatically
-    if (!songId || !store.songs.some((s) => s.id === songId)) {
-      const newSong = await saveSong({
-        groupId: prop.groupId,
-        title: prop.title,
-        artist: prop.artist,
-        originalKey: prop.suggestedKey,
-        tempo: prop.tempo,
-        youtubeUrl: prop.youtubeUrl,
-        lyricsChords: `[Intro]\n${prop.suggestedKey}\n\n[Verso 1]\n(Agrega aquí la letra y los acordes de "${prop.title}")`,
-      });
-      songId = newSong.id;
-    }
-
-    // Add to the target Sunday service plan automatically
-    const targetDate = prop.targetServiceDate || nextSundayISO;
-    const serviceId = `${prop.groupId}_${targetDate}`;
-    const existingService = store.services.find(
-      (s) => s.id === serviceId || (s.groupId === prop.groupId && s.date === targetDate)
-    );
-
-    const updatedService: ServicePlan = existingService
-      ? {
-          ...existingService,
-          items: existingService.items.some((i) => i.songId === songId)
-            ? existingService.items
-            : [...existingService.items, { songId, key: prop.suggestedKey, notes: prop.note }],
-          updatedAt: now,
-        }
-      : {
-          id: serviceId,
-          groupId: prop.groupId,
-          date: targetDate,
-          title: 'Culto Dominical · Iglesia Puerta del Cielo',
-          items: [{ songId, key: prop.suggestedKey, notes: prop.note }],
-          crew: emptyCrew(),
-          updatedAt: now,
-        };
-
-    const updatedProp: SongProposal = {
-      ...prop,
-      songId,
-      status: 'approved',
-      reviewedByUid: currentUser.uid,
-      reviewedAt: now,
-    };
-
-    if (mode === 'firebase' && db) {
-      await setDoc(doc(db, 'services', updatedService.id), updatedService);
-      await setDoc(doc(db, 'proposals', updatedProp.id), updatedProp);
-    } else {
-      setStore((prev) => {
-        const svcExists = prev.services.some((s) => s.id === updatedService.id);
-        return {
-          ...prev,
-          services: svcExists
-            ? prev.services.map((s) => (s.id === updatedService.id ? updatedService : s))
-            : [...prev.services, updatedService],
-          proposals: prev.proposals.map((p) => (p.id === updatedProp.id ? updatedProp : p)),
-        };
-      });
-    }
-    showToast(`"${prop.title}" aprobada y agregada al setlist del domingo`);
-
-    // #6 Personal feedback push to the proposing musician
-    if (prop.proposedByUid && prop.proposedByUid !== currentUser.uid) {
-      void dispatchSmartNotification({
-        groupId: prop.groupId,
-        title: 'Tu propuesta fue aprobada',
-        body: `"${prop.title}" (Tono ${prop.suggestedKey}) fue agregada a la setlist del ${targetDate}.`,
-        targetAudience: 'uids',
-        targetUids: [prop.proposedByUid],
-        category: 'musician_proposal_feedback',
-      });
-    }
-  };
-
   const rejectProposal = async (proposalId: string) => {
     if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'superadmin')) return;
     const now = new Date().toISOString();
@@ -2764,6 +2663,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!currentUser) return;
     const gid = activeGroupId || store.groups[0]?.id || 'grp-domingo';
     const now = new Date().toISOString();
+    // What the leader adds needs nobody's approval
+    const accepted = currentUser.role === 'admin' || currentUser.role === 'superadmin';
+    const open = [...rehearsalSongs, ...songProposals].find(
+      (rs) =>
+        payload.songId &&
+        rs.songId === payload.songId &&
+        rs.groupId === gid &&
+        (rs.status === 'proposed' || rs.status === 'studying')
+    );
+    if (open) {
+      showToast(
+        open.status === 'studying'
+          ? `"${open.title}" ya está en el ensayo`
+          : `"${open.title}" ya está propuesta`,
+        'info'
+      );
+      return;
+    }
     const item = stripUndefined<RehearsalSong>({
       id: makeId('reh'),
       groupId: gid,
@@ -2779,7 +2696,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       note: payload.note?.trim() || undefined,
       rehearsalDate: nextRehearsal.date,
       postponedCount: 0,
-      status: 'studying',
+      status: accepted ? 'studying' : 'proposed',
       votes: [currentUser.uid],
       proposedByUid: currentUser.uid,
       proposedByName: currentUser.displayName,
@@ -2795,32 +2712,111 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         rehearsalSongs: [item, ...(prev.rehearsalSongs || [])],
       }));
     }
-    showToast(
-      payload.kind === 'new_song'
-        ? 'Canción nueva agregada para estudiar antes del ensayo'
-        : 'Canción del repertorio propuesta para el ensayo'
-    );
+    showToast(accepted ? 'Agregada al ensayo' : 'Propuesta enviada al líder');
 
-    if (payload.kind === 'new_song') {
-      // #10 Notify everyone immediately so they can study the new song at home days before rehearsal
+    if (!accepted) {
+      // #3 The leader decides whether it goes to the rehearsal
       void dispatchSmartNotification({
         groupId: gid,
-        title: `Canción nueva para estudiar · ${item.title}`,
-        body: `${currentUser.displayName} sumó "${item.title}" (Tono ${item.suggestedKey}) para el ensayo del ${nextRehearsal.date}. ¡Estúdiala en casa!`,
-        targetAudience: 'all',
-        category: 'all_new_study_song',
-      });
-    } else {
-      // #3 Notify Leaders when a musician asks to practice an existing repertoire song
-      void dispatchSmartNotification({
-        groupId: gid,
-        title: 'Canción pedida para repasar en ensayo',
-        body: `${currentUser.displayName} pidió repasar "${item.title}" (Tono ${item.suggestedKey}).`,
+        title: 'Nueva canción propuesta',
+        body: `${currentUser.displayName} propuso "${item.title}" (Tono ${item.suggestedKey}) para el ensayo.`,
         targetAudience: 'leaders',
         category: 'leader_new_proposal',
       });
+    } else if (item.kind === 'new_song') {
+      notifyNewStudySong(item);
     }
   };
+
+  // #10 Everyone hears about a new song once it is confirmed, days before the rehearsal
+  const notifyNewStudySong = (rs: RehearsalSong) => {
+    void dispatchSmartNotification({
+      groupId: rs.groupId,
+      title: `Canción nueva para estudiar · ${rs.title}`,
+      body: `"${rs.title}" (Tono ${rs.suggestedKey}) está en el ensayo del ${rs.rehearsalDate}. ¡Estúdiala en casa!`,
+      targetAudience: 'all',
+      category: 'all_new_study_song',
+    });
+  };
+
+  const isSundayProposal = (id: string) => store.proposals.some((p) => p.id === id);
+
+  const acceptSongProposal = async (id: string) => {
+    if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'superadmin')) return;
+    const target = songProposals.find((p) => p.id === id);
+    if (!target) return;
+    const now = new Date().toISOString();
+    const accepted = stripUndefined<RehearsalSong>({
+      ...target,
+      status: 'studying',
+      rehearsalDate: nextRehearsal.date,
+      updatedAt: now,
+    });
+    const fromSunday = isSundayProposal(id);
+    const review = { status: 'approved' as const, reviewedByUid: currentUser.uid, reviewedAt: now };
+
+    if (mode === 'firebase' && db) {
+      const batch = writeBatch(db);
+      if (fromSunday) {
+        batch.set(doc(db, 'rehearsalSongs', id), accepted);
+        batch.update(doc(db, 'proposals', id), review);
+      } else {
+        // Only these fields, to keep the votes that arrive meanwhile
+        batch.update(doc(db, 'rehearsalSongs', id), {
+          status: accepted.status,
+          rehearsalDate: accepted.rehearsalDate,
+          updatedAt: now,
+        });
+      }
+      await untilSavedOrOffline(batch.commit());
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        proposals: prev.proposals.map((p) => (p.id === id ? { ...p, ...review } : p)),
+        rehearsalSongs: [
+          accepted,
+          ...(prev.rehearsalSongs || []).filter((rs) => rs.id !== id),
+        ],
+      }));
+    }
+    showToast(`"${target.title}" va al ensayo`);
+
+    if (accepted.kind === 'new_song') notifyNewStudySong(accepted);
+    // #6 Personal feedback push to the proposing musician
+    if (target.proposedByUid !== currentUser.uid) {
+      void dispatchSmartNotification({
+        groupId: target.groupId,
+        title: 'Tu propuesta fue aceptada',
+        body: `"${target.title}" (Tono ${target.suggestedKey}) está en el ensayo del ${nextRehearsal.date}.`,
+        targetAudience: 'uids',
+        targetUids: [target.proposedByUid],
+        category: 'musician_proposal_feedback',
+      });
+    }
+  };
+
+  const rejectSongProposal = async (id: string) => {
+    if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'superadmin')) return;
+    if (isSundayProposal(id)) return rejectProposal(id);
+    const patch = { status: 'rejected' as const, updatedAt: new Date().toISOString() };
+    if (mode === 'firebase' && db) {
+      await updateDoc(doc(db, 'rehearsalSongs', id), patch);
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        rehearsalSongs: (prev.rehearsalSongs || []).map((rs) =>
+          rs.id === id ? { ...rs, ...patch } : rs
+        ),
+      }));
+    }
+    showToast('Propuesta descartada', 'info');
+  };
+
+  const toggleSongProposalVote = (id: string) =>
+    isSundayProposal(id) ? toggleProposalVote(id) : toggleRehearsalSongVote(id);
+
+  const deleteSongProposal = (id: string) =>
+    isSundayProposal(id) ? deleteProposal(id) : deleteRehearsalSong(id);
 
   const updateRehearsalSongDraft: AppContextValue['updateRehearsalSongDraft'] = async (
     id,
@@ -2996,7 +2992,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const promoteRehearsalSongToRepertoire = async (id: string, alsoAddToNextSunday = false) => {
+  const promoteRehearsalSongToRepertoire = async (id: string) => {
     if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'superadmin')) return;
     const target = (store.rehearsalSongs || []).find((s) => s.id === id);
     if (!target) return;
@@ -3025,51 +3021,143 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }));
     }
 
-    if (alsoAddToNextSunday) {
-      const serviceId = `${target.groupId}_${nextSundayISO}`;
-      const existingSvc = store.services.find(
-        (s) => s.id === serviceId || (s.groupId === target.groupId && s.date === nextSundayISO)
-      );
-      const nextSvc: ServicePlan = existingSvc
-        ? {
-            ...existingSvc,
-            items: [
-              ...existingSvc.items,
-              { songId: createdSong.id, key: target.suggestedKey, notes: 'Estreno' },
-            ],
-            updatedAt: now,
-          }
-        : {
-            id: serviceId,
-            groupId: target.groupId,
-            type: 'sunday',
-            date: nextSundayISO,
-            time: '10:00',
-            title: 'Culto Dominical',
-            items: [{ songId: createdSong.id, key: target.suggestedKey, notes: 'Estreno' }],
-            crew: emptyCrew(),
-            autoNotifyEnabled: true,
-            updatedAt: now,
-          };
-      await saveServicePlan(nextSvc);
-      showToast(`"${target.title}" agregada al repertorio y a la setlist de este domingo`);
-    } else {
-      showToast(`"${target.title}" aprobada e incorporada al repertorio oficial`);
-    }
+    showToast(`"${target.title}" ya está en el repertorio`);
 
     // #6 Personal feedback push to the proposing musician when their new song enters the repertoire
     if (target.proposedByUid && target.proposedByUid !== currentUser.uid) {
       void dispatchSmartNotification({
         groupId: target.groupId,
         title: 'Tu canción nueva entró al repertorio',
-        body: alsoAddToNextSunday
-          ? `"${target.title}" fue aprobada al repertorio y se estrena este domingo.`
-          : `"${target.title}" ya forma parte del repertorio oficial del grupo.`,
+        body: `"${target.title}" ya forma parte del repertorio oficial del grupo.`,
         targetAudience: 'uids',
         targetUids: [target.proposedByUid],
         category: 'musician_proposal_feedback',
       });
     }
+  };
+
+  const moveRehearsalToService: AppContextValue['moveRehearsalToService'] = async (
+    plan,
+    readyIds,
+    laterIds,
+    notify
+  ) => {
+    if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'superadmin')) {
+      return false;
+    }
+    const now = new Date().toISOString();
+    const open = rehearsalSongs.filter((rs) => rs.status === 'studying');
+    const ready = readyIds
+      .map((id) => open.find((rs) => rs.id === id))
+      .filter((rs) => rs !== undefined)
+      .filter((rs) => !missingForSetlist(rs, store.songs));
+    if (ready.length === 0) {
+      showToast('Esas canciones ya no están en el ensayo.', 'info');
+      return false;
+    }
+
+    // New songs enter the repertoire on their way to the setlist
+    const created: Song[] = [];
+    const rehearsed = ready.map((rs) => {
+      const saved = rs.kind === 'new_song' ? undefined : store.songs.find((x) => x.id === rs.songId);
+      if (saved) return { song: saved, key: rs.suggestedKey, isNew: false };
+      const song = stripUndefined<Song>({
+        id: makeId('song'),
+        groupId: rs.groupId,
+        title: rs.title,
+        artist: rs.artist,
+        originalKey: rs.suggestedKey,
+        tempo: rs.tempo,
+        bpm: rs.bpm,
+        youtubeUrl: rs.youtubeUrl,
+        rehearsalNotes: rs.rehearsalNotes,
+        lyricsChords: rs.lyricsChords,
+        timesPlayed: 0,
+        createdBy: currentUser.uid,
+        updatedAt: now,
+      });
+      created.push(song);
+      return { song, key: rs.suggestedKey, isNew: true };
+    });
+
+    // The latest version of the service: someone may have changed it with the sheet open
+    const saved = store.services.find((x) => x.id === plan.id);
+    const base = saved || plan;
+    const items = withRehearsed(base, rehearsed);
+    const updated: ServicePlan = { ...base, items, updatedAt: now };
+
+    const patches = new Map<string, Partial<RehearsalSong>>();
+    ready.forEach((rs, index) =>
+      patches.set(rs.id, {
+        status: rs.kind === 'new_song' ? 'promoted' : 'practiced',
+        songId: rehearsed[index].song.id,
+        updatedAt: now,
+      })
+    );
+    for (const rs of open.filter((x) => laterIds.includes(x.id))) {
+      patches.set(rs.id, {
+        rehearsalDate: turnAfter(rs, nextRehearsal),
+        postponedCount: Math.min(100, (rs.postponedCount || 0) + 1),
+        updatedAt: now,
+      });
+    }
+
+    if (mode === 'firebase' && db) {
+      // All or nothing, so that no song is left halfway between the rehearsal and the service
+      const batch = writeBatch(db);
+      for (const song of created) batch.set(doc(db, 'songs', song.id), song);
+      if (saved) batch.update(doc(db, 'services', saved.id), { items, updatedAt: now });
+      else batch.set(doc(db, 'services', updated.id), stripUndefined(updated));
+      for (const [id, patch] of patches) batch.update(doc(db, 'rehearsalSongs', id), patch);
+      try {
+        await untilSavedOrOffline(batch.commit());
+      } catch (err) {
+        console.warn('No se pudo armar la setlist:', err);
+        showToast('No se pudo guardar. Prueba de nuevo.', 'err');
+        return false;
+      }
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        songs: [...created, ...prev.songs],
+        services: saved
+          ? prev.services.map((x) => (x.id === updated.id ? updated : x))
+          : [...prev.services, updated],
+        rehearsalSongs: (prev.rehearsalSongs || []).map((rs) => ({ ...rs, ...patches.get(rs.id) })),
+      }));
+    }
+    showToast('Las canciones del ensayo ya están en la setlist');
+
+    const known = [...created, ...store.songs];
+    if (notify) {
+      const titles = items
+        .map((i) => [known.find((x) => x.id === i.songId)?.title, i.key])
+        .filter(([title]) => title)
+        .map(([title, key]) => `${title} (${key})`)
+        .slice(0, 5)
+        .join(' · ');
+      void dispatchSmartNotification({
+        groupId: updated.groupId,
+        title: `Setlist lista · ${updated.title} (${updated.date})`,
+        body: `Canciones (${items.length}): ${titles}. Ya puedes practicarlas en el Atril.`,
+        targetAudience: 'all',
+        category: 'all_setlist_published',
+      });
+      notifyLeadSingers(updated, items, known);
+    }
+    // #6 Personal feedback to whoever proposed a new song
+    for (const rs of ready) {
+      if (rs.kind !== 'new_song' || rs.proposedByUid === currentUser.uid) continue;
+      void dispatchSmartNotification({
+        groupId: rs.groupId,
+        title: 'Tu canción nueva entró al repertorio',
+        body: `"${rs.title}" se estrena en el servicio del ${updated.date}.`,
+        targetAudience: 'uids',
+        targetUids: [rs.proposedByUid],
+        category: 'musician_proposal_feedback',
+      });
+    }
+    return true;
   };
 
   const markRehearsalPracticeDone = async (id: string) => {
@@ -3093,12 +3181,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const target = (store.rehearsalSongs || []).find((s) => s.id === id);
     if (!target) return;
 
-    // Advance by 7 days from whichever is later: target.rehearsalDate or nextRehearsal.date
-    const baseISO =
-      target.rehearsalDate >= nextRehearsal.date ? target.rehearsalDate : nextRehearsal.date;
-    const d = parseISODate(baseISO);
-    d.setDate(d.getDate() + 7);
-    const nextDateISO = toISODate(d);
+    const nextDateISO = nextRehearsal.followingRehearsalDate;
     const nextCount = (target.postponedCount || 0) + 1;
     const now = new Date().toISOString();
 
@@ -3118,7 +3201,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ),
       }));
     }
-    showToast(`Pospuesta para el siguiente ensayo (${nextDateISO})`, 'info');
+    showToast('Queda para el próximo ensayo', 'info');
   };
 
   const deleteRehearsalSong = async (id: string) => {
@@ -3451,11 +3534,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         liveSession,
         broadcastLiveStage,
         stopLiveStage,
-        createProposal,
-        toggleProposalVote,
-        approveProposal,
-        rejectProposal,
-        deleteProposal,
+        songProposals,
+        acceptSongProposal,
+        rejectSongProposal,
+        toggleSongProposalVote,
+        deleteSongProposal,
         churchSettings,
         updateChurchSettings,
         notifications: visibleUserNotifications,
@@ -3480,6 +3563,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         toggleRehearsalSongStudied,
         setRehearsalAttendance,
         promoteRehearsalSongToRepertoire,
+        moveRehearsalToService,
         markRehearsalPracticeDone,
         postponeRehearsalSong,
         deleteRehearsalSong,

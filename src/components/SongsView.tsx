@@ -56,7 +56,7 @@ export function SongsView({
     songs,
     services,
     activeGroupId,
-    proposals,
+    songProposals,
     songEdits,
     saveSong,
     showToast,
@@ -208,8 +208,10 @@ export function SongsView({
     setSortBy('az');
   };
   const pendingNew = isAdmin
-    ? [...proposals, ...songEdits].filter(
-        (p) => p.status === 'pending' && (!activeGroupId || p.groupId === activeGroupId)
+    ? [...songProposals, ...songEdits].filter(
+        (p) =>
+          (p.status === 'proposed' || p.status === 'pending') &&
+          (!activeGroupId || p.groupId === activeGroupId)
       ).length
     : 0;
 

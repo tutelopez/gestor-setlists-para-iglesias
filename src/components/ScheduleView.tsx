@@ -187,7 +187,10 @@ export function ScheduleView({ target, onNavigate, onOpenSong }: ScheduleViewPro
           <ChevronLeft size={22} /> {cameFrom ? 'Historial' : 'Agenda'}
         </button>
         {target?.kind === 'rehearsal' ? (
-          <RehearsalDetail onOpenSong={onOpenSong} />
+          <RehearsalDetail
+            onOpenSong={onOpenSong}
+            onOpenService={(id) => onNavigate({ kind: 'service', id })}
+          />
         ) : target?.kind === 'history' ? (
           <HistoryView
             query={target.query}
