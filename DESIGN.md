@@ -12,7 +12,7 @@ Los dispositivos principales son **celulares y tablets**. Toda pantalla se dise�
 ## Visual (tokens en `src/index.css`)
 - **Letra**: Onest en todo; JetBrains Mono solo donde los acordes deben coincidir con la letra. Mínimo 0,9rem.
 - **Color**: superficies neutras, tinta para los controles y el naranja del logo para lo próximo y la acción principal. Como fondo, el naranja lleva texto oscuro (`--accent-on`); para texto o iconos se usa `--accent-text`. Los líderes pueden cambiar el color de la iglesia.
-- **Acordes** en naranja; **bajos (`/C#`)** en verde sobre fondo verde suave.
+- **Acordes** en naranja; **bajos (`/C#`)** en verde sobre fondo verde suave; **notas para el equipo dentro de la letra** en azul sobre fondo azul suave, con ícono (`.note-line`). Ese azul no se usa para otra cosa.
 - **Toque**: 44px o más. Listas de una sola superficie (`.list-group`), sin tarjetas dentro de tarjetas.
 
 ## Tamaños

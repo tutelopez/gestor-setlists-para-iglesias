@@ -246,6 +246,8 @@ export interface AppContextValue {
   saveSong: (song: Omit<Song, 'id' | 'createdBy' | 'updatedAt' | 'timesPlayed'> & { id?: string }) => Promise<Song>;
   deleteSong: (songId: string) => Promise<void>;
   updateSongKey: (songId: string, newKey: string) => Promise<void>;
+  /** Changes only the lyrics, from the latest saved version of them. */
+  updateSongLyrics: (songId: string, change: (lyricsChords: string) => string) => Promise<void>;
   importSongsBatch: (items: Array<{ title: string; artist: string; originalKey: string; tempo: SongTempo; lyricsChords: string }>) => Promise<number>;
 
   // Services / Setlists & Special Events
@@ -1574,6 +1576,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }));
     }
     showToast(`Tonalidad guardada en ${newKey}`);
+  };
+
+  const updateSongLyrics: AppContextValue['updateSongLyrics'] = async (songId, change) => {
+    const target = store.songs.find((s) => s.id === songId);
+    if (!target) return;
+    const patch = {
+      lyricsChords: change(target.lyricsChords),
+      updatedAt: new Date().toISOString(),
+    };
+    if (mode === 'firebase' && db) {
+      await updateDoc(doc(db, 'songs', songId), patch);
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        songs: prev.songs.map((s) => (s.id === songId ? { ...s, ...patch } : s)),
+      }));
+    }
   };
 
   const importSongsBatch: AppContextValue['importSongsBatch'] = async (items) => {
@@ -3142,6 +3161,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         saveSong,
         deleteSong,
         updateSongKey,
+        updateSongLyrics,
         importSongsBatch,
         saveServicePlan,
         replaceLeadVocal,

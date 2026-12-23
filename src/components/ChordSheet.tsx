@@ -1,5 +1,6 @@
-import React from 'react';
-import { isChordToken, type ParsedLine } from '../lib/chords';
+import { StickyNote } from 'lucide-react';
+import type { KeyboardEvent } from 'react';
+import { isChordToken, splitNoteChords, type ParsedLine, type SongNote } from '../lib/chords';
 
 export function renderChordToken(token: string, keyPrefix: string) {
   if (!isChordToken(token)) return token;
@@ -18,12 +19,29 @@ export function renderChordToken(token: string, keyPrefix: string) {
   );
 }
 
-/** Keeps a chord line with its lyric, and a section title with its first lines, in one column. */
+function NoteLine({ note }: { note: SongNote }) {
+  return (
+    <div className="note-line" role="note" aria-label={`Nota: ${note.text}`}>
+      <StickyNote size="1.1em" aria-hidden />
+      <span>
+        {(note.fixed ? [{ text: note.text, chord: false }] : splitNoteChords(note.text)).map(
+          (part, idx) => (part.chord ? <strong key={idx}>{part.text}</strong> : part.text)
+        )}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * Keeps in one column a chord line with its lyric, a section title with its first lines, and a
+ * note with what it is about.
+ */
 function groupLines(lines: ParsedLine[]): number[][] {
   const groups: number[][] = [];
   lines.forEach((line, idx) => {
     const previous = lines[idx - 1]?.type;
-    const joins = previous === 'section' || (previous === 'chord' && line.type !== 'section');
+    const joins =
+      previous === 'section' || previous === 'note' || (previous === 'chord' && line.type !== 'section' && line.type !== 'note');
     if (joins && groups.length > 0) groups[groups.length - 1].push(idx);
     else groups.push([idx]);
   });
@@ -34,19 +52,45 @@ interface ChordSheetProps {
   lines: ParsedLine[];
   fontSize?: number;
   twoColumns?: boolean;
+  /** Makes every line a button, to choose where a note goes or which one to change. */
+  onPickLine?: (line: ParsedLine) => void;
 }
 
-export function ChordSheet({ lines, fontSize = 15, twoColumns = false }: ChordSheetProps) {
+export function ChordSheet({ lines, fontSize = 15, twoColumns = false, onPickLine }: ChordSheetProps) {
+  const pickProps = (idx: number) => {
+    const line = lines[idx];
+    if (!onPickLine || line.type === 'blank') return {};
+    // A note over a lyric goes above its chords, so that it doesn't separate them
+    const target = line.type === 'lyric' && lines[idx - 1]?.type === 'chord' ? lines[idx - 1] : line;
+    const pick = () => onPickLine(target);
+    return {
+      role: 'button',
+      tabIndex: 0,
+      onClick: pick,
+      onKeyDown: (e: KeyboardEvent) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        pick();
+      },
+    };
+  };
   return (
-    <pre className={`chord-sheet ${twoColumns ? 'two-col' : ''}`} style={{ fontSize }}>
+    <pre className={`chord-sheet ${twoColumns ? 'two-col' : ''} ${onPickLine ? 'picking' : ''}`} style={{ fontSize }}>
       {groupLines(lines).map((group) => (
         <div key={group[0]} style={{ breakInside: 'avoid' }}>
           {group.map((idx) => {
             const line = lines[idx];
+            if (line.note) {
+              return (
+                <div key={idx} {...pickProps(idx)}>
+                  <NoteLine note={line.note} />
+                </div>
+              );
+            }
             if (line.type === 'chord') {
               const parts = line.text.split(/(\s+)/);
               return (
-                <div key={idx} className="chord-line">
+                <div key={idx} className="chord-line" {...pickProps(idx)}>
                   {parts.map((part, pIdx) =>
                     part.trim() ? renderChordToken(part, `${idx}-${pIdx}`) : part
                   )}
@@ -54,7 +98,11 @@ export function ChordSheet({ lines, fontSize = 15, twoColumns = false }: ChordSh
               );
             }
             return (
-              <div key={idx} className={line.type === 'section' ? 'section-line' : 'lyric-line'}>
+              <div
+                key={idx}
+                className={line.type === 'section' ? 'section-line' : 'lyric-line'}
+                {...pickProps(idx)}
+              >
                 {line.text || ' '}
               </div>
             );

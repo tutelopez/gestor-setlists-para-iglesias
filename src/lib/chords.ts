@@ -97,6 +97,10 @@ export function normalizeChordPro(text: string): string {
   const inlineChordRe = /\[([A-G](?:#|b)?[^\]]*)\]/g;
 
   for (const line of lines) {
+    if (parseNoteLine(line)) {
+      out.push(line);
+      continue;
+    }
     const matches = [...line.matchAll(inlineChordRe)];
     if (matches.length > 0 && matches.some((m) => isChordToken(m[1]))) {
       let chordLine = '';
@@ -120,18 +124,91 @@ export function normalizeChordPro(text: string): string {
   return out.join('\n');
 }
 
-export interface ParsedLine {
-  type: 'chord' | 'section' | 'lyric' | 'blank';
+/**
+ * A note for the band is one more line of the lyrics, so it is saved, proposed and backed up with
+ * the song: `{nota: Arreglo A-B-C}`. Its chords follow the key, unless it is `{nota fija: ...}`.
+ */
+export interface SongNote {
   text: string;
+  fixed: boolean;
+}
+
+const NOTE_LINE_RE = /^\{nota(\s+fija)?\s*:\s*(.*\S)\s*\}$/i;
+
+export function parseNoteLine(line: string): SongNote | null {
+  const match = line.trim().match(NOTE_LINE_RE);
+  return match ? { text: match[2], fixed: Boolean(match[1]) } : null;
+}
+
+export function formatNoteLine(note: SongNote): string {
+  return `{nota${note.fixed ? ' fija' : ''}: ${note.text.replace(/\s+/g, ' ').trim()}}`;
+}
+
+/**
+ * Splits a note into plain text and chords. A single letter alone is a word ("A la cuenta de 3")
+ * and only counts as a chord next to another one ("A-B-C").
+ */
+export function splitNoteChords(text: string): { text: string; chord: boolean }[] {
+  const parts = text.split(/(\s*[-–—|,>→]\s*|\s+)/);
+  const isChord = (idx: number) => isChordToken(parts[idx] ?? '');
+  return parts
+    .map((part, idx) => ({
+      text: part,
+      chord:
+        idx % 2 === 0 &&
+        isChord(idx) &&
+        (!/^[(]?[A-G][).:;]*$/.test(part) || isChord(idx - 2) || isChord(idx + 2)),
+    }))
+    .filter((part) => part.text);
+}
+
+export function transposeNoteText(text: string, semitones: number, useFlats = false): string {
+  return splitNoteChords(text)
+    .map((part) => (part.chord ? transposeChord(part.text, semitones, useFlats) : part.text))
+    .join('');
+}
+
+export function prefersFlats(key?: string): boolean {
+  return key ? FLAT_PREFERRED_KEYS.has(key) : false;
+}
+
+/** Adds a note above a line of the lyrics, or at the end when the line doesn't exist. */
+export function insertNote(rawText: string, lineIndex: number, note: SongNote): string {
+  const lines = rawText.split('\n');
+  lines.splice(lineIndex, 0, formatNoteLine(note));
+  return lines.join('\n');
+}
+
+/** Changes the note in a line, or removes it when there is no new note. */
+export function replaceNote(rawText: string, lineIndex: number, note: SongNote | null): string {
+  const lines = rawText.split('\n');
+  if (!parseNoteLine(lines[lineIndex] ?? '')) return rawText;
+  lines.splice(lineIndex, 1, ...(note ? [formatNoteLine(note)] : []));
+  return lines.join('\n');
+}
+
+export interface ParsedLine {
+  type: 'chord' | 'section' | 'lyric' | 'blank' | 'note';
+  /** As it is saved in the song: joining the lines gives back the lyrics. */
+  text: string;
+  /** Line of the original text it comes from. */
+  source: number;
+  note?: SongNote;
 }
 
 export function parseAndTransposeLyrics(rawText: string, semitones: number, targetKey?: string): ParsedLine[] {
-  const normalized = normalizeChordPro(rawText || '');
-  const useFlats = targetKey ? FLAT_PREFERRED_KEYS.has(targetKey) : false;
+  const useFlats = prefersFlats(targetKey);
 
-  return normalized.split('\n').map((line) => {
+  const parseLine = (line: string): Omit<ParsedLine, 'source'> => {
     const trimmed = line.trim();
     if (!trimmed) return { type: 'blank', text: '' };
+    const saved = parseNoteLine(line);
+    if (saved) {
+      const note = saved.fixed
+        ? saved
+        : { ...saved, text: transposeNoteText(saved.text, semitones, useFlats) };
+      return { type: 'note', text: formatNoteLine(note), note };
+    }
     if (
       /^\[.+\]$/.test(trimmed) ||
       /^(intro|verso|estrofa|coro|pre-?coro|puente|bridge|outro|final|interludio|tag|instrumental)(\s*\d*)?:?$/i.test(trimmed)
@@ -145,7 +222,14 @@ export function parseAndTransposeLyrics(rawText: string, semitones: number, targ
       return { type: 'chord', text: transposed };
     }
     return { type: 'lyric', text: line };
-  });
+  };
+
+  return (rawText || '').split('\n').flatMap((raw, source) =>
+    // One line with the chords inside becomes two
+    normalizeChordPro(raw)
+      .split('\n')
+      .map((line) => ({ ...parseLine(line), source }))
+  );
 }
 
 // Diatonic chord sets for key estimation
