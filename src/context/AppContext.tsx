@@ -9,14 +9,27 @@ import {
   updateProfile,
 } from 'firebase/auth';
 import {
+  arrayRemove,
+  arrayUnion,
+  clearIndexedDbPersistence,
   collection,
-  deleteDoc,
+  disableNetwork,
   doc,
+  enableNetwork,
+  FieldPath,
   getDoc,
+  getDocFromCache,
   onSnapshot,
-  setDoc,
-  updateDoc,
+  terminate,
+  waitForPendingWrites,
 } from 'firebase/firestore';
+import {
+  deleteDoc,
+  onWriteOverdue,
+  setDoc,
+  setWritesOffline,
+  updateDoc,
+} from '../lib/firestoreWrites';
 import { liveSessionRemainingMs } from '../lib/live';
 import { auth, db, googleProvider, isFirebaseConfigured } from '../lib/firebase';
 import { buildSeedData, SUPERADMIN_EMAIL } from '../lib/seed';
@@ -187,9 +200,15 @@ export interface RegisterPayload {
   requestedGroupId?: string;
 }
 
+/** Without the server for this long, the app says so. */
+const OFFLINE_NOTICE_DELAY_MS = 4000;
+const RECONNECT_EVERY_MS = 20000;
+
 export interface AppContextValue {
   mode: 'firebase' | 'demo';
   loading: boolean;
+  /** No connection to the server: the app shows what this device saved. */
+  offline: boolean;
   currentUser: UserProfile | null;
   users: UserProfile[];
   groups: WorshipGroup[];
@@ -414,6 +433,9 @@ function emptyCrew(): Record<string, string> {
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const mode = isFirebaseConfigured ? 'firebase' : 'demo';
   const [loading, setLoading] = useState(true);
+  const [browserOffline, setBrowserOffline] = useState(() => !navigator.onLine);
+  const [serverUnreachable, setServerUnreachable] = useState(false);
+  const offline = mode === 'firebase' && (browserOffline || serverUnreachable);
   const [store, setStore] = useState<LocalStore>(() =>
     isFirebaseConfigured
       ? { users: [], groups: [], songs: [], services: [], proposals: [] }
@@ -534,6 +556,54 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, [mode, store]);
 
+  useEffect(() => {
+    const update = () => setBrowserOffline(!navigator.onLine);
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    return () => {
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
+    };
+  }, []);
+
+  useEffect(() => setWritesOffline(offline), [offline]);
+  useEffect(() => onWriteOverdue(setServerUnreachable), []);
+
+  // Firestore waits longer and longer between attempts, up to a minute; during a service
+  // that is too long, so this starts the connection again
+  useEffect(() => {
+    const database = db;
+    if (!serverUnreachable || browserOffline || !database) return;
+    const id = window.setInterval(() => {
+      void disableNetwork(database)
+        .then(() => enableNetwork(database))
+        .catch(() => {});
+    }, RECONNECT_EVERY_MS);
+    return () => window.clearInterval(id);
+  }, [serverUnreachable, browserOffline]);
+
+  // The device can have Wi-Fi while the server is down: the settings document, which anyone
+  // can read, tells whether what we see comes from the server or from this device
+  useEffect(() => {
+    if (mode !== 'firebase' || !db) return;
+    let timer: number | undefined;
+    const unsub = onSnapshot(
+      doc(db, 'churchSettings', 'default'),
+      { includeMetadataChanges: true },
+      (snap) => {
+        window.clearTimeout(timer);
+        if (!snap.metadata.fromCache) setServerUnreachable(false);
+        // Every start and reconnection passes through the saved copy for a moment
+        else timer = window.setTimeout(() => setServerUnreachable(true), OFFLINE_NOTICE_DELAY_MS);
+      },
+      () => {}
+    );
+    return () => {
+      window.clearTimeout(timer);
+      unsub();
+    };
+  }, [mode]);
+
   // 1) Firebase Auth listener
   useEffect(() => {
     if (mode !== 'firebase' || !auth || !db) {
@@ -551,7 +621,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       try {
         const userRef = doc(db!, 'users', fbUser.uid);
-        const snap = await getDoc(userRef);
+        // The saved profile opens the app at once, even offline; the listener below updates it
+        const saved = await getDocFromCache(userRef).catch(() => null);
+        const snap = saved?.exists() ? saved : await getDoc(userRef);
         if (!snap.exists()) {
           const profile = stripUndefined<UserProfile>({
             uid: fbUser.uid,
@@ -1234,8 +1306,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = async () => {
-    if (mode === 'firebase' && auth) {
+    if (mode === 'firebase' && auth && db) {
+      const allSent =
+        !offline &&
+        (await Promise.race([
+          waitForPendingWrites(db).then(() => true, () => false),
+          new Promise<boolean>((resolve) => window.setTimeout(() => resolve(false), 3000)),
+        ]));
       await signOut(auth);
+      if (allSent) {
+        // Nothing of this person stays on a shared tablet. Firestore needs a reload after this
+        try {
+          await terminate(db);
+          await clearIndexedDbPersistence(db);
+        } catch (err) {
+          console.warn('No se pudo borrar la copia guardada:', err);
+        }
+        window.location.reload();
+        return;
+      }
     }
     setCurrentUserUid(null);
     try {
@@ -1814,10 +1903,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const now = new Date().toISOString();
 
     if (mode === 'firebase' && db) {
-      await updateDoc(doc(db, 'services', serviceId), {
-        crewConfirmations: nextConfirmations,
-        updatedAt: now,
-      });
+      // Only these answers: one sent late, after being offline, must not undo the others
+      await updateDoc(
+        doc(db, 'services', serviceId),
+        'updatedAt',
+        now,
+        ...roles.flatMap((r) => [new FieldPath('crewConfirmations', r), status])
+      );
     } else {
       setStore((prev) => ({
         ...prev,
@@ -1868,6 +1960,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     serviceId,
   }) => {
     if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'superadmin')) return;
+    // Queued now, it would put the team "en vivo" hours later, when this device reconnects
+    if (offline) return;
     const gid = activeGroupId || store.groups[0]?.id;
     if (!gid) return;
     const session = stripUndefined<LiveSession>({
@@ -1982,7 +2076,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       : [...currentVotes, currentUser.uid];
 
     if (mode === 'firebase' && db) {
-      await updateDoc(doc(db, 'proposals', proposalId), { votes: nextVotes });
+      await updateDoc(doc(db, 'proposals', proposalId), {
+        votes: hasVoted ? arrayRemove(currentUser.uid) : arrayUnion(currentUser.uid),
+      });
     } else {
       setStore((prev) => ({
         ...prev,
@@ -2480,7 +2576,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const now = new Date().toISOString();
 
     if (mode === 'firebase' && db) {
-      await updateDoc(doc(db, 'rehearsalSongs', id), { votes: nextVotes, updatedAt: now });
+      await updateDoc(doc(db, 'rehearsalSongs', id), {
+        votes: cur.includes(currentUser.uid)
+          ? arrayRemove(currentUser.uid)
+          : arrayUnion(currentUser.uid),
+        updatedAt: now,
+      });
     } else {
       setStore((prev) => ({
         ...prev,
@@ -2504,7 +2605,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     if (mode === 'firebase' && db) {
       await updateDoc(doc(db, 'rehearsalSongs', id), {
-        studiedByUids: nextStudied,
+        studiedByUids: hasStudied ? arrayRemove(currentUser.uid) : arrayUnion(currentUser.uid),
         updatedAt: now,
       });
     } else {
@@ -2543,11 +2644,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     if (mode === 'firebase' && db) {
       if (existingCfg) {
-        await updateDoc(doc(db, 'rehearsalConfigs', gid), {
-          attendanceDate: nextRehearsal.date,
-          attendance: nextAttendance,
-          updatedAt: now,
-        });
+        const cfgRef = doc(db, 'rehearsalConfigs', gid);
+        if (existingCfg.attendanceDate === nextRehearsal.date) {
+          await updateDoc(cfgRef, 'updatedAt', now, new FieldPath('attendance', currentUser.uid), entry);
+        } else {
+          await updateDoc(cfgRef, {
+            attendanceDate: nextRehearsal.date,
+            attendance: nextAttendance,
+            updatedAt: now,
+          });
+        }
       } else {
         const initCfg = stripUndefined<RehearsalConfig>({
           groupId: gid,
@@ -3006,6 +3112,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       value={{
         mode,
         loading,
+        offline,
         currentUser,
         users: store.users,
         groups: store.groups,

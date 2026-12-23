@@ -107,7 +107,7 @@ Combina **notificaciones en la campana en tiempo real** (`notifications/{notifId
 
 ### 7. PWA Instalable (Android & iOS) y Diseño Mobile-First
 - **Opción Instalar App** en Configuración (`AdminDashboard.tsx` + `lib/pwa.ts`): instalación nativa en 1 toque en Android (`beforeinstallprompt`) y guía paso a paso para iPhone/iPad (Safari → Compartir → Agregar a inicio).
-- Service Worker (`public/sw.js`, actualmente `CACHE_NAME = 'ipc-setlists-v6'`) y `public/manifest.webmanifest`.
+- Service Worker (`public/sw.js`, actualmente `CACHE_NAME = 'ipc-setlists-v7'`) y `public/manifest.webmanifest`.
 - Modo Oscuro (Escenario) / Claro (Día) / Auto, sincronizado con `<meta name="color-scheme">`.
 - Sistema visual documentado en `DESIGN.md`: celulares y tablets (vertical y horizontal) como dispositivos principales.
 
@@ -244,6 +244,10 @@ npm run build     # Ejecuta `tsc -b && vite build` (debe pasar con 0 errores)
 
 ### 4. Caché PWA (Service Worker)
 - Cuando hagas cambios visibles en producción, incrementa `CACHE_NAME` en `public/sw.js` (ej. de `ipc-setlists-v5` a `ipc-setlists-v6`) para que las PWAs instaladas en Android/iOS refresquen los archivos automáticamente.
+
+- La app abre sin conexión: `sw.js` guarda la página y sus archivos, y Firestore guarda los datos en el dispositivo (`src/lib/firebase.ts`).
+- Para guardar datos usa `setDoc`, `updateDoc` y `deleteDoc` de `src/lib/firestoreWrites.ts`, no los de Firebase: sin conexión, los de Firebase dejan la pantalla esperando.
+- Un cambio hecho sin conexión puede llegar horas después. Guarda solo el campo que cambió (`FieldPath`, `arrayUnion`), no el mapa o la lista completos, para no borrar lo que otros guardaron mientras tanto.
 
 ### 5. Despliegue a Producción
 1. **Frontend + Reglas Firestore (Firebase)**:

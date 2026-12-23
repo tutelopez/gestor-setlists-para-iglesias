@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ChevronRight, Crown, Eye, EyeOff, Music, ShieldCheck, Users } from 'lucide-react';
+import { OfflineBar } from './OfflineBar';
 import { useApp } from '../context/AppContext';
 import { CREW_ROLES } from '../types';
 
@@ -97,6 +98,8 @@ export function AuthGate() {
             <span className="pill pill-ok">Invitación activa para unirte al equipo</span>
           )}
         </div>
+
+        <OfflineBar>Para iniciar sesión necesitas internet.</OfflineBar>
 
         {!selectedRole ? (
           <div className="stack">

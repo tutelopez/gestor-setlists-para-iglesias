@@ -1334,6 +1334,22 @@ dialog::backdrop {
   background: var(--accent-soft);
 }
 
+/* Same words and place everywhere: the person must notice it, not decode it */
+.offline-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: 0.9375rem;
+}
+
+.offline-bar svg {
+  flex-shrink: 0;
+}
+
 .live-dot {
   width: 9px;
   height: 9px;

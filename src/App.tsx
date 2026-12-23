@@ -4,6 +4,7 @@ import { serviceIdFromUrl } from './lib/whatsapp';
 import { AppProvider, useApp } from './context/AppContext';
 import { AuthGate } from './components/AuthGate';
 import { Header, type AppTab } from './components/Header';
+import { OfflineBar } from './components/OfflineBar';
 import { HomeView } from './components/HomeView';
 import { AdminDashboard } from './components/AdminDashboard';
 import { SongsView, type SongsSection } from './components/SongsView';
@@ -14,6 +15,7 @@ import type { Song } from './types';
 function MainShell() {
   const {
     loading,
+    offline,
     currentUser,
     songs,
     services,
@@ -162,7 +164,7 @@ function MainShell() {
   };
 
   const liveSong = liveSession?.active ? songs.find((s) => s.id === liveSession.songId) : null;
-  const showLiveBanner = Boolean(liveSession?.active && liveSong && !openSong);
+  const showLiveBanner = Boolean(liveSession?.active && liveSong && !openSong && !offline);
   const isLeadingLive = Boolean(liveSession?.active && liveSession.leaderUid === currentUser.uid);
 
   if (openSong && openSongState) {
@@ -200,6 +202,9 @@ function MainShell() {
       <Header activeTab={activeTab} onSelectTab={handleSelectTab} />
 
       <main className="app-main stack">
+        <OfflineBar>
+          Ves lo último guardado en este dispositivo. Tus cambios se envían cuando vuelva.
+        </OfflineBar>
         {showLiveBanner && liveSession && liveSong && (
           <div className="live-bar no-print">
             <div className="row-wrap" style={{ flex: 1, minWidth: 0, flexWrap: 'nowrap' }}>
