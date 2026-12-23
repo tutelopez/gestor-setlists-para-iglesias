@@ -67,7 +67,7 @@ service cloud.firestore {
     //   - date: string (required, ISO 8601 / YYYY-MM-DD, <= 64 chars)
     //   - title: string (required, 1..150 chars)
     //   - notes: string | null (optional, <= 5000 chars)
-    //   - items: list<{songId, key, leadVocal?, notes?}> (required, <= 100 items)
+    //   - items: list<{songId, key, leadVocal?, order?, notes?}> (required, <= 100 items)
     //   - crew: map (required, <= 50 entries)
     //   - crewConfirmations: map | null (optional, <= 50 entries)
     //   - type: string | null (optional, enum: 'sunday' | 'event')
@@ -234,6 +234,15 @@ service cloud.firestore {
     //   - reviewedByUid: string | null (optional, <= 128 chars)
     //   - reviewedAt: string | null (optional, ISO 8601 / YYYY-MM-DD or empty, <= 64 chars)
     //   - createdAt: string (required, immutable, ISO 8601 / YYYY-MM-DD, <= 64 chars)
+    //
+    // Collection: personalNotes (private: only the person who wrote them)
+    // Document ID: {uid}_{songId}
+    // Fields:
+    //   - id: string (required, matches doc ID)
+    //   - uid: string (required, the author)
+    //   - songId: string (required, 1..128 chars)
+    //   - notes: list<{id, text, fixed, key, line, anchor}> (required, <= 200 items)
+    //   - updatedAt: string (required, ISO 8601 / YYYY-MM-DD, <= 64 chars)
     //
     // ===============================================================
 
@@ -768,6 +777,17 @@ service cloud.firestore {
              isValidDateOrIsoString(data.createdAt);
     }
 
+    function isValidPersonalNotes(data, docId) {
+      return hasOnlyAllowedFields(data, ['id', 'uid', 'songId', 'notes', 'updatedAt']) &&
+             hasRequiredFields(data, ['id', 'uid', 'songId', 'notes', 'updatedAt']) &&
+             isNonEmptyString(data.uid, 128) &&
+             isNonEmptyString(data.songId, 128) &&
+             data.id == docId &&
+             docId == data.uid + '_' + data.songId &&
+             isValidList(data.notes, 200) &&
+             isValidDateOrIsoString(data.updatedAt);
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -1100,6 +1120,16 @@ service cloud.firestore {
                        (isApprovedUser() &&
                         resource.data.proposedByUid == request.auth.uid &&
                         resource.data.status == 'pending');
+    }
+
+    // 13. Personal notes: nobody else can read them, not even leaders.
+    match /personalNotes/{noteId} {
+      allow read, delete: if isApprovedUser() &&
+                             resource.data.uid == request.auth.uid;
+
+      allow create, update: if isApprovedUser() &&
+                               request.resource.data.uid == request.auth.uid &&
+                               isValidPersonalNotes(request.resource.data, noteId);
     }
 
     // Default deny all other paths

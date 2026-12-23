@@ -75,7 +75,27 @@ export interface ServiceSongItem {
   songId: string;
   key: string;
   leadVocal?: string; // Who sings it in this service
+  order?: string[]; // Parts as they are played in this service, e.g. ["Verso 1", "Coro", "Coro"]
   notes?: string;
+}
+
+/** A note that only the person who wrote it can read. */
+export interface PersonalNote {
+  id: string;
+  text: string;
+  fixed: boolean; // Its letters are not chords, so they stay the same in every key
+  key: string; // Key in which its chords are written
+  line: number; // Line of the lyrics it is above
+  anchor: string; // Words of that line, to find it again if the lyrics change
+}
+
+/** One person's notes on one song. */
+export interface PersonalSongNotes {
+  id: string; // `${uid}_${songId}`
+  uid: string;
+  songId: string;
+  notes: PersonalNote[];
+  updatedAt: string;
 }
 
 export type ServiceType = 'sunday' | 'event';

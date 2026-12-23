@@ -25,6 +25,7 @@ import {
   searchFreeLyricsApi,
   type ExternalLyricsResult,
 } from '../lib/chords';
+import { audioLabel, parseReferenceAudio } from '../lib/audio';
 import { formatLongDate } from '../lib/dates';
 import { MUSICAL_KEYS, type RehearsalSong, type SongTempo } from '../types';
 import { openStudySong } from '../lib/studySong';
@@ -239,8 +240,9 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
   const optionsOf = (rs: RehearsalSong): SheetAction[] => {
     const isNew = rs.kind === 'new_song';
     const actions: SheetAction[] = [];
-    if (rs.youtubeUrl) {
-      actions.push({ icon: ExternalLink, title: 'Escuchar en YouTube', href: rs.youtubeUrl });
+    const audio = parseReferenceAudio(rs.youtubeUrl);
+    if (audio) {
+      actions.push({ icon: ExternalLink, title: audioLabel(audio), href: audio.href });
     }
     if (isAdmin && isNew) {
       actions.push(

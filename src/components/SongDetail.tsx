@@ -7,6 +7,8 @@ import {
   Ellipsis,
   ExternalLink,
   GitPullRequest,
+  Headphones,
+  ListOrdered,
   Minus,
   Pause,
   Play,
@@ -18,6 +20,7 @@ import {
   Sparkles,
   StickyNote,
   Trash2,
+  UserRound,
   Volume2,
   VolumeX,
   Wand2,
@@ -38,11 +41,16 @@ import {
   type ParsedLine,
   type SongNote,
 } from '../lib/chords';
-import { MUSICAL_KEYS, type ServiceSongItem, type Song } from '../types';
+import { audioLabel, hasVersion, parseReferenceAudio } from '../lib/audio';
+import { anchorOf, END_OF_SONG, withPersonalNotes } from '../lib/personalNotes';
+import { applySongOrder, describeOrder } from '../lib/songOrder';
+import { MUSICAL_KEYS, type PersonalNote, type ServiceSongItem, type Song } from '../types';
 import { ChordSheet, renderChordToken } from './ChordSheet';
 import { InsertNoteButton, NoteSheet } from './SongNotes';
 import { ActionSheet, type SheetAction } from './Sheet';
 import { LeadPill } from './SongRow';
+import { SongAudioSheet } from './SongAudioSheet';
+import { SongOrderSheet } from './SongOrderSheet';
 
 export interface StageQueueContext {
   serviceId?: string;
@@ -78,8 +86,13 @@ export function SongDetail({
     currentUser,
     offline,
     songs,
+    services,
     updateSongKey,
     updateSongLyrics,
+    saveSongAudio,
+    saveSongOrder,
+    personalNotes,
+    savePersonalNotes,
     deleteSong,
     liveSession,
     broadcastLiveStage,
@@ -115,14 +128,25 @@ export function SongDetail({
   const [twoColumns, setTwoColumns] = useState(() => window.innerWidth >= 1000);
   const [showSettings, setShowSettings] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
-  // Notes in the lyrics: first the leader picks a line, then writes. `note` is the one to change
-  const [pickingNote, setPickingNote] = useState(false);
-  const [noteDraft, setNoteDraft] = useState<{ line: number; note?: SongNote } | null>(null);
+  // Notes in the lyrics, for the team or for oneself: first pick a line, then write. `note` (or
+  // `personal`) is the one to change
+  const [pickingNote, setPickingNote] = useState<'team' | 'personal' | null>(null);
+  const [noteDraft, setNoteDraft] = useState<{
+    line: number;
+    note?: SongNote;
+    personal?: PersonalNote;
+  } | null>(null);
+  const [showOrderSheet, setShowOrderSheet] = useState(false);
+  const [showAudioSheet, setShowAudioSheet] = useState(false);
+  const [showWholeSong, setShowWholeSong] = useState(false);
   const [noteSongId, setNoteSongId] = useState(song.id);
   if (noteSongId !== song.id) {
     setNoteSongId(song.id);
-    setPickingNote(false);
+    setPickingNote(null);
     setNoteDraft(null);
+    setShowOrderSheet(false);
+    setShowAudioSheet(false);
+    setShowWholeSong(false);
   }
 
   // Visual Metronome + Tap Tempo
@@ -163,6 +187,29 @@ export function SongDetail({
     () => parseAndTransposeLyrics(song.lyricsChords, displayedSemitones, displayedKey),
     [song.lyricsChords, displayedSemitones, displayedKey]
   );
+
+  // The saved service, and not the queue, so that a change of the leader is seen at once
+  const queuedItem = queue?.items[queue.index];
+  const service = queue?.serviceId ? services.find((s) => s.id === queue.serviceId) : undefined;
+  const savedItem = queue ? service?.items[queue.index] : undefined;
+  const serviceItem = savedItem?.songId === song.id ? savedItem : queuedItem;
+  const order = serviceItem?.songId === song.id ? serviceItem.order : undefined;
+  const usesOrder = Boolean(order?.length) && !showWholeSong;
+
+  const myNotes = useMemo(
+    () => personalNotes.find((entry) => entry.songId === song.id)?.notes || [],
+    [personalNotes, song.id]
+  );
+
+  const sheetLines = useMemo(() => {
+    const lines =
+      pickingNote === 'team'
+        ? parsedLines
+        : withPersonalNotes(parsedLines, myNotes, displayedKey);
+    return usesOrder ? applySongOrder(lines, order) : lines;
+  }, [parsedLines, myNotes, displayedKey, pickingNote, usesOrder, order]);
+
+  const audio = parseReferenceAudio(song.youtubeUrl);
 
   const analysis = useMemo(() => analyzeSong(song.lyricsChords), [song.lyricsChords]);
 
@@ -278,14 +325,62 @@ export function SongDetail({
             : lyrics
       );
       setNoteDraft(null);
-      setPickingNote(false);
+      setPickingNote(null);
       showToast(note ? 'Nota guardada en la canción' : 'Nota borrada');
     } catch {
       showToast('No se pudo guardar la nota', 'err');
     }
   };
 
-  const pickNoteLine = (line: ParsedLine) => setNoteDraft({ line: line.source, note: line.note });
+  const savePersonalNote = async (note: SongNote | null) => {
+    if (!noteDraft) return;
+    const { line, personal } = noteDraft;
+    const others = myNotes.filter((n) => n.id !== personal?.id);
+    const saved: PersonalNote | null = note && {
+      line,
+      anchor: line >= END_OF_SONG ? '' : anchorOf(parsedLines, line),
+      ...personal,
+      id: personal?.id || `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`,
+      text: note.text.replace(/\s+/g, ' ').trim(),
+      fixed: note.fixed,
+      key: displayedKey,
+    };
+    try {
+      await savePersonalNotes(song.id, saved ? [...others, saved] : others);
+      setNoteDraft(null);
+      setPickingNote(null);
+      showToast(note ? 'Nota guardada. Solo la ves tú' : 'Nota borrada');
+    } catch {
+      showToast('No se pudo guardar la nota', 'err');
+    }
+  };
+
+  const pickNoteLine = (line: ParsedLine) => {
+    if (pickingNote === 'team') setNoteDraft({ line: line.source, note: line.note });
+    else setNoteDraft({ line: line.source, personal: line.personal, note: line.personal && line.note });
+  };
+
+  const handleSaveOrder = async (nextOrder?: string[]) => {
+    if (!queue?.serviceId) return;
+    try {
+      await saveSongOrder(queue.serviceId, queue.index, nextOrder);
+      setShowOrderSheet(false);
+      setShowWholeSong(false);
+      showToast(nextOrder ? 'Orden guardado para este servicio' : 'Se toca como está escrita');
+    } catch {
+      showToast('No se pudo guardar el orden', 'err');
+    }
+  };
+
+  const handleSaveAudio = async (link: string) => {
+    try {
+      await saveSongAudio(song.id, link);
+      setShowAudioSheet(false);
+      showToast(link ? 'Audio de referencia guardado' : 'Audio de referencia quitado');
+    } catch {
+      showToast('No se pudo guardar el audio', 'err');
+    }
+  };
 
   const handleDelete = async () => {
     if (!window.confirm(`¿Eliminar "${song.title}" del repertorio?`)) return;
@@ -346,8 +441,27 @@ export function SongDetail({
   const isLive = Boolean(liveSession?.active && liveSession.leaderUid !== currentUser?.uid);
 
   const menu: SheetAction[] = [];
-  if (song.youtubeUrl) {
-    menu.push({ icon: ExternalLink, title: 'Escuchar en YouTube', href: song.youtubeUrl });
+  if (audio) {
+    menu.push({ icon: ExternalLink, title: audioLabel(audio), href: audio.href });
+  }
+  if (isRepertoireSong && song.lyricsChords?.trim()) {
+    menu.push({
+      icon: UserRound,
+      title: 'Mis notas',
+      detail: 'Agregar, editar o borrar notas que solo ves tú',
+      run: () => {
+        setAutoScroll(false);
+        setPickingNote('personal');
+      },
+    });
+  }
+  if (isAdmin && savedItem?.songId === song.id) {
+    menu.push({
+      icon: ListOrdered,
+      title: 'Orden de las partes',
+      detail: 'Solo para este servicio, la canción no cambia',
+      run: () => setShowOrderSheet(true),
+    });
   }
   if (isAdmin && isRepertoireSong && song.lyricsChords?.trim()) {
     menu.push({
@@ -356,7 +470,7 @@ export function SongDetail({
       detail: 'Agregar, editar o borrar notas para el equipo',
       run: () => {
         setAutoScroll(false);
-        setPickingNote(true);
+        setPickingNote('team');
       },
     });
   }
@@ -377,6 +491,12 @@ export function SongDetail({
     },
   });
   if (isAdmin && isRepertoireSong) {
+    menu.push({
+      icon: Headphones,
+      title: hasVersion(audio) ? 'Cambiar el audio de referencia' : 'Poner audio de referencia',
+      detail: 'Link a la versión que van a tocar',
+      run: () => setShowAudioSheet(true),
+    });
     if (onEdit) menu.push({ icon: Edit3, title: 'Editar canción', run: () => onEdit(song) });
     menu.push({ icon: Trash2, title: 'Eliminar canción', danger: true, run: handleDelete });
   }
@@ -421,12 +541,19 @@ export function SongDetail({
       >
         <div className="atril-inner">
           {pickingNote && (
-            <div className="note-bar no-print" role="status">
-              <span>Toca la línea donde va la nota: queda justo arriba. Toca una nota para cambiarla.</span>
+            <div
+              className={`note-bar no-print ${pickingNote === 'personal' ? 'personal' : ''}`}
+              role="status"
+            >
+              <span>
+                {pickingNote === 'personal'
+                  ? 'Toca la línea donde va tu nota: queda justo arriba y solo la ves tú. Toca una nota tuya para cambiarla.'
+                  : 'Toca la línea donde va la nota: queda justo arriba. Toca una nota para cambiarla.'}
+              </span>
               <button
                 type="button"
                 className="btn btn-sm btn-ink"
-                onClick={() => setPickingNote(false)}
+                onClick={() => setPickingNote(null)}
               >
                 Cancelar
               </button>
@@ -470,6 +597,18 @@ export function SongDetail({
               {song.bpm ? `, ${song.bpm} BPM` : ''}. Tono original: {song.originalKey}
             </p>
 
+            {hasVersion(audio) && (
+              <a
+                className="btn btn-sm btn-tinted no-print"
+                href={audio.href}
+                target="_blank"
+                rel="noreferrer"
+                aria-label={audioLabel(audio)}
+              >
+                <Headphones size={18} /> Escuchar
+              </a>
+            )}
+
             {/* Each singer's key (tap to switch) */}
             {Boolean(song.vocalists?.length) && (
               <div className="row-wrap no-print">
@@ -498,6 +637,21 @@ export function SongDetail({
               </div>
             )}
           </div>
+
+          {order && order.length > 0 && (
+            <div className="surface-tinted order-strip">
+              <span>
+                <strong>Orden en este servicio:</strong> {describeOrder(order)}
+              </span>
+              <button
+                type="button"
+                className="btn btn-sm btn-soft no-print"
+                onClick={() => setShowWholeSong((v) => !v)}
+              >
+                {showWholeSong ? 'Ver este orden' : 'Ver como está escrita'}
+              </button>
+            </div>
+          )}
 
           {/* Rehearsal Note Strip */}
           {song.rehearsalNotes?.trim() && (
@@ -544,7 +698,7 @@ export function SongDetail({
           {/* Full-Bleed Chord Sheet */}
           {song.lyricsChords?.trim() ? (
             <ChordSheet
-              lines={parsedLines}
+              lines={sheetLines}
               fontSize={fontSize}
               twoColumns={twoColumns}
               onPickLine={pickingNote ? pickNoteLine : undefined}
@@ -556,11 +710,18 @@ export function SongDetail({
               </p>
             </div>
           )}
-          {pickingNote && (
+          {pickingNote && !usesOrder && (
             <button
               type="button"
               className="btn btn-tinted btn-block"
-              onClick={() => setNoteDraft({ line: song.lyricsChords.split('\n').length })}
+              onClick={() =>
+                setNoteDraft({
+                  line:
+                    pickingNote === 'personal'
+                      ? END_OF_SONG
+                      : song.lyricsChords.split('\n').length,
+                })
+              }
             >
               <StickyNote size={18} /> Poner la nota al final
             </button>
@@ -754,9 +915,31 @@ export function SongDetail({
       {noteDraft && (
         <NoteSheet
           initial={noteDraft.note}
-          onSave={saveNote}
-          onDelete={noteDraft.note ? () => saveNote(null) : undefined}
+          personal={pickingNote === 'personal'}
+          onSave={pickingNote === 'personal' ? savePersonalNote : saveNote}
+          onDelete={
+            noteDraft.note
+              ? () => (pickingNote === 'personal' ? savePersonalNote(null) : saveNote(null))
+              : undefined
+          }
           onClose={() => setNoteDraft(null)}
+        />
+      )}
+
+      {showOrderSheet && (
+        <SongOrderSheet
+          song={song}
+          order={order}
+          saveLabel="Guardar orden"
+          onSave={handleSaveOrder}
+          onClose={() => setShowOrderSheet(false)}
+        />
+      )}
+      {showAudioSheet && (
+        <SongAudioSheet
+          link={hasVersion(audio) ? audio.href : ''}
+          onSave={handleSaveAudio}
+          onClose={() => setShowAudioSheet(false)}
         />
       )}
 
