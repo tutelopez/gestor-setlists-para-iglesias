@@ -278,6 +278,53 @@ a {
   background: var(--bg);
 }
 
+/* Decorative background of Inicio. Text sits right on it, so it stays soft in both themes. */
+.on-home {
+  isolation: isolate;
+}
+
+.home-bg {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  background: linear-gradient(
+    color-mix(in srgb, var(--accent) 14%, transparent),
+    transparent 380px
+  );
+}
+
+.on-home .topbar:not(.scrolled) {
+  background: transparent;
+}
+
+.home-bg svg {
+  position: absolute;
+  left: 0;
+  width: 100%;
+}
+
+.home-bg .top {
+  top: 0;
+  height: 190px;
+  -webkit-mask-image: linear-gradient(to right, transparent 30%, #000 80%);
+  mask-image: linear-gradient(to right, transparent 30%, #000 80%);
+}
+
+.home-bg .bottom {
+  bottom: 60px;
+  height: 240px;
+  opacity: 0.7;
+}
+
+.home-bg path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  opacity: 0.75;
+}
+
 .topbar-left {
   display: flex;
   align-items: center;

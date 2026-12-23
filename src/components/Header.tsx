@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Bell,
   BellRing,
@@ -39,6 +39,15 @@ export function Header({ activeTab, onSelectTab }: HeaderProps) {
     enableMobilePush,
     markNotificationsRead,
   } = useApp();
+
+  // On Inicio the bar lets the background through until content scrolls under it
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const update = () => setScrolled(window.scrollY > 4);
+    update();
+    window.addEventListener('scroll', update, { passive: true });
+    return () => window.removeEventListener('scroll', update);
+  }, []);
 
   const groupSheetRef = useRef<HTMLDialogElement>(null);
   const notifSheetRef = useRef<HTMLDialogElement>(null);
@@ -85,7 +94,7 @@ export function Header({ activeTab, onSelectTab }: HeaderProps) {
   return (
     <>
       {/* Group switcher and notices */}
-      <header className="topbar no-print">
+      <header className={`topbar no-print${scrolled ? ' scrolled' : ''}`}>
         <div className="topbar-left">
           <img
             src={logoSrc(churchSettings.logoUrl)}
