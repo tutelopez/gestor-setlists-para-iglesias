@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Clock, LogOut, Radio } from 'lucide-react';
+import { Splash } from './components/Splash';
+import { logoSrc } from './lib/brand';
 import { serviceIdFromUrl } from './lib/whatsapp';
 import { AppProvider, useApp } from './context/AppContext';
 import { AuthGate } from './components/AuthGate';
@@ -77,11 +79,7 @@ function MainShell() {
   }, [isApproved, services, activeGroupId, setActiveGroupId]);
 
   if (loading) {
-    return (
-      <div className="auth-page">
-        <p className="muted">Cargando {churchSettings.churchName}...</p>
-      </div>
-    );
+    return <Splash />;
   }
 
   if (!currentUser) {
@@ -96,9 +94,9 @@ function MainShell() {
           style={{ textAlign: 'center', alignItems: 'center' }}
         >
           <img
-            src={churchSettings.logoUrl || '/ipc-logo.jpg'}
+            src={logoSrc(churchSettings.logoUrl)}
             alt={churchSettings.churchName}
-            style={{ width: 64, height: 64, borderRadius: 16, objectFit: 'cover' }}
+            style={{ width: 88, height: 88, borderRadius: 16, objectFit: 'cover' }}
           />
           <Clock size={30} color="var(--accent-text)" />
           <h2>{currentUser.status === 'pending' ? 'Solicitud enviada' : 'Acceso no autorizado'}</h2>

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   IPC Setlists design system (see DESIGN.md)
+   IPC Alabanza design system (see DESIGN.md)
    - Neutral surfaces, ink controls, and the orange of the church logo for what comes next
    - One typeface (Onest); monospace only where chords must line up with lyrics
    - Touch targets of 44px or more, native <dialog> bottom sheets
@@ -284,8 +284,8 @@ a {
 }
 
 .topbar-logo {
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
   border-radius: 11px;
   object-fit: cover;
   flex-shrink: 0;

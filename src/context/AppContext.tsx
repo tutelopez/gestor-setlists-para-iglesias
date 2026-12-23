@@ -76,6 +76,7 @@ import {
   showDeviceNotification,
   subscribeForegroundFcm,
 } from '../lib/push';
+import { APP_NAME, DEFAULT_LOGO } from '../lib/brand';
 
 const STORAGE_KEY = 'ipc_setlists_state_v1';
 const DEMO_USER_KEY = 'ipc_demo_uid_v1';
@@ -84,7 +85,7 @@ const SETTINGS_KEY = 'ipc_church_settings_v1';
 const DEFAULT_CHURCH_SETTINGS: ChurchSettings = {
   churchName: 'Iglesia Puerta del Cielo',
   subtitle: 'Alabanza y Adoración · Gestor de Setlists',
-  logoUrl: '/ipc-logo.jpg',
+  logoUrl: DEFAULT_LOGO,
   accentColor: '',
   updatedAt: '',
 };
@@ -518,7 +519,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         root.style.removeProperty(name);
       }
     }
-    document.title = `${churchSettings.churchName} · Gestor de Alabanza y Setlists`;
+    document.title = `${APP_NAME} · ${churchSettings.churchName}`;
   }, [churchSettings]);
 
   // Listen to public churchSettings/default in Firebase mode
@@ -2116,7 +2117,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const updated: ChurchSettings = stripUndefined<ChurchSettings>({
       churchName: settings.churchName.trim() || 'Iglesia Puerta del Cielo',
       subtitle: settings.subtitle.trim(),
-      logoUrl: settings.logoUrl?.trim() || '/ipc-logo.jpg',
+      logoUrl: settings.logoUrl?.trim() || DEFAULT_LOGO,
       accentColor: settings.accentColor?.trim() || '',
       updatedAt: new Date().toISOString(),
     });

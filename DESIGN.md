@@ -1,4 +1,4 @@
-# Sistema de diseño (IPC Setlists)
+# Sistema de diseño (IPC Alabanza)
 
 Los dispositivos principales son **celulares y tablets**. Toda pantalla se diseña y se prueba en ambos, la tablet en vertical y en horizontal.
 

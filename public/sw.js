@@ -1,5 +1,7 @@
-const CACHE_NAME = 'ipc-setlists-v7';
-const APP_FILES = ['/ipc-logo.jpg', '/manifest.webmanifest'];
+const CACHE_NAME = 'ipc-setlists-v8';
+// The logo opens from the saved copy: if an image changes, raise the number in CACHE_NAME
+const LOGO_FILES = ['/logo.webp', '/logo-192.png', '/badge-96.png'];
+const APP_FILES = [...LOGO_FILES, '/manifest.webmanifest'];
 // With a very weak signal, open the saved app instead of waiting on a blank screen
 const NAVIGATION_TIMEOUT_MS = 4000;
 // Firebase checks the session before showing anything, and by itself waits 30 to 60 seconds.
@@ -95,7 +97,7 @@ self.addEventListener('fetch', (event) => {
   }
 
   // Files in /assets/ change name with every version, so a saved one is never old
-  if (url.pathname.startsWith('/assets/')) {
+  if (url.pathname.startsWith('/assets/') || LOGO_FILES.includes(url.pathname)) {
     event.respondWith(caches.match(req).then((saved) => saved || fetch(req)));
     return;
   }
@@ -133,8 +135,8 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(payload.title, {
       body: payload.body,
-      icon: '/ipc-logo.jpg',
-      badge: '/ipc-logo.jpg',
+      icon: '/logo-192.png',
+      badge: '/badge-96.png',
       data: { url: payload.url },
     })
   );

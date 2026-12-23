@@ -34,6 +34,7 @@ import { isIOSDevice, isStandalonePWA } from '../lib/push';
 import { usePwaInstall } from '../lib/pwa';
 import { copyTextToClipboard } from '../lib/whatsapp';
 import { CREW_ROLES, MAX_GROUPS_PER_ADMIN, type SongTempo, type UserRole } from '../types';
+import { APP_NAME, logoSrc } from '../lib/brand';
 
 type SubView = 'menu' | 'push' | 'prefs' | 'team' | 'groups' | 'backup' | 'branding';
 
@@ -241,7 +242,7 @@ export function AdminDashboard() {
 
   const [brandName, setBrandName] = useState(churchSettings.churchName);
   const [brandSubtitle, setBrandSubtitle] = useState(churchSettings.subtitle);
-  const [brandLogo, setBrandLogo] = useState(churchSettings.logoUrl || '/ipc-logo.jpg');
+  const [brandLogo, setBrandLogo] = useState(logoSrc(churchSettings.logoUrl));
   const [brandAccent, setBrandAccent] = useState(churchSettings.accentColor || '');
 
   const handleDownloadFullBackup = () => {
@@ -1012,7 +1013,7 @@ export function AdminDashboard() {
               type="text"
               value={brandLogo}
               onChange={(e) => setBrandLogo(e.target.value)}
-              placeholder="/ipc-logo.jpg o https://..."
+              placeholder="/logo.webp o https://..."
             />
           </div>
           <div className="field">
@@ -1389,7 +1390,7 @@ export function AdminDashboard() {
                   <div className="list-row-main">
                     <div className="list-row-title">Confirma en “Agregar”</div>
                     <div className="list-row-sub">
-                      Quedará en tu pantalla con el logo de {churchSettings.churchName} y podrás
+                      Quedará en tu pantalla como “{APP_NAME}” y podrás
                       recibir avisos
                     </div>
                   </div>

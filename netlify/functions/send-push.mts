@@ -349,8 +349,8 @@ export default async (req: Request) => {
                 notification: {
                   title,
                   body: message,
-                  icon: 'https://ipc-ministerio-alabanza.web.app/ipc-logo.jpg',
-                  badge: 'https://ipc-ministerio-alabanza.web.app/ipc-logo.jpg',
+                  icon: 'https://ipc-ministerio-alabanza.web.app/logo-192.png',
+                  badge: 'https://ipc-ministerio-alabanza.web.app/badge-96.png',
                 },
                 fcm_options: { link: url },
               },

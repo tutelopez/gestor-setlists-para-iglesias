@@ -131,7 +131,9 @@ Combina **notificaciones en la campana en tiempo real** (`notifications/{notifId
 ├── netlify.toml                      # Build & SPA redirects para Netlify
 ├── PRODUCT.md / DESIGN.md            # Especificación de producto y sistema de diseño
 ├── public/
-│   ├── ipc-logo.jpg                  # Logo oficial Iglesia Puerta del Cielo
+│   ├── ipc-logo.jpg                  # Logo original, con fondo (avisos y ajustes viejos aún lo usan)
+│   ├── logo.webp, logo-*.png         # Logo recortado, sin fondo
+│   ├── icon-*.png, badge-96.png      # Ícono de la app y de los avisos
 │   ├── manifest.webmanifest          # Manifiesto PWA
 │   └── sw.js                         # Service Worker (caché offline + receptor FCM push)
 ├── netlify/functions/

@@ -10,13 +10,15 @@
           localStorage.getItem('ipc-color-scheme') ?? 'light dark';
       } catch {}
     </script>
-    <title>Iglesia Puerta del Cielo · Setlists y Atril</title>
+    <title>IPC Alabanza · Iglesia Puerta del Cielo</title>
     <meta
       name="description"
       content="Repertorio musical, atril de acordes sincronizado en vivo, propuestas y agenda para grupos de alabanza."
     />
-    <link rel="icon" type="image/jpeg" href="/ipc-logo.jpg" />
-    <link rel="apple-touch-icon" href="/ipc-logo.jpg" />
+    <link rel="icon" type="image/png" href="/logo-192.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-title" content="IPC Alabanza" />
+    <link rel="preload" as="image" href="/logo.webp" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="theme-color" content="#f1f2f4" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0f1013" media="(prefers-color-scheme: dark)" />
@@ -26,9 +28,37 @@
       href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Onest:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
+    <!-- Opening screen, shown until the app is ready. Same markup as src/components/Splash.tsx.
+         The background matches background_color in the manifest and the app icon. -->
+    <style>
+      .splash {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 24px;
+        background: #15161a;
+        color: #fff;
+      }
+      .splash img {
+        width: min(52vw, 260px);
+        height: auto;
+      }
+      .splash p {
+        margin: 0;
+        font: 700 1.5rem Onest, system-ui, sans-serif;
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="splash" role="status" aria-label="Abriendo IPC Alabanza">
+        <img src="/logo.webp" alt="" width="200" height="200" />
+        <p>IPC Alabanza</p>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
