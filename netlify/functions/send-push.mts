@@ -2,15 +2,16 @@
  * Netlify Function (v2): Sends targeted background FCM Push Notifications to registered devices.
  * Supports audience resolution on the backend ('all' | 'leaders' | 'uids'), category preference checks,
  * and automatic Quiet Hours enforcement via Firestore REST API + pure Web Crypto OAuth2.
+ * Callers must send their Firebase ID token (`Authorization: Bearer <token>`).
  */
+
+import { canSendPush, isLeader, verifyFirebaseIdToken, type Audience } from '../lib/push-auth.mts';
 
 interface ServiceAccount {
   project_id: string;
   client_email: string;
   private_key: string;
 }
-
-type Audience = 'all' | 'leaders' | 'uids';
 
 const CATEGORY_TO_PREF_FIELD: Record<string, string> = {
   leader_decline: 'leaderDeclineAlerts',
@@ -141,8 +142,18 @@ function corsHeaders(req: Request): Record<string, string> {
   return {
     'Access-Control-Allow-Origin': allowOrigin,
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
   };
+}
+
+/** Notifications may only open the app itself. */
+function safeLink(url: string | undefined): string {
+  try {
+    if (url && ALLOWED_ORIGINS.has(new URL(url).origin)) return url;
+  } catch {
+    // fall through to the app's home
+  }
+  return 'https://ipc-ministerio-alabanza.web.app/';
 }
 
 export default async (req: Request) => {
@@ -159,7 +170,6 @@ export default async (req: Request) => {
   let body: {
     title?: string;
     body?: string;
-    tokens?: string[];
     targetAudience?: Audience;
     groupId?: string;
     targetUids?: string[];
@@ -174,18 +184,14 @@ export default async (req: Request) => {
     return Response.json({ error: 'Invalid JSON' }, { status: 400, headers });
   }
 
-  const title = (body.title || '').trim();
-  const message = (body.body || '').trim();
-  const explicitTokens = Array.isArray(body.tokens)
-    ? body.tokens.filter((t) => typeof t === 'string' && t.length > 20)
-    : [];
-  const url = body.url || 'https://ipc-ministerio-alabanza.web.app/';
+  const title = (body.title || '').trim().slice(0, 120);
+  const message = (body.body || '').trim().slice(0, 600);
+  const url = safeLink(body.url);
   const targetAudience = body.targetAudience;
   const groupId = (body.groupId || 'all').trim();
   const targetUids = Array.isArray(body.targetUids) ? body.targetUids.filter(Boolean) : [];
   const excludeUid = (body.excludeUid || '').trim();
   const category = (body.category || 'manual').trim();
-  const bypassQuietHours = Boolean(body.bypassQuietHours || category === 'manual' || category === 'all_live_stage');
 
   if (!title || !message) {
     return Response.json({ error: 'Missing title or body' }, { status: 400, headers });
@@ -207,9 +213,36 @@ export default async (req: Request) => {
   try {
     const tzOffsetHours = Number(process.env.CHURCH_TZ_OFFSET_HOURS ?? -3);
     const sa = JSON.parse(saRaw) as ServiceAccount;
+
+    const callerUid = await verifyFirebaseIdToken(req.headers.get('authorization'), sa.project_id);
+    if (!callerUid) {
+      return Response.json({ error: 'Unauthorized' }, { status: 401, headers });
+    }
+
     const accessToken = await getGoogleAccessToken(sa);
     const baseFs = `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/(default)/documents`;
     const authHeader = { Authorization: `Bearer ${accessToken}` };
+
+    const callerRes = await fetch(`${baseFs}/users/${encodeURIComponent(callerUid)}`, {
+      headers: authHeader,
+    });
+    if (!callerRes.ok && callerRes.status !== 404) {
+      throw new Error(`Caller profile error: ${callerRes.status}`);
+    }
+    const callerDoc = callerRes.ok
+      ? ((await callerRes.json()) as { fields?: Record<string, any> })
+      : {};
+    const caller = {
+      uid: callerUid,
+      role: strVal(callerDoc.fields, 'role'),
+      status: strVal(callerDoc.fields, 'status'),
+    };
+    if (!canSendPush(caller, category, targetAudience)) {
+      return Response.json({ error: 'Forbidden' }, { status: 403, headers });
+    }
+    const bypassQuietHours =
+      isLeader(caller) &&
+      Boolean(body.bypassQuietHours || category === 'manual' || category === 'all_live_stage');
 
     // 1. Check Group Notification Preferences & Quiet Hours if groupId is specified
     if (groupId && groupId !== 'all') {
@@ -237,7 +270,7 @@ export default async (req: Request) => {
     }
 
     // 2. Resolve recipient FCM tokens on the server when targetAudience is given
-    const tokenSet = new Set<string>(explicitTokens);
+    const tokenSet = new Set<string>();
 
     if (targetAudience) {
       const [tokensRes, usersRes] = await Promise.all([

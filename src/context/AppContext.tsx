@@ -886,9 +886,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const pushEndpoint =
         (import.meta.env.VITE_PUSH_API_URL as string | undefined)?.trim() ||
         'https://ipc-setlists-iglesia.netlify.app/.netlify/functions/send-push';
+      const idToken = await auth?.currentUser?.getIdToken();
+      if (!idToken) return dispatchResult;
       const res = await fetch(pushEndpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
         body: JSON.stringify({
           title: notif.title,
           body: notif.body,

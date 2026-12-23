@@ -107,7 +107,7 @@ Combina **notificaciones en la campana en tiempo real** (`notifications/{notifId
 
 ### 7. PWA Instalable (Android & iOS) y Diseño Mobile-First
 - **Opción Instalar App** en Configuración (`AdminDashboard.tsx` + `lib/pwa.ts`): instalación nativa en 1 toque en Android (`beforeinstallprompt`) y guía paso a paso para iPhone/iPad (Safari → Compartir → Agregar a inicio).
-- Service Worker (`public/sw.js`, actualmente `CACHE_NAME = 'ipc-setlists-v4'`) y `public/manifest.webmanifest`.
+- Service Worker (`public/sw.js`, actualmente `CACHE_NAME = 'ipc-setlists-v5'`) y `public/manifest.webmanifest`.
 - Modo Oscuro (Escenario) / Claro (Día) / Auto, sincronizado con `<meta name="color-scheme">`.
 - Rediseño completo siguiendo **Impeccable** (sistema visual *"Atril"* documentado en `PRODUCT.md` y `DESIGN.md`).
 
@@ -239,7 +239,7 @@ npm run build     # Ejecuta `tsc -b && vite build` (debe pasar con 0 errores)
   ```
 
 ### 4. Caché PWA (Service Worker)
-- Cuando hagas cambios visibles en producción, incrementa `CACHE_NAME` en `public/sw.js` (ej. de `ipc-setlists-v4` a `ipc-setlists-v5`) para que las PWAs instaladas en Android/iOS refresquen los archivos automáticamente.
+- Cuando hagas cambios visibles en producción, incrementa `CACHE_NAME` en `public/sw.js` (ej. de `ipc-setlists-v5` a `ipc-setlists-v6`) para que las PWAs instaladas en Android/iOS refresquen los archivos automáticamente.
 
 ### 5. Despliegue a Producción
 1. **Frontend + Reglas Firestore (Firebase)**:
@@ -249,6 +249,7 @@ npm run build     # Ejecuta `tsc -b && vite build` (debe pasar con 0 errores)
    ```
 2. **Funciones Push / Cron (Netlify)** — solo necesario si modificas `netlify/functions/*.mts`:
    - Desplegar al sitio `04bbdd51-5f23-48a6-8f8d-81f2b1a717e4` (vía Netlify CLI autenticado o despliegue automático desde la rama `main` en GitHub).
+   - `send-push.mts` exige el token de sesión de Firebase (`Authorization: Bearer`) y aplica los permisos de `netlify/lib/push-auth.mts`, equivalentes a los de `notifications` en `firestore.rules`. Si agregas una categoría de aviso que dispare un músico, decláralo también ahí. Pruebas: `npm test` (Node 22.18 o superior).
    - Mantener `ALLOWED_ORIGINS` en `netlify/functions/send-push.mts` incluyendo `https://ipc-ministerio-alabanza.web.app`.
 
 ### 6. Idioma y Convenciones
