@@ -14,7 +14,7 @@ import {
 } from '../lib/push-auth.mts';
 import { readDevices, sendToDevices, type Device } from '../lib/push-devices.mts';
 import { withinPushLimit } from '../lib/push-limit.mts';
-import { hearsGroup, receivesLeaderNotices } from '../../src/lib/members.ts';
+import { hearsGroup, receivesLeaderNotices, soundsWhenMuted } from '../../src/lib/members.ts';
 import type { UserRole } from '../../src/types';
 
 interface ServiceAccount {
@@ -327,7 +327,10 @@ export default async (req: Request) => {
         }
       }
 
-      devices = allDevices.filter(({ uid }) => recipients.has(uid) && uid !== excludeUid);
+      const evenIfMuted = soundsWhenMuted(category);
+      devices = allDevices.filter(
+        ({ uid, muted }) => recipients.has(uid) && uid !== excludeUid && (evenIfMuted || !muted)
+      );
     }
 
     if (devices.length === 0) {

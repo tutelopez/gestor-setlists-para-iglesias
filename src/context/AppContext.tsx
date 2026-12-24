@@ -69,7 +69,13 @@ import {
   savedDeviceId,
 } from '../lib/pushDevices';
 import { keepAnswers } from '../lib/unavailability';
-import { groupsOnApproval, hearsGroup, isOldInvite, receivesLeaderNotices } from '../lib/members';
+import {
+  groupsOnApproval,
+  hearsGroup,
+  isOldInvite,
+  receivesLeaderNotices,
+  soundsWhenMuted,
+} from '../lib/members';
 import { withOrder } from '../lib/songOrder';
 import {
   fromSundayProposal,
@@ -999,7 +1005,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             n.senderUid !== currentUserUid &&
             alertsUser(n, currentUserRef.current)
           ) {
-            const isUrgent = n.category === 'manual' || n.category === 'all_live_stage';
+            const isUrgent = soundsWhenMuted(n.category);
             const gid = n.groupId && n.groupId !== 'all' ? n.groupId : activeGroupIdRef.current;
             const prefs =
               prefsListRef.current.find((p) => p.groupId === gid) ||
@@ -2639,6 +2645,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       token,
       groupId: activeGroupId || undefined,
       platform: navigator.userAgent.slice(0, 60),
+      muteReminders: deviceMuteRef.current,
       updatedAt: new Date().toISOString(),
     });
     await setDoc(doc(db, 'pushTokens', id), record);
@@ -2657,10 +2664,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   // Whoever already allowed notices here gets them without touching anything: this also brings
-  // back the devices that lost their place when only one per person was saved
+  // back the devices that lost their place when only one per person was saved. The server needs
+  // to know when reminders are silenced here, because it sends them with the app closed
   useEffect(() => {
     if (mode !== 'firebase' || !currentUserUid || currentUser?.status !== 'approved') return;
-    if (pushPermission !== 'granted' || deviceMuteRef.current) return;
+    if (pushPermission !== 'granted') return;
     let left = false;
     void requestPushSubscription()
       .then(({ fcmToken }) => {
@@ -2670,7 +2678,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => {
       left = true;
     };
-  }, [mode, currentUserUid, currentUser?.status]);
+  }, [mode, currentUserUid, currentUser?.status, deviceMuteAutoAlerts]);
 
   const enableMobilePush = async () => {
     const { permission, fcmToken } = await requestPushSubscription();

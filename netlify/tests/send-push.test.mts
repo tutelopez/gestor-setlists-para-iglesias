@@ -25,7 +25,7 @@ const users: Record<string, unknown> = {
 /** Other people with a device. `savedWith` is the group that was open when they turned it on. */
 let team: { uid: string; role: string; status: string; groupIds: string[]; savedWith: string }[] = [];
 /** More saved devices, by document id. */
-let devices: Record<string, { uid: string; token: string; updatedAt: string }> = {};
+let devices: Record<string, { uid: string; token: string; updatedAt: string; muted?: boolean }> = {};
 /** What Google answers for a device token, when it is not a success. */
 let refusals: Record<string, { status: number; errorCode: string }> = {};
 let deleted: string[] = [];
@@ -101,6 +101,7 @@ before(() => {
           token: { stringValue: d.token },
           uid: { stringValue: d.uid },
           updatedAt: { stringValue: d.updatedAt },
+          ...(d.muted !== undefined && { muteReminders: { booleanValue: d.muted } }),
         },
       }));
       const all = [{ fields }, ...others, ...more];
@@ -340,4 +341,22 @@ test('one person cannot pile up devices: only the 10 most recent count', async (
   }
   await call(idToken('leader'), toMusician);
   assert.deepEqual(reachedDevices(), Array.from({ length: 10 }, (_, i) => `n${i + 15}`));
+});
+
+test('a silenced device only gets the leader notices and the live stage', async () => {
+  devices = {
+    musician_a1: device('musician', 'phone'),
+    musician_b2: { ...device('musician', 'tablet'), muted: true },
+    musician_c3: { ...device('musician', 'laptop'), muted: false },
+  };
+  const reachedBy = async (category: string) => {
+    sent = [];
+    // No group, so quiet hours do not matter
+    await call(idToken('leader'), { ...toMusician, category });
+    return reachedDevices();
+  };
+  assert.deepEqual(await reachedBy('musician_assigned'), ['laptop', 'phone']);
+  assert.deepEqual(await reachedBy('all_setlist_published'), ['laptop', 'phone']);
+  assert.deepEqual(await reachedBy('manual'), ['laptop', 'phone', 'tablet']);
+  assert.deepEqual(await reachedBy('all_live_stage'), ['laptop', 'phone', 'tablet']);
 });

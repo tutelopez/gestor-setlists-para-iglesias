@@ -244,6 +244,8 @@ export interface PushTokenRecord {
   token: string;
   groupId?: string;
   platform?: string;
+  /** "Silenciar recordatorios" is on in this device. */
+  muteReminders?: boolean;
   updatedAt: string;
 }
 

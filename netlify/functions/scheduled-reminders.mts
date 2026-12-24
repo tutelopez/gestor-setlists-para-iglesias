@@ -220,7 +220,8 @@ export default async () => {
 
   const devicesOf = (uids: string[]): Device[] => {
     const set = new Set(uids);
-    return devices.filter((d) => set.has(d.uid));
+    // Everything sent from here is a reminder, which a silenced device does not want
+    return devices.filter((d) => set.has(d.uid) && !d.muted);
   };
 
   const leaderDevices = (groupId: string): Device[] =>
