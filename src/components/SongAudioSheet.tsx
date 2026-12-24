@@ -42,7 +42,7 @@ export function SongAudioSheet({
             id="audio-link"
             type="text"
             inputMode="url"
-            autoFocus
+            data-autofocus
             autoComplete="off"
             maxLength={2000}
             placeholder="Pega un link de YouTube, Spotify u otro"

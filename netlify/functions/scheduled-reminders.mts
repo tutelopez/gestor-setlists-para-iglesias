@@ -3,6 +3,7 @@ import { rehearsalAfter } from '../../src/lib/dates.ts';
 import { hearsGroup, receivesLeaderNotices } from '../../src/lib/members.ts';
 import { readDevices, sendToDevices, type Device } from '../lib/push-devices.mts';
 import { warmupRecipients } from '../../src/lib/vocals.ts';
+import { noticeUrl } from '../../src/lib/whatsapp.ts';
 import type { UserRole } from '../../src/types';
 
 /**
@@ -236,8 +237,8 @@ export default async () => {
       approvedUsers.filter((u) => hearsGroup(u, groupId || 'all')).map((u) => u.uid)
     );
 
-  const notify = (to: Device[], title: string, body: string) =>
-    sendToDevices(sa.project_id, authHeader, to, { title, body });
+  const notify = (to: Device[], title: string, body: string, serviceId?: string) =>
+    sendToDevices(sa.project_id, authHeader, to, { title, body, link: noticeUrl(serviceId) });
 
   const nowMs = Date.now();
   const localNow = new Date(nowMs + tzOffsetHours * 3600_000);
@@ -259,6 +260,7 @@ export default async () => {
     if (!startMs) continue;
 
     const minsUntil = (startMs - nowMs) / 60000;
+    const serviceId = strVal(f, 'id');
     const title = strVal(f, 'title') || 'Servicio de Alabanza';
     const crewMap = mapFields(f, 'crew');
     const confMap = mapFields(f, 'crewConfirmations');
@@ -286,7 +288,7 @@ export default async () => {
         ? `Setlist: ${setlistPreview}`
         : 'Prepárate para el servicio. Abre la app para ver los acordes y servidores.';
 
-      await notify(groupDevices(groupId), notifTitle, notifBody);
+      await notify(groupDevices(groupId), notifTitle, notifBody, serviceId);
 
       const nowIso = new Date().toISOString();
       const notifId = `auto-${Date.now().toString(36)}`;
@@ -303,6 +305,7 @@ export default async () => {
             senderName: { stringValue: 'Recordatorio Automático (1h antes)' },
             targetAudience: { stringValue: 'all' },
             category: { stringValue: 'service_1h' },
+            serviceId: { stringValue: serviceId },
             createdAt: { stringValue: nowIso },
           },
         }),
@@ -350,7 +353,7 @@ export default async () => {
           leads ? ` ${leads}` : ''
         }`.slice(0, 600);
 
-        await notify(devicesOf(singers), notifTitle, notifBody);
+        await notify(devicesOf(singers), notifTitle, notifBody, serviceId);
 
         const nowIso = new Date().toISOString();
         const notifId = `voz-${Date.now().toString(36)}`;
@@ -370,6 +373,7 @@ export default async () => {
                 arrayValue: { values: singers.map((uid) => ({ stringValue: uid })) },
               },
               category: { stringValue: 'musician_vocal_warmup' },
+              serviceId: { stringValue: serviceId },
               createdAt: { stringValue: nowIso },
             },
           }),
@@ -406,7 +410,7 @@ export default async () => {
         const notifTitle = `Resumen de equipo para mañana (${title})`;
         const notifBody = `Estado de servidores: ${confirmed} confirmados, ${declined} no pueden y ${pending} sin responder.`;
 
-        await notify(leaderDevices(groupId), notifTitle, notifBody);
+        await notify(leaderDevices(groupId), notifTitle, notifBody, serviceId);
 
         const nowIso = new Date().toISOString();
         const notifId = `lsum-${Date.now().toString(36)}`;
@@ -423,6 +427,7 @@ export default async () => {
               senderName: { stringValue: 'Resumen Automático al Líder (24h)' },
               targetAudience: { stringValue: 'leaders' },
               category: { stringValue: 'leader_summary' },
+              serviceId: { stringValue: serviceId },
               createdAt: { stringValue: nowIso },
             },
           }),
@@ -474,7 +479,7 @@ export default async () => {
         const notifBody =
           'Estás asignado para servir este fin de semana y aún no confirmaste. Abre la app y toca Sí, voy o No puedo.';
 
-        await notify(devicesOf(targetUidList), notifTitle, notifBody);
+        await notify(devicesOf(targetUidList), notifTitle, notifBody, serviceId);
 
         const notifId = `nudg-${Date.now().toString(36)}`;
         await fetch(`${baseFs}/notifications?documentId=${notifId}`, {
@@ -493,6 +498,7 @@ export default async () => {
                 arrayValue: { values: targetUidList.map((uid) => ({ stringValue: uid })) },
               },
               category: { stringValue: 'musician_pending_nudge' },
+              serviceId: { stringValue: serviceId },
               createdAt: { stringValue: nowIso },
             },
           }),

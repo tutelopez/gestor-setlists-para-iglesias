@@ -18,7 +18,7 @@ const encFields = (o: object) =>
 let db: Record<string, Record<string, any>>;
 /** Tokens of devices that no longer exist. */
 let gone: Set<string>;
-let sent: { token: string; title: string; body: string }[];
+let sent: { token: string; title: string; body: string; url: string }[];
 const realFetch = globalThis.fetch;
 const realNow = Date.now;
 
@@ -47,7 +47,7 @@ before(() => {
         const details = [{ errorCode: 'UNREGISTERED' }];
         return Response.json({ error: { details } }, { status: 404 });
       }
-      sent.push({ token: body.message.token, ...body.message.notification });
+      sent.push({ token: body.message.token, ...body.message.notification, ...body.message.data });
       return Response.json({});
     }
     assert.equal(url.hostname, 'firestore.googleapis.com');
@@ -117,6 +117,15 @@ test('one hour before, only the singers are told to warm up', async () => {
     (n) => n.category.stringValue === 'musician_vocal_warmup'
   )!;
   assert.deepEqual(bell.targetUids, enc(['juli']));
+});
+
+test('a reminder of a service opens that service', async () => {
+  await run();
+  assert.ok(sent.length > 0);
+  for (const m of sent) {
+    assert.equal(m.url, 'https://ipc-ministerio-alabanza.web.app/?servicio=svc1');
+  }
+  for (const bell of Object.values(db.notifications)) assert.deepEqual(bell.serviceId, enc('svc1'));
 });
 
 test('later runs do not repeat a reminder that was already sent', async () => {

@@ -122,6 +122,7 @@ import {
   subscribeForegroundFcm,
 } from '../lib/push';
 import { APP_NAME, DEFAULT_LOGO } from '../lib/brand';
+import { noticeUrl } from '../lib/whatsapp';
 
 const STORAGE_KEY = 'ipc_setlists_state_v1';
 const DEMO_USER_KEY = 'ipc_demo_uid_v1';
@@ -1021,7 +1022,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             if (!isUrgent && (deviceMuteRef.current || isLocalQuietHoursNow(prefs))) {
               continue;
             }
-            void showDeviceNotification(n.title, n.body);
+            void showDeviceNotification(n.title, n.body, noticeUrl(n.serviceId));
           }
         }
       },
@@ -1085,8 +1086,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     stopEarlyRequest.current(); // These listeners already have what it brought
 
     let unsubFcm: (() => void) | undefined;
-    void subscribeForegroundFcm((title, body) => {
-      void showDeviceNotification(title, body);
+    void subscribeForegroundFcm((title, body, url) => {
+      void showDeviceNotification(title, body, url);
       showToast(`${title}: ${body}`, 'info');
     }).then((fn) => {
       unsubFcm = fn;
@@ -1262,6 +1263,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     targetAudience: NotificationAudience;
     targetUids?: string[];
     category: NotificationCategory;
+    serviceId?: string;
     senderUid?: string;
     senderName?: string;
     bypassQuietHours?: boolean;
@@ -1292,6 +1294,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           ? Array.from(new Set(params.targetUids))
           : undefined,
       category: params.category,
+      serviceId: params.serviceId,
       createdAt: new Date().toISOString(),
     });
 
@@ -1304,7 +1307,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           alertsUser(notif, currentUser) &&
           (params.bypassQuietHours || (!deviceMuteAutoAlerts && !isLocalQuietHoursNow(prefs)))
         ) {
-          await showDeviceNotification(notif.title, notif.body);
+          await showDeviceNotification(notif.title, notif.body, noticeUrl(notif.serviceId));
         }
       }
     } catch (err) {
@@ -1330,7 +1333,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           excludeUid: params.category === 'manual' ? '' : sUid,
           category: params.category,
           bypassQuietHours: Boolean(params.bypassQuietHours),
-          url: window.location.origin,
+          url: noticeUrl(notif.serviceId),
         }),
       });
       if (res.ok) {
@@ -1382,7 +1385,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const body = preview
             ? `Setlist: ${preview}`
             : 'Abre la app para revisar la setlist y tus acordes.';
-          void showDeviceNotification(title, body);
+          void showDeviceNotification(title, body, noticeUrl(svc.id));
         }
       }
 
@@ -2176,6 +2179,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         targetAudience: 'uids',
         targetUids: [uid],
         category: 'musician_assigned',
+        serviceId: service.id,
       });
     }
   };
@@ -2270,6 +2274,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         targetAudience: 'uids',
         targetUids: [uid],
         category: 'musician_assigned',
+        serviceId: updated.id,
       });
     }
 
@@ -2295,6 +2300,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           : `Hay ${updated.items.length} canciones listas en el Atril para el servicio.`,
         targetAudience: 'all',
         category: 'all_setlist_published',
+        serviceId: updated.id,
       });
       notifyLeadSingers(updated, updated.items);
     }
@@ -2328,6 +2334,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       targetAudience: 'uids',
       targetUids: uidList,
       category: 'musician_pending_nudge',
+      serviceId: svc.id,
     });
     showToast(`Recordatorio enviado a ${uidList.length} músico(s) pendiente(s)`);
     return uidList.length;
@@ -2508,6 +2515,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }Revisa la agenda para asignar reemplazo.`,
         targetAudience: 'leaders',
         category: 'leader_decline',
+        serviceId: svc.id,
       });
     }
   };
@@ -3480,6 +3488,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         body: `Canciones (${items.length}): ${titles}. Ya puedes practicarlas en el Atril.`,
         targetAudience: 'all',
         category: 'all_setlist_published',
+        serviceId: updated.id,
       });
       notifyLeadSingers(updated, items, known);
     }
