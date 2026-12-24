@@ -1,6 +1,8 @@
 import type { Config } from '@netlify/functions';
 import { rehearsalAfter } from '../../src/lib/dates.ts';
+import { hearsGroup, receivesLeaderNotices } from '../../src/lib/members.ts';
 import { warmupRecipients } from '../../src/lib/vocals.ts';
+import type { UserRole } from '../../src/types';
 
 /**
  * Netlify Scheduled Function: runs every 15 minutes.
@@ -198,8 +200,10 @@ export default async () => {
       fetch(`${baseFs}/notificationPrefs?pageSize=50`, { headers: authHeader }),
     ]);
 
-  if (!svcRes.ok) {
-    console.error('Failed to read services:', svcRes.status);
+  // Without the people or their devices, reminders would be marked as sent and reach no one.
+  // The next run tries again.
+  if (!svcRes.ok || !usersRes.ok || !tokensRes.ok) {
+    console.error('Failed to read data:', svcRes.status, usersRes.status, tokensRes.status);
     return;
   }
 
@@ -240,28 +244,12 @@ export default async () => {
     .map((u) => ({
       uid: strVal(u.fields, 'uid'),
       displayName: strVal(u.fields, 'displayName'),
-      role: strVal(u.fields, 'role'),
+      role: (strVal(u.fields, 'role') || 'musician') as UserRole,
       status: strVal(u.fields, 'status'),
       instrument: strVal(u.fields, 'instrument'),
       groupIds: strListVal(u.fields, 'groupIds'),
     }))
     .filter((u) => u.uid && u.status === 'approved');
-
-  const getLeaderTokensForGroup = (groupId: string): string[] => {
-    const leaderUids = new Set(
-      approvedUsers
-        .filter(
-          (u) =>
-            u.role === 'superadmin' ||
-            (u.role === 'admin' && (u.groupIds.length === 0 || u.groupIds.includes(groupId)))
-        )
-        .map((u) => u.uid)
-    );
-    return tokenDocs
-      .map((t) => ({ tok: strVal(t.fields, 'token'), uid: strVal(t.fields, 'uid') }))
-      .filter((t) => t.tok.length > 20 && leaderUids.has(t.uid))
-      .map((t) => t.tok);
-  };
 
   const getTokensForUids = (uids: string[]): string[] => {
     const set = new Set(uids);
@@ -271,11 +259,17 @@ export default async () => {
       .map((t) => t.tok);
   };
 
+  const getLeaderTokensForGroup = (groupId: string): string[] =>
+    getTokensForUids(
+      approvedUsers.filter((u) => receivesLeaderNotices(u, groupId || 'all')).map((u) => u.uid)
+    );
+
+  // Who is in a group is in the profiles. The group saved with a device is only the one that
+  // was open when its notifications were turned on.
   const getAllGroupTokens = (groupId: string): string[] =>
-    tokenDocs
-      .map((t) => ({ tok: strVal(t.fields, 'token'), gId: strVal(t.fields, 'groupId') }))
-      .filter((t) => t.tok.length > 20 && (!t.gId || t.gId === groupId))
-      .map((t) => t.tok);
+    getTokensForUids(
+      approvedUsers.filter((u) => hearsGroup(u, groupId || 'all')).map((u) => u.uid)
+    );
 
   const nowMs = Date.now();
   const localNow = new Date(nowMs + tzOffsetHours * 3600_000);
