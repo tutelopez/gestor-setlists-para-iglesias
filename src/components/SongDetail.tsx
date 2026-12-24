@@ -883,7 +883,7 @@ export function SongDetail({
             )}
             <button
               type="button"
-              className={`btn btn-sm phone-only ${showSettings ? 'btn-ink' : 'btn-tinted'}`}
+              className={`btn btn-sm settings-btn ${showSettings ? 'btn-ink' : 'btn-tinted'}`}
               aria-expanded={showSettings}
               aria-label="Ajustes"
               onClick={() => setShowSettings((v) => !v)}
@@ -892,7 +892,7 @@ export function SongDetail({
             </button>
           </div>
 
-          {/* On phones these open with "Ajustes"; tablets have room to keep them in view */}
+          {/* These open with "Ajustes", except on a screen with room to keep them in view */}
           <div className={`dock-settings ${showSettings ? 'open' : ''}`}>
             <div className="stepper" role="group" aria-label="Tamaño de letra">
               <button
