@@ -66,6 +66,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   if (req.method !== 'GET') return;
+  // The app looking for a new version: a saved answer would be wrong
+  if (req.cache === 'no-store') return;
   // Only cache same-origin static assets; let Firebase/APIs go straight to network
   if (url.origin !== self.location.origin) return;
 

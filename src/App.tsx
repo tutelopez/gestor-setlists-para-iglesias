@@ -8,6 +8,7 @@ import { AppProvider, useApp } from './context/AppContext';
 import { AuthGate } from './components/AuthGate';
 import { VerifyEmail } from './components/VerifyEmail';
 import { Header, type AppTab } from './components/Header';
+import { UpdateBar } from './components/UpdateBar';
 import { OfflineBar } from './components/OfflineBar';
 import { HomeBackground } from './components/HomeBackground';
 import { HomeView } from './components/HomeView';
@@ -240,6 +241,7 @@ function MainShell() {
       <Header activeTab={activeTab} onSelectTab={handleSelectTab} />
 
       <main className="app-main stack">
+        <UpdateBar />
         <OfflineBar>
           Ves lo último guardado en este dispositivo. Tus cambios se envían cuando vuelva.
         </OfflineBar>
