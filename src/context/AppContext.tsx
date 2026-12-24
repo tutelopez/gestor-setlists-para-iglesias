@@ -38,6 +38,7 @@ import {
 } from '../lib/firestoreWrites';
 import { recoveredService, recoveredSong, type BackupCopy } from '../lib/backups';
 import { liveSessionRemainingMs } from '../lib/live';
+import { liveSessionFromRest, startLiveCheck } from '../lib/liveCheck';
 import { auth, db, googleProvider, isFirebaseConfigured } from '../lib/firebase';
 import { buildSeedData, SUPERADMIN_EMAIL } from '../lib/seed';
 import {
@@ -265,6 +266,13 @@ export interface RegisterPayload {
 /** Without the server for this long, the app says so. */
 const OFFLINE_NOTICE_DELAY_MS = 4000;
 const RECONNECT_EVERY_MS = 20000;
+
+/**
+ * The server looks every 15 minutes and sends its reminders 60 to 75 (service) and 120 to 135
+ * (rehearsal) minutes before. The app waits longer than that, or people would get both.
+ */
+const LOCAL_SERVICE_REMINDER_MINS = 40;
+const LOCAL_REHEARSAL_REMINDER_MINS = 100;
 
 export interface AppContextValue {
   mode: 'firebase' | 'demo';
@@ -654,6 +662,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   });
   const [activeGroupId, setActiveGroupId] = useState<string>('');
   const [storedLiveSession, setLiveSession] = useState<LiveSession | null>(null);
+  const heardLiveSession = React.useRef<LiveSession | null>(null);
   const [liveExpiredAt, setLiveExpiredAt] = useState<string | null>(null);
   // A session nobody stopped expires on its own, so it never lingers until the next service
   const liveSession =
@@ -1169,20 +1178,44 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     if (!db || !currentUserUid || currentUser?.status !== 'approved') return;
 
+    heardLiveSession.current = null;
     const unsubLive = onSnapshot(
       doc(db, 'liveSessions', activeGroupId),
       (snap) => {
-        if (!snap.exists()) {
-          setLiveSession(null);
-          return;
-        }
-        setLiveSession(snap.data() as LiveSession);
+        const session = snap.exists() ? (snap.data() as LiveSession) : null;
+        heardLiveSession.current = session;
+        setLiveSession(session);
       },
       (err) => console.warn('LiveSession listener:', err.message)
     );
 
     return () => unsubLive();
   }, [mode, activeGroupId, currentUserUid, currentUser?.status]);
+
+  const someoneElseIsLive =
+    mode === 'firebase' && Boolean(liveSession?.active) && liveSession?.leaderUid !== currentUserUid;
+  useEffect(() => {
+    const database = db;
+    if (!someoneElseIsLive || !database || !activeGroupId) return;
+    return startLiveCheck({
+      read: async () => {
+        const token = await auth?.currentUser?.getIdToken();
+        if (!token) return null;
+        const res = await fetch(
+          `https://firestore.googleapis.com/v1/projects/${database.app.options.projectId}/databases/(default)/documents/liveSessions/${encodeURIComponent(activeGroupId)}`,
+          {
+            headers: { Authorization: `Bearer ${token}` },
+            cache: 'no-store',
+            signal: AbortSignal.timeout(8000),
+          }
+        );
+        return res.ok ? liveSessionFromRest((await res.json()).fields) : null;
+      },
+      fromListener: () => heardLiveSession.current,
+      onNewer: setLiveSession,
+      onListenerStuck: () => void reconnect(database).catch(() => {}),
+    });
+  }, [someoneElseIsLive, activeGroupId]);
 
   // Re-render when the current live session expires while the app stays open
   useEffect(() => {
@@ -1349,7 +1382,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return dispatchResult;
   };
 
-  // 5) Automatic client-side 1-hour-before reminder watcher (supplements server FCM cron)
+  // 5) Automatic client-side reminder, in case the server's did not go out
   useEffect(() => {
     if (!currentUser || currentUser.status !== 'approved') return;
     const checkReminders = () => {
@@ -1365,7 +1398,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const [hh, mm] = (svc.time || '10:00').split(':').map(Number);
         const startMs = new Date(y, m - 1, d, hh || 10, mm || 0, 0).getTime();
         const minsUntil = (startMs - now) / 60000;
-        if (minsUntil >= 0 && minsUntil <= 60) {
+        if (minsUntil >= 0 && minsUntil <= LOCAL_SERVICE_REMINDER_MINS) {
           const sentKey = `ipc_local_1h_sent_${svc.id}_${svc.date}_${svc.time || '10:00'}`;
           try {
             if (localStorage.getItem(sentKey)) continue;
@@ -1399,7 +1432,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (ry && rm && rd) {
           const rehStartMs = new Date(ry, rm - 1, rd, rhh || 18, rmm || 30, 0).getTime();
           const minsUntilReh = (rehStartMs - now) / 60000;
-          if (minsUntilReh >= 0 && minsUntilReh <= 125) {
+          if (minsUntilReh >= 0 && minsUntilReh <= LOCAL_REHEARSAL_REMINDER_MINS) {
             const rehKey = `ipc_local_2h_reh_${rehearsalConfig.groupId}_${nextRehearsal.date}_${nextRehearsal.time}`;
             let alreadySent = false;
             try {

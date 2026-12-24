@@ -1720,6 +1720,15 @@ dialog::backdrop {
   background: var(--accent-soft);
 }
 
+.live-bar .row-wrap {
+  flex-wrap: nowrap;
+}
+
+.live-bar .btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 /* Same words and place everywhere: the person must notice it, not decode it */
 .offline-bar {
   display: flex;
