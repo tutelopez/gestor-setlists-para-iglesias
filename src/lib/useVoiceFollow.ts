@@ -205,30 +205,6 @@ export function useVoiceFollow({ lines, scrollRef, onError }: Options) {
     };
   }, [state]);
 
-  // With the screen off the microphone stops
-  useEffect(() => {
-    if (state !== 'listening' || !navigator.wakeLock) return;
-    let lock: WakeLockSentinel | null = null;
-    let done = false;
-    const keepOn = async () => {
-      if (document.visibilityState !== 'visible') return;
-      try {
-        const next = await navigator.wakeLock.request('screen');
-        if (done) void next.release();
-        else lock = next;
-      } catch {
-        // Low battery mode does not allow it
-      }
-    };
-    void keepOn();
-    document.addEventListener('visibilitychange', keepOn);
-    return () => {
-      done = true;
-      document.removeEventListener('visibilitychange', keepOn);
-      void lock?.release();
-    };
-  }, [state]);
-
   return {
     state,
     currentLine,

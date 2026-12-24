@@ -16,9 +16,7 @@ import {
   clearIndexedDbPersistence,
   collection,
   deleteField,
-  disableNetwork,
   doc,
-  enableNetwork,
   FieldPath,
   getDoc,
   getDocFromCache,
@@ -122,6 +120,7 @@ import {
   subscribeForegroundFcm,
 } from '../lib/push';
 import { APP_NAME, DEFAULT_LOGO } from '../lib/brand';
+import { reconnect, reconnectOnReturn } from '../lib/reconnect';
 import { noticeUrl } from '../lib/whatsapp';
 
 const STORAGE_KEY = 'ipc_setlists_state_v1';
@@ -779,12 +778,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const database = db;
     if (!serverUnreachable || browserOffline || !database) return;
     const id = window.setInterval(() => {
-      void disableNetwork(database)
-        .then(() => enableNetwork(database))
-        .catch(() => {});
+      reconnect(database).catch(() => {});
     }, RECONNECT_EVERY_MS);
     return () => window.clearInterval(id);
   }, [serverUnreachable, browserOffline]);
+
+  useEffect(() => (db ? reconnectOnReturn(db) : undefined), []);
 
   // The device can have Wi-Fi while the server is down: the settings document, which anyone
   // can read, tells whether what we see comes from the server or from this device

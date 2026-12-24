@@ -46,6 +46,7 @@ import {
 } from '../lib/chords';
 import { audioLabel, hasVersion, parseReferenceAudio } from '../lib/audio';
 import { useBackLayer } from '../lib/useBackLayer';
+import { useScreenOn } from '../lib/useScreenOn';
 import { useVoiceFollow } from '../lib/useVoiceFollow';
 import { anchorOf, END_OF_SONG, withPersonalNotes } from '../lib/personalNotes';
 import { applySongOrder, describeOrder } from '../lib/songOrder';
@@ -133,6 +134,7 @@ export function SongDetail({
   const [autoScroll, setAutoScroll] = useState(false);
   const [showAnalysis, setShowAnalysis] = useState(false);
   const [twoColumns, setTwoColumns] = useState(() => window.innerWidth >= 1000);
+  useScreenOn();
   const [showSettings, setShowSettings] = useState(false);
   useBackLayer(showSettings, () => setShowSettings(false));
   const [showMenu, setShowMenu] = useState(false);
@@ -616,6 +618,15 @@ export function SongDetail({
                   <Radio size={14} /> Seguir
                 </button>
               )}
+              {isLive && followingLeader && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ink"
+                  onClick={() => onToggleFollowLeader(false)}
+                >
+                  Dejar de seguir
+                </button>
+              )}
             </div>
           )}
 
@@ -858,15 +869,6 @@ export function SongDetail({
                 {isLeaderBroadcasting ? 'Terminar' : 'En vivo'}
               </BusyButton>
             )}
-            {isLive && followingLeader && (
-              <button
-                type="button"
-                className="btn btn-sm btn-ok"
-                onClick={() => onToggleFollowLeader(false)}
-              >
-                <Radio size={18} /> Dejar de seguir
-              </button>
-            )}
             {/* Always in view, so that the microphone is never on without a way to turn it off */}
             {voice.canFollow && (
               <button
@@ -888,7 +890,8 @@ export function SongDetail({
               aria-label="Ajustes"
               onClick={() => setShowSettings((v) => !v)}
             >
-              <SlidersHorizontal size={18} /> {!isAdmin && 'Ajustes'}
+              <SlidersHorizontal size={18} />
+              {!isAdmin && <span className="settings-label">Ajustes</span>}
             </button>
           </div>
 

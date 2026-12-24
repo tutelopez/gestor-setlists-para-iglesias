@@ -1523,7 +1523,7 @@ dialog::backdrop {
 
 @media (min-width: 744px) and (max-height: 600px) {
   .atril-dock-inner > .row-between {
-    flex: 1;
+    flex: 1 0 240px;
     min-width: 0;
   }
 
@@ -1535,6 +1535,18 @@ dialog::backdrop {
   .queue-btn:first-child {
     flex: 0 1 auto;
     max-width: 30%;
+  }
+}
+
+@media (max-width: 999px) and (max-height: 600px) {
+  .voice-btn > span {
+    display: none;
+  }
+}
+
+@media (max-width: 389px) {
+  .settings-label {
+    display: none;
   }
 }
 
