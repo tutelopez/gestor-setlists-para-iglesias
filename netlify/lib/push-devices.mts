@@ -102,6 +102,7 @@ export async function sendToDevices(
               notification: { title, body },
               data: { url: link }, // What the service worker of the app opens on a tap
               webpush: {
+                headers: { Urgency: 'high' }, // So that a sleeping phone doesn't hold it back
                 notification: {
                   title,
                   body,

@@ -1360,6 +1360,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       for (const svc of store.services) {
         if (svc.groupId !== activeGroupId) continue;
         if (svc.autoNotifyEnabled === false) continue;
+        if (svc.reminderSentAt) continue; // The server already sent it
         const [y, m, d] = svc.date.split('-').map(Number);
         if (!y || !m || !d) continue;
         const [hh, mm] = (svc.time || '10:00').split(':').map(Number);
@@ -1390,7 +1391,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
 
       // Check 2-hour-before rehearsal reminder (applies to ALL musicians + leader!)
-      if (rehearsalConfig.autoNotifyEnabled !== false) {
+      if (
+        rehearsalConfig.autoNotifyEnabled !== false &&
+        rehearsalConfig.lastReminderForDate !== nextRehearsal.date
+      ) {
         const [ry, rm, rd] = nextRehearsal.date.split('-').map(Number);
         const [rhh, rmm] = (nextRehearsal.time || '18:30').split(':').map(Number);
         if (ry && rm && rd) {

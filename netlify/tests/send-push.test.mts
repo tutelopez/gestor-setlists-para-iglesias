@@ -241,6 +241,7 @@ test('notifications never link outside the app', async () => {
     sent.map((m) => m.webpush.fcm_options.link),
     ['https://ipc-ministerio-alabanza.web.app/', 'https://ipc-ministerio-alabanza.web.app/x']
   );
+  assert.ok(sent.every((m) => m.webpush.headers.Urgency === 'high'));
   // The service worker of the app reads it from here
   assert.deepEqual(
     sent.map((m) => m.data.url),

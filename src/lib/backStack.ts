@@ -46,6 +46,9 @@ export function createBackStack(history: BackHistory, later: (run: () => void) =
   };
 
   return {
+    /** How many screens Back can close. */
+    depth: () => depth,
+
     /** Adds an open screen; the returned function removes it once it is closed. */
     open(layer: BackLayer): () => void {
       layers.push(layer);
