@@ -10,6 +10,7 @@
     "test": "node --test \"netlify/tests/*.test.mts\""
   },
   "dependencies": {
+    "@netlify/blobs": "^11.1.15",
     "firebase": "^11.10.0",
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",

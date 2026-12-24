@@ -37,6 +37,7 @@ import {
   untilSavedOrOffline,
   updateDoc,
 } from '../lib/firestoreWrites';
+import { recoveredService, recoveredSong, type BackupCopy } from '../lib/backups';
 import { liveSessionRemainingMs } from '../lib/live';
 import { auth, db, googleProvider, isFirebaseConfigured } from '../lib/firebase';
 import { buildSeedData, SUPERADMIN_EMAIL } from '../lib/seed';
@@ -469,6 +470,11 @@ export interface AppContextValue {
   // Backup & Seed
   exportBackupJSON: () => string;
   importBackupJSON: (json: string) => Promise<void>;
+  /** The automatic copies, newest first, each named by its moment. */
+  listAutoBackups: () => Promise<string[]>;
+  readAutoBackup: (id: string) => Promise<BackupCopy>;
+  /** Saves these songs and services as they were in a copy; the rest stays as it is today. */
+  recoverFromBackup: (what: { songs?: Song[]; services?: ServicePlan[] }) => Promise<void>;
   seedInitialChurchData: () => Promise<void>;
 }
 
@@ -3647,6 +3653,43 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     );
   };
 
+  const requestBackups = async (query = ''): Promise<unknown> => {
+    const endpoint =
+      (import.meta.env.VITE_BACKUPS_API_URL as string | undefined)?.trim() ||
+      'https://ipc-setlists-iglesia.netlify.app/.netlify/functions/backups';
+    const idToken = await auth?.currentUser?.getIdToken();
+    const res = await fetch(endpoint + query, { headers: { Authorization: `Bearer ${idToken}` } });
+    if (!res.ok) throw new Error(`Backups: ${res.status}`);
+    return res.json();
+  };
+
+  const listAutoBackups = async () =>
+    ((await requestBackups()) as { backups: string[] }).backups;
+
+  const readAutoBackup = async (id: string) =>
+    (await requestBackups(`?id=${encodeURIComponent(id)}`)) as BackupCopy;
+
+  const recoverFromBackup: AppContextValue['recoverFromBackup'] = async ({
+    songs = [],
+    services = [],
+  }) => {
+    if (!currentUser || !db) return;
+    const batch = writeBatch(db);
+    for (const saved of songs) {
+      const current = store.songs.find((s) => s.id === saved.id);
+      const song = recoveredSong(saved, current, currentUser.uid);
+      batch.set(doc(db, 'songs', song.id), stripUndefined(song));
+    }
+    for (const saved of services) {
+      const service = recoveredService(
+        saved,
+        store.services.find((s) => s.id === saved.id)
+      );
+      batch.set(doc(db, 'services', service.id), stripUndefined(service));
+    }
+    await untilSavedOrOffline(batch.commit());
+  };
+
   const importBackupJSON = async (json: string) => {
     const parsed = JSON.parse(json) as Partial<LocalStore>;
     if (!Array.isArray(parsed.songs)) {
@@ -3661,9 +3704,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         );
       }
       await Promise.all(
-        parsed.songs.map((s) =>
-          setDoc(doc(db!, 'songs', s.id), stripUndefined(s as unknown as Record<string, unknown>))
-        )
+        parsed.songs.map((s) => {
+          // firestore.rules: whoever creates a document is its author, and that never changes
+          const createdBy =
+            store.songs.find((x) => x.id === s.id)?.createdBy ?? currentUser?.uid ?? s.createdBy;
+          return setDoc(doc(db!, 'songs', s.id), stripUndefined({ ...s, createdBy }));
+        })
       );
       if (Array.isArray(parsed.services)) {
         await Promise.all(
@@ -3793,6 +3839,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         deleteSongEdit,
         exportBackupJSON,
         importBackupJSON,
+        listAutoBackups,
+        readAutoBackup,
+        recoverFromBackup,
         seedInitialChurchData,
       }}
     >
