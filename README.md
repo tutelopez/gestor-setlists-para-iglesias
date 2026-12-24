@@ -109,7 +109,13 @@ Combina **notificaciones en la campana en tiempo real** (`notifications/{notifId
   - **`Líder → Avisos automáticos`**: 12 interruptores por grupo (`notificationPrefs/{groupId}`) + **Horario silencioso nocturno** configurable (por defecto `23:00–08:00`).
   - **`Este dispositivo`**: interruptor personal **Silenciar avisos automáticos aquí** (mantiene siempre los avisos manuales del líder y el Atril en vivo).
 
-### 7. PWA Instalable (Android & iOS) y Diseño Mobile-First
+### 7. Copias Automáticas (`AutoBackups.tsx` + `lib/backups.ts`)
+- `netlify/functions/scheduled-backup.mts` guarda cada 6 horas grupos, canciones, servicios, propuestas, ensayos y arreglos en **Netlify Blobs** (almacén `backups`), fuera de Firebase y sin dirección pública. Quedan todas las de 7 días, una por día hasta los 30 y una por mes hasta el año.
+- No incluyen cuentas, correos, dispositivos, notas personales ni fechas no disponibles.
+- En **Respaldo e importación**, el líder abre una copia, ve qué se eliminó o cambió desde entonces y lo recupera de a uno. Recuperar una setlist trae también sus canciones eliminadas.
+- La copia programada de Firestore no se usa porque requiere el plan Blaze (de pago).
+
+### 8. PWA Instalable (Android & iOS) y Diseño Mobile-First
 - **Opción Instalar App** en Configuración (`AdminDashboard.tsx` + `lib/pwa.ts`): instalación nativa en 1 toque en Android (`beforeinstallprompt`) y guía paso a paso para iPhone/iPad (Safari → Compartir → Agregar a inicio).
 - Service Worker (`public/sw.js`, actualmente `CACHE_NAME = 'ipc-setlists-v10'`) y `public/manifest.webmanifest`.
 - Modo Oscuro (Escenario) / Claro (Día) / Auto, sincronizado con `<meta name="color-scheme">`.
@@ -121,7 +127,7 @@ Combina **notificaciones en la campana en tiempo real** (`notifications/{notifId
 
 - **Frontend**: React 19, TypeScript 5.8, Vite 6, Lucide React (íconos), CSS tokens nativos (`light-dark()`, OKLCH, `src/index.css`).
 - **Backend / Datos / Auth**: Firebase Web SDK v11 (Authentication Google + Email/Password, Cloud Firestore real-time `onSnapshot`, Firebase Cloud Messaging).
-- **Serverless / Cron**: Netlify Functions v2 (`netlify/functions/*.mts`) con Web Crypto puro (sin dependencias externas para firmar JWT OAuth2 de Google y llamar a Firestore REST API + FCM HTTP v1).
+- **Serverless / Cron**: Netlify Functions v2 (`netlify/functions/*.mts`) con Web Crypto puro para firmar JWT OAuth2 de Google y llamar a Firestore REST API + FCM HTTP v1; `@netlify/blobs` para las copias.
 
 ---
 
@@ -141,7 +147,9 @@ Combina **notificaciones en la campana en tiempo real** (`notifications/{notifId
 │   └── sw.js                         # Service Worker (caché offline + receptor FCM push)
 ├── netlify/functions/
 │   ├── send-push.mts                 # Endpoint CORS POST para envío FCM dirigido por audiencia/UID + quiet hours
-│   └── scheduled-reminders.mts       # Cron cada 15 min (1h servicio, 2h ensayo, 24h líder, 48h pendientes)
+│   ├── scheduled-reminders.mts       # Cron cada 15 min (1h servicio, 2h ensayo, 24h líder, 48h pendientes)
+│   ├── scheduled-backup.mts          # Cron cada 6 h: copia de canciones, setlists y ensayos en Netlify Blobs
+│   └── backups.mts                   # Endpoint CORS GET, solo líderes: lista las copias y entrega una
 └── src/
     ├── types.ts                      # Todos los tipos TS del dominio
     ├── index.css                     # Sistema de diseño (sin Tailwind, con tokens CSS)
@@ -209,6 +217,7 @@ VITE_FIREBASE_MESSAGING_SENDER_ID=...
 VITE_FIREBASE_APP_ID=...
 VITE_FIREBASE_VAPID_KEY=...          # Opcional: habilita tokens FCM en segundo plano
 VITE_PUSH_API_URL=https://ipc-setlists-iglesia.netlify.app/.netlify/functions/send-push
+VITE_BACKUPS_API_URL=https://ipc-setlists-iglesia.netlify.app/.netlify/functions/backups   # Opcional
 ```
 > Sin `.env.local`, la app arranca automáticamente en **Modo Demo local** (`localStorage`).
 
