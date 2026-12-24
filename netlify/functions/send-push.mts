@@ -13,6 +13,8 @@ import {
   type Caller,
 } from '../lib/push-auth.mts';
 import { withinPushLimit } from '../lib/push-limit.mts';
+import { hearsGroup, receivesLeaderNotices } from '../../src/lib/members.ts';
+import type { UserRole } from '../../src/types';
 
 interface ServiceAccount {
   project_id: string;
@@ -299,9 +301,9 @@ export default async (req: Request) => {
     if (targetAudience) {
       const [tokensRes, usersRes] = await Promise.all([
         fetch(`${baseFs}/pushTokens?pageSize=300`, { headers: authHeader }),
-        targetAudience === 'leaders'
-          ? fetch(`${baseFs}/users?pageSize=300`, { headers: authHeader })
-          : Promise.resolve(null),
+        targetAudience === 'uids'
+          ? Promise.resolve(null)
+          : fetch(`${baseFs}/users?pageSize=300`, { headers: authHeader }),
       ]);
 
       const tokenDocs =
@@ -310,41 +312,32 @@ export default async (req: Request) => {
               .documents || []
           : [];
 
-      let leaderUidSet = new Set<string>();
-      if (targetAudience === 'leaders' && usersRes && usersRes.ok) {
+      // Who is in a group is in the profiles. The group saved with a device is only the one
+      // that was open when its notifications were turned on.
+      const recipients = new Set<string>(targetAudience === 'uids' ? targetUids : []);
+      if (usersRes) {
+        if (!usersRes.ok) throw new Error(`Users error: ${usersRes.status}`);
         const userDocs =
           ((await usersRes.json()) as { documents?: Array<{ fields?: Record<string, any> }> })
             .documents || [];
+        const reaches = targetAudience === 'leaders' ? receivesLeaderNotices : hearsGroup;
         for (const u of userDocs) {
           const uid = strVal(u.fields, 'uid');
-          const role = strVal(u.fields, 'role');
-          const status = strVal(u.fields, 'status');
-          const gIds = strListVal(u.fields, 'groupIds');
-          if (status !== 'approved' || !uid) continue;
-          if (role === 'superadmin') {
-            leaderUidSet.add(uid);
-          } else if (role === 'admin' && (groupId === 'all' || gIds.length === 0 || gIds.includes(groupId))) {
-            leaderUidSet.add(uid);
-          }
+          if (!uid || strVal(u.fields, 'status') !== 'approved') continue;
+          const user = {
+            role: (strVal(u.fields, 'role') || 'musician') as UserRole,
+            groupIds: strListVal(u.fields, 'groupIds'),
+          };
+          if (reaches(user, groupId)) recipients.add(uid);
         }
       }
-
-      const targetUidSet = new Set<string>(targetUids);
 
       for (const tDoc of tokenDocs) {
         const tok = strVal(tDoc.fields, 'token');
         const uid = strVal(tDoc.fields, 'uid');
-        const gId = strVal(tDoc.fields, 'groupId');
         if (!tok || tok.length <= 20) continue;
         if (excludeUid && uid === excludeUid) continue;
-
-        if (targetAudience === 'leaders') {
-          if (leaderUidSet.has(uid)) tokenSet.add(tok);
-        } else if (targetAudience === 'uids') {
-          if (targetUidSet.has(uid)) tokenSet.add(tok);
-        } else if (targetAudience === 'all') {
-          if (groupId === 'all' || !gId || gId === groupId) tokenSet.add(tok);
-        }
+        if (recipients.has(uid)) tokenSet.add(tok);
       }
     }
 

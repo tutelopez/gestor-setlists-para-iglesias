@@ -22,6 +22,8 @@ const users: Record<string, unknown> = {
   pendingLeader: user('admin', 'pending'),
   rejected: user('musician', 'rejected'),
 };
+/** Other people with a device. `savedWith` is the group that was open when they turned it on. */
+let team: { uid: string; role: string; status: string; groupIds: string[]; savedWith: string }[] = [];
 const deviceToken = 'device-token-for-the-leader-0001';
 
 let sent: any[] = [];
@@ -59,11 +61,25 @@ before(() => {
     }
     if (pathname.endsWith('/users')) {
       const fields = { ...(users.leader as any).fields, uid: { stringValue: 'leader' } };
-      return Response.json({ documents: [{ fields }] });
+      const others = team.map((p) => ({
+        fields: {
+          ...(user(p.role, p.status) as any).fields,
+          uid: { stringValue: p.uid },
+          groupIds: { arrayValue: { values: p.groupIds.map((id) => ({ stringValue: id })) } },
+        },
+      }));
+      return Response.json({ documents: [{ fields }, ...others] });
     }
     if (pathname.endsWith('/pushTokens')) {
       const fields = { token: { stringValue: deviceToken }, uid: { stringValue: 'leader' } };
-      return Response.json({ documents: [{ fields }] });
+      const others = team.map((p) => ({
+        fields: {
+          token: { stringValue: `device-token-belonging-to-${p.uid}` },
+          uid: { stringValue: p.uid },
+          groupId: { stringValue: p.savedWith },
+        },
+      }));
+      return Response.json({ documents: [{ fields }, ...others] });
     }
     return new Response(null, { status: 404 });
   }) as typeof fetch;
@@ -74,6 +90,7 @@ after(() => {
 beforeEach(() => {
   sent = [];
   counts = {};
+  team = [];
 });
 
 function idToken(uid: string, claims = {}, key: KeyObject = google.privateKey, header = {}) {
@@ -197,4 +214,31 @@ test('notifications never link outside the app', async () => {
 test('the browser preflight allows the Authorization header', async () => {
   const res = await handler(new Request('https://example.com/send-push', { method: 'OPTIONS' }));
   assert.match(res.headers.get('access-control-allow-headers') || '', /Authorization/);
+});
+
+test('a notice for a group reaches the people in it, whatever group their device was saved with', async () => {
+  const person = (uid: string, groupIds: string[], savedWith: string, role = 'musician', status = 'approved') =>
+    ({ uid, groupIds, savedWith, role, status });
+  team = [
+    person('both', ['g1', 'g2'], 'g2'),
+    person('onlyG1', ['g1'], 'g1'),
+    person('onlyG2', ['g2'], 'g2'),
+    person('leftG1', ['g2'], 'g1'),
+    person('leaderBoth', ['g1', 'g2'], 'g2', 'admin'),
+    person('leaderG2', ['g2'], 'g2', 'admin'),
+    person('boss', [], 'g2', 'superadmin'),
+    person('pending', ['g1'], 'g1', 'musician', 'pending'),
+  ];
+  const reached = async (body: object) => {
+    sent = [];
+    // Manual notices from a leader skip quiet hours, so the time of day does not matter
+    await call(idToken('leader'), { ...manual, excludeUid: 'leader', ...body });
+    return sent.map((m) => m.token.replace('device-token-belonging-to-', '')).sort();
+  };
+  assert.deepEqual(await reached({ groupId: 'g1' }), ['boss', 'both', 'leaderBoth', 'onlyG1']);
+  assert.deepEqual(await reached({ groupId: 'g2' }), [
+    'boss', 'both', 'leaderBoth', 'leaderG2', 'leftG1', 'onlyG2',
+  ]);
+  assert.deepEqual(await reached({ groupId: 'g1', targetAudience: 'leaders' }), ['boss', 'leaderBoth']);
+  assert.deepEqual(await reached({ groupId: 'g1', targetAudience: 'uids', targetUids: ['onlyG2'] }), ['onlyG2']);
 });

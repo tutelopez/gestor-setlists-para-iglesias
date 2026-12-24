@@ -140,3 +140,35 @@ test('the rehearsal reminder names the songs of that day, not those left for lat
   assert.match(rehearsal[0].body, /Hoy \(G\)/);
   assert.doesNotMatch(rehearsal[0].body, /Otro día|Sin aceptar/);
 });
+
+test('the reminder reaches everyone in the group, whatever group their device was saved with', async () => {
+  const person = (uid: string, groupIds: string[], role = 'musician', status = 'approved') => {
+    db.users[uid] = encFields({ uid, displayName: uid, instrument: 'Bajo', role, status, groupIds });
+    // Everyone turned notifications on with g2 open, except the one who later left g1
+    const groupId = uid === 'left' ? 'g1' : 'g2';
+    db.pushTokens[uid] = encFields({ uid, token: `device-token-belonging-to-${uid}`, groupId });
+  };
+  person('both', ['g1', 'g2']);
+  person('noGroups', []);
+  person('boss', ['g2'], 'superadmin');
+  person('left', ['g2']);
+  person('pending', ['g1'], 'musician', 'pending');
+  await run();
+  assert.deepEqual(
+    reminders().map((m) => m.token.replace('device-token-belonging-to-', '')).sort(),
+    ['boss', 'both', 'juli', 'mateo', 'noGroups']
+  );
+});
+
+test('if the people cannot be read, the reminder is left for the next run', async () => {
+  const working = globalThis.fetch;
+  globalThis.fetch = (async (input: string, init?: RequestInit) =>
+    new URL(input).pathname.endsWith('/users')
+      ? new Response(null, { status: 503 })
+      : working(input, init)) as typeof fetch;
+  await run();
+  globalThis.fetch = working;
+  assert.equal(sent.length, 0);
+  await run(NOW + 15 * 60_000);
+  assert.equal(reminders().length, 2);
+});
