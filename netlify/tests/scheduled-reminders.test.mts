@@ -16,6 +16,8 @@ const encFields = (o: object) =>
   Object.fromEntries(Object.entries(o).map(([k, v]) => [k, enc(v)]));
 
 let db: Record<string, Record<string, any>>;
+/** Tokens of devices that no longer exist. */
+let gone: Set<string>;
 let sent: { token: string; title: string; body: string }[];
 const realFetch = globalThis.fetch;
 const realNow = Date.now;
@@ -41,6 +43,10 @@ before(() => {
       : undefined;
     if (url.hostname === 'oauth2.googleapis.com') return Response.json({ access_token: 'x' });
     if (url.hostname === 'fcm.googleapis.com') {
+      if (gone.has(body.message.token)) {
+        const details = [{ errorCode: 'UNREGISTERED' }];
+        return Response.json({ error: { details } }, { status: 404 });
+      }
       sent.push({ token: body.message.token, ...body.message.notification });
       return Response.json({});
     }
@@ -50,6 +56,10 @@ before(() => {
       Object.assign(db[collection][id], body.fields);
       return Response.json({});
     }
+    if (init?.method === 'DELETE') {
+      delete db[collection][id];
+      return Response.json({});
+    }
     if (init?.method === 'POST') {
       (db[collection] ??= {})[url.searchParams.get('documentId')!] = body.fields;
       return Response.json({});
@@ -57,6 +67,7 @@ before(() => {
     return Response.json({
       documents: Object.entries(db[collection] || {}).map(([docId, fields]) => ({
         name: `${DOCS}/${collection}/${docId}`,
+        updateTime: '2026-12-24T10:00:00.123456Z',
         fields,
       })),
     });
@@ -65,6 +76,7 @@ before(() => {
 
 beforeEach(() => {
   sent = [];
+  gone = new Set();
   const person = (uid: string, displayName: string, instrument: string, groupIds = ['g1']) =>
     encFields({ uid, displayName, instrument, role: 'musician', status: 'approved', groupIds });
   const token = (uid: string) =>
@@ -171,4 +183,17 @@ test('if the people cannot be read, the reminder is left for the next run', asyn
   assert.equal(sent.length, 0);
   await run(NOW + 15 * 60_000);
   assert.equal(reminders().length, 2);
+});
+
+test('a reminder reaches every device of a person and removes the ones that no longer exist', async () => {
+  const add = (id: string, token: string) => {
+    db.pushTokens[id] = encFields({ uid: 'juli', token, updatedAt: '2026-12-24T10:00:00.000Z' });
+  };
+  add('juli_a1', 'device-token-of-the-tablet');
+  add('juli_b2', 'device-token-of-the-old-phone');
+  gone = new Set(['device-token-of-the-old-phone']);
+  await run();
+  const juli = ['device-token-belonging-to-juli', 'device-token-of-the-tablet'];
+  assert.deepEqual(warmups().map((m) => m.token).sort(), juli);
+  assert.deepEqual(Object.keys(db.pushTokens).sort(), ['a', 'b', 'juli_a1']);
 });

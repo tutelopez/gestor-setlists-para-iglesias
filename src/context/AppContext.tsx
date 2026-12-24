@@ -22,6 +22,7 @@ import {
   FieldPath,
   getDoc,
   getDocFromCache,
+  getDocs,
   onSnapshot,
   query,
   terminate,
@@ -61,6 +62,12 @@ import {
   uniqueNames,
   withLeadVocal,
 } from '../lib/vocals';
+import {
+  deviceRecordId,
+  outdatedRecords,
+  rememberDeviceId,
+  savedDeviceId,
+} from '../lib/pushDevices';
 import { keepAnswers } from '../lib/unavailability';
 import { groupsOnApproval, hearsGroup, isOldInvite, receivesLeaderNotices } from '../lib/members';
 import { withOrder } from '../lib/songOrder';
@@ -1654,6 +1661,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (mode === 'firebase' && auth && db) {
       setSessionStep('Cerrando sesión...');
       try {
+        // The next person to use this device must not get these notices. It is sent with the
+        // pending changes below
+        const deviceId = savedDeviceId();
+        if (deviceId?.startsWith(`${currentUserUid}_`)) {
+          deleteDoc(doc(db, 'pushTokens', deviceId)).catch((err) =>
+            console.warn('No se pudieron quitar los avisos de este dispositivo:', err)
+          );
+          rememberDeviceId(null);
+        }
         const allSent =
           !offline &&
           (await Promise.race([
@@ -1806,9 +1822,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!(await changeUser(uid, { status: 'rejected' }))) return false;
     if (mode === 'firebase' && db) {
       // Without this, the team's notifications would still reach their phone
-      await deleteDoc(doc(db, 'pushTokens', `${uid}_web`)).catch((err) =>
-        console.warn('No se pudieron quitar sus avisos:', err)
-      );
+      try {
+        const devices = await getDocs(
+          query(collection(db, 'pushTokens'), where('uid', '==', uid))
+        );
+        await Promise.all(devices.docs.map((d) => deleteDoc(d.ref)));
+      } catch (err) {
+        console.warn('No se pudieron quitar sus avisos:', err);
+      }
     }
     showToast('Ya no tiene acceso a la app', 'info');
     return true;
@@ -2609,6 +2630,48 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   // --- MOBILE PUSH NOTIFICATIONS & LEADER CUSTOM PUSH ---
+  const saveThisDevice = async (uid: string, token: string) => {
+    if (!db) return;
+    const id = await deviceRecordId(uid, token);
+    const record = stripUndefined<PushTokenRecord>({
+      id,
+      uid,
+      token,
+      groupId: activeGroupId || undefined,
+      platform: navigator.userAgent.slice(0, 60),
+      updatedAt: new Date().toISOString(),
+    });
+    await setDoc(doc(db, 'pushTokens', id), record);
+    const previousId = savedDeviceId();
+    rememberDeviceId(id);
+    try {
+      const mine = await getDocs(query(collection(db, 'pushTokens'), where('uid', '==', uid)));
+      const records = mine.docs.map((d) => d.data() as PushTokenRecord);
+      for (const old of outdatedRecords(records, record, previousId)) {
+        await deleteDoc(doc(db, 'pushTokens', old));
+      }
+    } catch (err) {
+      // A record left over does not repeat notices: the server sends one per device
+      console.warn('No se pudo quitar el registro anterior de este dispositivo:', err);
+    }
+  };
+
+  // Whoever already allowed notices here gets them without touching anything: this also brings
+  // back the devices that lost their place when only one per person was saved
+  useEffect(() => {
+    if (mode !== 'firebase' || !currentUserUid || currentUser?.status !== 'approved') return;
+    if (pushPermission !== 'granted' || deviceMuteRef.current) return;
+    let left = false;
+    void requestPushSubscription()
+      .then(({ fcmToken }) => {
+        if (fcmToken && !left) return saveThisDevice(currentUserUid, fcmToken);
+      })
+      .catch((err) => console.warn('No se pudo registrar este dispositivo:', err));
+    return () => {
+      left = true;
+    };
+  }, [mode, currentUserUid, currentUser?.status]);
+
   const enableMobilePush = async () => {
     const { permission, fcmToken } = await requestPushSubscription();
     setPushPermission(permission);
@@ -2621,16 +2684,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     if (fcmToken && currentUser && mode === 'firebase' && db) {
-      const tokenId = `${currentUser.uid}_web`;
-      const record = stripUndefined<PushTokenRecord>({
-        id: tokenId,
-        uid: currentUser.uid,
-        token: fcmToken,
-        groupId: activeGroupId || undefined,
-        platform: navigator.userAgent.slice(0, 60),
-        updatedAt: new Date().toISOString(),
-      });
-      await setDoc(doc(db, 'pushTokens', tokenId), record);
+      await saveThisDevice(currentUser.uid, fcmToken);
     }
     await showDeviceNotification(
       churchSettings.churchName,

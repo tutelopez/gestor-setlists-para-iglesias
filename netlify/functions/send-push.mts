@@ -12,6 +12,7 @@ import {
   type Audience,
   type Caller,
 } from '../lib/push-auth.mts';
+import { readDevices, sendToDevices, type Device } from '../lib/push-devices.mts';
 import { withinPushLimit } from '../lib/push-limit.mts';
 import { hearsGroup, receivesLeaderNotices } from '../../src/lib/members.ts';
 import type { UserRole } from '../../src/types';
@@ -295,22 +296,16 @@ export default async (req: Request) => {
       }
     }
 
-    // 2. Resolve recipient FCM tokens on the server when targetAudience is given
-    const tokenSet = new Set<string>();
+    // 2. Resolve recipient devices on the server when targetAudience is given
+    let devices: Device[] = [];
 
     if (targetAudience) {
-      const [tokensRes, usersRes] = await Promise.all([
-        fetch(`${baseFs}/pushTokens?pageSize=300`, { headers: authHeader }),
+      const [allDevices, usersRes] = await Promise.all([
+        readDevices(baseFs, authHeader),
         targetAudience === 'uids'
           ? Promise.resolve(null)
           : fetch(`${baseFs}/users?pageSize=300`, { headers: authHeader }),
       ]);
-
-      const tokenDocs =
-        tokensRes && tokensRes.ok
-          ? ((await tokensRes.json()) as { documents?: Array<{ fields?: Record<string, any> }> })
-              .documents || []
-          : [];
 
       // Who is in a group is in the profiles. The group saved with a device is only the one
       // that was open when its notifications were turned on.
@@ -332,54 +327,23 @@ export default async (req: Request) => {
         }
       }
 
-      for (const tDoc of tokenDocs) {
-        const tok = strVal(tDoc.fields, 'token');
-        const uid = strVal(tDoc.fields, 'uid');
-        if (!tok || tok.length <= 20) continue;
-        if (excludeUid && uid === excludeUid) continue;
-        if (recipients.has(uid)) tokenSet.add(tok);
-      }
+      devices = allDevices.filter(({ uid }) => recipients.has(uid) && uid !== excludeUid);
     }
 
-    const finalTokens = Array.from(tokenSet);
-    if (finalTokens.length === 0) {
+    if (devices.length === 0) {
       return Response.json(
         { ok: true, mode: 'in-app-only', dispatched: 0, reason: 'No matching FCM tokens' },
         { headers }
       );
     }
 
-    const endpoint = `https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`;
-    const results = await Promise.allSettled(
-      finalTokens.slice(0, 200).map((token) =>
-        fetch(endpoint, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            message: {
-              token,
-              notification: { title, body: message },
-              webpush: {
-                notification: {
-                  title,
-                  body: message,
-                  icon: 'https://ipc-ministerio-alabanza.web.app/logo-192.png',
-                  badge: 'https://ipc-ministerio-alabanza.web.app/badge-96.png',
-                },
-                fcm_options: { link: url },
-              },
-            },
-          }),
-        })
-      )
-    );
-
-    const dispatched = results.filter((r) => r.status === 'fulfilled' && r.value.ok).length;
+    const dispatched = await sendToDevices(sa.project_id, authHeader, devices, {
+      title,
+      body: message,
+      link: url,
+    });
     return Response.json(
-      { ok: true, mode: 'fcm', dispatched, total: finalTokens.length },
+      { ok: true, mode: 'fcm', dispatched, total: devices.length },
       { headers }
     );
   } catch (err) {

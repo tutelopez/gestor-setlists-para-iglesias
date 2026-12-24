@@ -1,6 +1,7 @@
 import type { Config } from '@netlify/functions';
 import { rehearsalAfter } from '../../src/lib/dates.ts';
 import { hearsGroup, receivesLeaderNotices } from '../../src/lib/members.ts';
+import { readDevices, sendToDevices, type Device } from '../lib/push-devices.mts';
 import { warmupRecipients } from '../../src/lib/vocals.ts';
 import type { UserRole } from '../../src/types';
 
@@ -125,39 +126,6 @@ function isQuietHoursNow(
   return curMins >= startMins && curMins < endMins;
 }
 
-async function dispatchFcmBatch(
-  fcmEndpoint: string,
-  authHeader: Record<string, string>,
-  tokens: string[],
-  title: string,
-  body: string
-) {
-  if (tokens.length === 0) return;
-  await Promise.allSettled(
-    Array.from(new Set(tokens)).map((token) =>
-      fetch(fcmEndpoint, {
-        method: 'POST',
-        headers: { ...authHeader, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message: {
-            token,
-            notification: { title, body },
-            webpush: {
-              notification: {
-                title,
-                body,
-                icon: 'https://ipc-ministerio-alabanza.web.app/logo-192.png',
-                badge: 'https://ipc-ministerio-alabanza.web.app/badge-96.png',
-              },
-              fcm_options: { link: 'https://ipc-ministerio-alabanza.web.app/' },
-            },
-          },
-        }),
-      })
-    )
-  );
-}
-
 /** Records that a reminder went out, so the next run doesn't send it again. */
 async function markSent(
   authHeader: Record<string, string>,
@@ -189,11 +157,14 @@ export default async () => {
   const baseFs = `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/(default)/documents`;
   const authHeader = { Authorization: `Bearer ${accessToken}` };
 
-  const [svcRes, songsRes, tokensRes, rehCfgRes, rehSongsRes, usersRes, prefsRes] =
+  const [svcRes, songsRes, devices, rehCfgRes, rehSongsRes, usersRes, prefsRes] =
     await Promise.all([
       fetch(`${baseFs}/services?pageSize=200`, { headers: authHeader }),
       fetch(`${baseFs}/songs?pageSize=300`, { headers: authHeader }),
-      fetch(`${baseFs}/pushTokens?pageSize=300`, { headers: authHeader }),
+      readDevices(baseFs, authHeader).catch((err) => {
+        console.error(err);
+        return null;
+      }),
       fetch(`${baseFs}/rehearsalConfigs?pageSize=50`, { headers: authHeader }),
       fetch(`${baseFs}/rehearsalSongs?pageSize=200`, { headers: authHeader }),
       fetch(`${baseFs}/users?pageSize=300`, { headers: authHeader }),
@@ -202,8 +173,8 @@ export default async () => {
 
   // Without the people or their devices, reminders would be marked as sent and reach no one.
   // The next run tries again.
-  if (!svcRes.ok || !usersRes.ok || !tokensRes.ok) {
-    console.error('Failed to read data:', svcRes.status, usersRes.status, tokensRes.status);
+  if (!svcRes.ok || !usersRes.ok || !devices) {
+    console.error('Failed to read data:', svcRes.status, usersRes.status);
     return;
   }
 
@@ -212,10 +183,6 @@ export default async () => {
       .documents || [];
   const songDocs = songsRes.ok
     ? ((await songsRes.json()) as { documents?: Array<{ fields?: Record<string, any> }> })
-        .documents || []
-    : [];
-  const tokenDocs = tokensRes.ok
-    ? ((await tokensRes.json()) as { documents?: Array<{ fields?: Record<string, any> }> })
         .documents || []
     : [];
   const userDocs = usersRes.ok
@@ -251,29 +218,28 @@ export default async () => {
     }))
     .filter((u) => u.uid && u.status === 'approved');
 
-  const getTokensForUids = (uids: string[]): string[] => {
+  const devicesOf = (uids: string[]): Device[] => {
     const set = new Set(uids);
-    return tokenDocs
-      .map((t) => ({ tok: strVal(t.fields, 'token'), uid: strVal(t.fields, 'uid') }))
-      .filter((t) => t.tok.length > 20 && set.has(t.uid))
-      .map((t) => t.tok);
+    return devices.filter((d) => set.has(d.uid));
   };
 
-  const getLeaderTokensForGroup = (groupId: string): string[] =>
-    getTokensForUids(
+  const leaderDevices = (groupId: string): Device[] =>
+    devicesOf(
       approvedUsers.filter((u) => receivesLeaderNotices(u, groupId || 'all')).map((u) => u.uid)
     );
 
   // Who is in a group is in the profiles. The group saved with a device is only the one that
   // was open when its notifications were turned on.
-  const getAllGroupTokens = (groupId: string): string[] =>
-    getTokensForUids(
+  const groupDevices = (groupId: string): Device[] =>
+    devicesOf(
       approvedUsers.filter((u) => hearsGroup(u, groupId || 'all')).map((u) => u.uid)
     );
 
+  const notify = (to: Device[], title: string, body: string) =>
+    sendToDevices(sa.project_id, authHeader, to, { title, body });
+
   const nowMs = Date.now();
   const localNow = new Date(nowMs + tzOffsetHours * 3600_000);
-  const fcmEndpoint = `https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`;
 
   // =========================================================================
   // PART 1: SERVICES (1h-before all-team, 24h-before leader summary, 48h-before pending musician nudge)
@@ -319,13 +285,7 @@ export default async () => {
         ? `Setlist: ${setlistPreview}`
         : 'Prepárate para el servicio. Abre la app para ver los acordes y servidores.';
 
-      await dispatchFcmBatch(
-        fcmEndpoint,
-        authHeader,
-        getAllGroupTokens(groupId),
-        notifTitle,
-        notifBody
-      );
+      await notify(groupDevices(groupId), notifTitle, notifBody);
 
       const nowIso = new Date().toISOString();
       const notifId = `auto-${Date.now().toString(36)}`;
@@ -389,13 +349,7 @@ export default async () => {
           leads ? ` ${leads}` : ''
         }`.slice(0, 600);
 
-        await dispatchFcmBatch(
-          fcmEndpoint,
-          authHeader,
-          getTokensForUids(singers),
-          notifTitle,
-          notifBody
-        );
+        await notify(devicesOf(singers), notifTitle, notifBody);
 
         const nowIso = new Date().toISOString();
         const notifId = `voz-${Date.now().toString(36)}`;
@@ -451,13 +405,7 @@ export default async () => {
         const notifTitle = `Resumen de equipo para mañana (${title})`;
         const notifBody = `Estado de servidores: ${confirmed} confirmados, ${declined} no pueden y ${pending} sin responder.`;
 
-        await dispatchFcmBatch(
-          fcmEndpoint,
-          authHeader,
-          getLeaderTokensForGroup(groupId),
-          notifTitle,
-          notifBody
-        );
+        await notify(leaderDevices(groupId), notifTitle, notifBody);
 
         const nowIso = new Date().toISOString();
         const notifId = `lsum-${Date.now().toString(36)}`;
@@ -525,13 +473,7 @@ export default async () => {
         const notifBody =
           'Estás asignado para servir este fin de semana y aún no confirmaste. Abre la app y toca Sí, voy o No puedo.';
 
-        await dispatchFcmBatch(
-          fcmEndpoint,
-          authHeader,
-          getTokensForUids(targetUidList),
-          notifTitle,
-          notifBody
-        );
+        await notify(devicesOf(targetUidList), notifTitle, notifBody);
 
         const notifId = `nudg-${Date.now().toString(36)}`;
         await fetch(`${baseFs}/notifications?documentId=${notifId}`, {
@@ -643,13 +585,7 @@ export default async () => {
                 ? `Recuerda no faltar hoy. Canción nueva para estudiar en casa y traer aprendida: ${newSongsToStudy.join(', ')}.`
                 : `Hoy tenemos ensayo de alabanza a las ${effectiveTime} hs. ¡No faltes, te esperamos puntual!`;
 
-            await dispatchFcmBatch(
-              fcmEndpoint,
-              authHeader,
-              getAllGroupTokens(groupId),
-              notifTitle,
-              notifBody
-            );
+            await notify(groupDevices(groupId), notifTitle, notifBody);
 
             const nowIso = new Date().toISOString();
             const notifId = `reh-${Date.now().toString(36)}`;
@@ -710,13 +646,7 @@ export default async () => {
             const notifTitle = `Resumen de ensayo para mañana (${tomorrowRehTime} hs)`;
             const notifBody = `Asistencia confirmada hasta ahora: ${going} van, ${late} llegan tarde y ${cant} no pueden.`;
 
-            await dispatchFcmBatch(
-              fcmEndpoint,
-              authHeader,
-              getLeaderTokensForGroup(groupId),
-              notifTitle,
-              notifBody
-            );
+            await notify(leaderDevices(groupId), notifTitle, notifBody);
 
             const nowIso = new Date().toISOString();
             const notifId = `rsum-${Date.now().toString(36)}`;
