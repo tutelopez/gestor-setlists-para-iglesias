@@ -52,6 +52,7 @@ import { MUSICAL_KEYS, type PersonalNote, type ServiceSongItem, type Song } from
 import { ChordSheet, renderChordToken } from './ChordSheet';
 import { InsertNoteButton, NoteSheet } from './SongNotes';
 import { ActionSheet, type SheetAction } from './Sheet';
+import { VoiceDownloadSheet } from './VoiceDownloadSheet';
 import { SongLabelsSheet } from './SongLabels';
 import { LeadPill } from './SongRow';
 import { SongAudioSheet } from './SongAudioSheet';
@@ -627,12 +628,22 @@ export function SongDetail({
             </button>
           )}
           {voice.state !== 'off' && (
-            <div className="live-bar no-print" role="status">
-              <span style={{ fontSize: '0.9rem', fontWeight: 600 }}>
-                {voice.state === 'starting'
-                  ? 'Preparando la escucha. La primera vez descarga 40 MB, conviene usar wifi'
-                  : 'Escuchando la voz. El audio no sale de este dispositivo'}
-              </span>
+            <div className="live-bar no-print">
+              <div className="voice-status">
+                <span role="status">
+                  {voice.state === 'listening'
+                    ? 'Escuchando la voz. El audio no sale de este dispositivo'
+                    : voice.download !== null && voice.download < 100
+                      ? 'Descargando. Quédate en esta canción hasta que termine'
+                      : 'Preparando la escucha...'}
+                </span>
+                {voice.download !== null && voice.download < 100 && (
+                  <div className="voice-progress">
+                    <progress max={100} value={voice.download} aria-label="Descarga" />
+                    <span>{voice.download} %</span>
+                  </div>
+                )}
+              </div>
               <button type="button" className="btn btn-sm btn-ink" onClick={voice.stop}>
                 Parar
               </button>
@@ -992,6 +1003,8 @@ export function SongDetail({
       {showMenu && (
         <ActionSheet title={song.title} actions={menu} onClose={() => setShowMenu(false)} />
       )}
+
+      {voice.asking && <VoiceDownloadSheet onAnswer={voice.answer} />}
 
       {noteDraft && (
         <NoteSheet
