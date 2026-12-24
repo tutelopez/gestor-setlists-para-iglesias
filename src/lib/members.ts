@@ -76,3 +76,15 @@ export function receivesLeaderNotices(
 export function soundsWhenMuted(category: string | undefined): boolean {
   return category === 'manual' || category === 'all_live_stage';
 }
+
+const INVITE_PARAM = 'invite';
+
+/** Link that asks a new person for this group, and adds someone who is already in the app. */
+export function inviteUrl(origin: string, groupId: string): string {
+  return `${origin}/?${INVITE_PARAM}=${encodeURIComponent(groupId)}`;
+}
+
+/** Group id carried by a link made with `inviteUrl`, e.g. from `window.location.search`. */
+export function groupIdFromInvite(search: string): string {
+  return new URLSearchParams(search).get(INVITE_PARAM) || '';
+}

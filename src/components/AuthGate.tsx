@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { ChevronRight, Crown, Eye, EyeOff, Music, ShieldCheck, Users } from 'lucide-react';
 import { OfflineBar } from './OfflineBar';
+import { groupIdFromInvite } from '../lib/members';
 import { useApp } from '../context/AppContext';
 import { BusyButton } from './Busy';
 import { RolePicker } from './RolePicker';
@@ -19,10 +20,7 @@ export function AuthGate() {
     loginDemoAs,
   } = useApp();
 
-  const inviteGroupId =
-    typeof window !== 'undefined'
-      ? new URLSearchParams(window.location.search).get('invite') || ''
-      : '';
+  const inviteGroupId = groupIdFromInvite(window.location.search);
 
   const [selectedRole, setSelectedRole] = useState<'admin' | 'musician' | null>(
     inviteGroupId ? 'musician' : null
