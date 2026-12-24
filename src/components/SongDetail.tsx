@@ -222,6 +222,11 @@ export function SongDetail({
     onError: (message) => showToast(message, 'err'),
   });
 
+  const toggleVoice = () => {
+    setAutoScroll(false);
+    voice.toggle();
+  };
+
   const audio = parseReferenceAudio(song.youtubeUrl);
 
   const analysis = useMemo(() => analyzeSong(song.lyricsChords), [song.lyricsChords]);
@@ -611,6 +616,16 @@ export function SongDetail({
             </div>
           )}
 
+          {voice.canFollow && voice.isNew && voice.state === 'off' && !pickingNote && (
+            <button type="button" className="btn btn-primary voice-new no-print" onClick={toggleVoice}>
+              <Mic size={24} />
+              <span>
+                Seguir la voz
+                <small>Canta y la letra baja sola</small>
+              </span>
+              <span className="pill">Nuevo</span>
+            </button>
+          )}
           {voice.state !== 'off' && (
             <div className="live-bar no-print" role="status">
               <span style={{ fontSize: '0.9rem', fontWeight: 600 }}>
@@ -822,7 +837,7 @@ export function SongDetail({
 
             {isAdmin && (isRepertoireSong || isLeaderBroadcasting) && (
               <BusyButton
-                className={`btn btn-sm ${isLeaderBroadcasting ? 'btn-danger' : 'btn-tinted'}`}
+                className={`btn btn-sm live-btn ${isLeaderBroadcasting ? 'btn-danger' : 'btn-tinted'}`}
                 aria-pressed={isLeaderBroadcasting}
                 icon={<Radio size={18} />}
                 onClick={handleToggleBroadcast}
@@ -839,15 +854,18 @@ export function SongDetail({
                 <Radio size={18} /> Dejar de seguir
               </button>
             )}
-            {/* The microphone is never on without a way to turn it off in view */}
-            {voice.state !== 'off' && (
+            {/* Always in view, so that the microphone is never on without a way to turn it off */}
+            {voice.canFollow && (
               <button
                 type="button"
-                className="btn btn-sm btn-icon btn-ink phone-only"
-                aria-label="Dejar de seguir la voz"
-                onClick={voice.stop}
+                className={`btn btn-sm voice-btn ${voice.state === 'off' ? 'btn-primary' : 'btn-ink'}`}
+                aria-label={voice.state === 'off' ? 'Seguir la voz' : 'Dejar de seguir la voz'}
+                onClick={toggleVoice}
               >
                 {voice.state === 'starting' ? <Spinner /> : <Mic size={18} />}
+                <span className="tablet-only">
+                  {voice.state === 'off' ? 'Seguir la voz' : 'Dejar de seguir'}
+                </span>
               </button>
             )}
             <button
@@ -898,19 +916,6 @@ export function SongDetail({
             >
               {autoScroll ? <Pause size={18} /> : <Play size={18} />} Bajar sola
             </button>
-            {voice.canFollow && (
-              <button
-                type="button"
-                className={`btn btn-sm ${voice.state === 'off' ? 'btn-tinted' : 'btn-ink'}`}
-                aria-pressed={voice.state !== 'off'}
-                onClick={() => {
-                  setAutoScroll(false);
-                  voice.toggle();
-                }}
-              >
-                {voice.state === 'starting' ? <Spinner /> : <Mic size={18} />} Seguir la voz
-              </button>
-            )}
             <select
               aria-label="Capo de la guitarra"
               value={capo}

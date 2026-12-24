@@ -70,8 +70,6 @@ self.addEventListener('fetch', (event) => {
   if (req.cache === 'no-store') return;
   // Only cache same-origin static assets; let Firebase/APIs go straight to network
   if (url.origin !== self.location.origin) return;
-  // 40 MB that the voice recognizer already saves on its own
-  if (url.pathname.startsWith('/voz/modelo')) return;
 
   if (req.mode === 'navigate') {
     const fromServer = fetch(req).then((res) => {

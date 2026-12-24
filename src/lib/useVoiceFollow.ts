@@ -8,6 +8,17 @@ const READING_POINT = 0.3;
 /** After someone moves the sheet by hand, it doesn't move on its own for a while. */
 const HANDS_OFF_MS = 2500;
 
+/** The button says "Nuevo" until it has worked once on this device. */
+const TRIED_KEY = 'ipc_voice_follow_tried_v1';
+
+function wasTried(): boolean {
+  try {
+    return localStorage.getItem(TRIED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 export type VoiceState = 'off' | 'starting' | 'listening';
 
 const ERRORS: Record<VoiceError, string> = {
@@ -26,6 +37,7 @@ interface Options {
 export function useVoiceFollow({ lines, scrollRef, onError }: Options) {
   const [state, setState] = useState<VoiceState>('off');
   const [currentLine, setCurrentLine] = useState<number | null>(null);
+  const [isNew, setIsNew] = useState(() => !wasTried());
   const guide = useMemo(() => buildVoiceGuide(lines), [lines]);
   const songText = guide.phrases.join('\n');
 
@@ -92,6 +104,12 @@ export function useVoiceFollow({ lines, scrollRef, onError }: Options) {
       listenerRef.current = listener;
       if (phrasesRef.current !== phrases) listener.setPhrases(phrasesRef.current);
       setState('listening');
+      setIsNew(false);
+      try {
+        localStorage.setItem(TRIED_KEY, '1');
+      } catch {
+        // It will say "Nuevo" again
+      }
     } catch (err) {
       if (abort.signal.aborted && abortRef.current !== abort) return;
       stop();
@@ -191,6 +209,7 @@ export function useVoiceFollow({ lines, scrollRef, onError }: Options) {
   return {
     state,
     currentLine,
+    isNew,
     canFollow: guide.phrases.length > 0,
     toggle: () => (abortRef.current ? stop() : void start()),
     stop,

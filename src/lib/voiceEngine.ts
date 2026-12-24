@@ -3,9 +3,9 @@
  * never leaves the phone. The worker comes from the vosk-browser package (see vite.config.ts); the
  * Spanish model is downloaded once and the worker keeps it in IndexedDB.
  */
-const WORKER_URL = '/voz/worker.js';
-const MODEL_URL =
-  (import.meta.env.VITE_VOICE_MODEL_URL as string | undefined) || '/voz/modelo-es.tar.gz';
+const WORKER_URL = '/__voz/worker.js';
+/** Not in Firebase Hosting: when its free monthly transfer runs out, the whole app stops. */
+const MODEL_URL = 'https://ipc-alabanza-voz.netlify.app/modelo-es.tar.gz';
 const SAMPLE_RATE = 16000;
 const CHUNK = 4096;
 /** Chunks waiting (a quarter of a second each) before dropping audio: late words are useless. */
