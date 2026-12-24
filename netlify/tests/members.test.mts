@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  groupIdFromInvite,
   groupNames,
   groupsOnApproval,
   hearsGroup,
+  inviteUrl,
   membersOf,
   receivesLeaderNotices,
 } from '../../src/lib/members.ts';
@@ -60,4 +62,10 @@ test('los avisos para todo un grupo son para quienes están en él', () => {
   assert.equal(hearsGroup(user('musician', ['g2']), 'all'), true);
   assert.equal(hearsGroup(user('admin', ['g2']), 'g1'), false);
   assert.equal(hearsGroup(user('superadmin', ['g2']), 'g1'), true);
+});
+
+test('el link de invitación lleva el grupo', () => {
+  const url = new URL(inviteUrl('https://app.example', 'grp a&b'));
+  assert.equal(groupIdFromInvite(url.search), 'grp a&b');
+  assert.equal(groupIdFromInvite('?servicio=1'), '');
 });

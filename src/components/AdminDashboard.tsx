@@ -36,7 +36,7 @@ import { analyzeSong } from '../lib/chords';
 import { isIOSDevice, isStandalonePWA } from '../lib/push';
 import { usePwaInstall } from '../lib/pwa';
 import { copyTextToClipboard } from '../lib/whatsapp';
-import { isOldInvite, membersOf } from '../lib/members';
+import { inviteUrl, isOldInvite, membersOf } from '../lib/members';
 import { EditGroupSheet } from './EditGroupSheet';
 import { TeamView } from './TeamView';
 import { MAX_GROUPS_PER_ADMIN, type SongTempo } from '../types';
@@ -157,7 +157,6 @@ export function AdminDashboard() {
     activeGroupId,
     createGroup,
     updateGroup,
-    deleteGroup,
     importSongsBatch,
     mode,
     exportBackupJSON,
@@ -592,7 +591,7 @@ export function AdminDashboard() {
                   type="button"
                   className="btn btn-sm btn-soft"
                   onClick={async () => {
-                    const url = `${window.location.origin}/?invite=${encodeURIComponent(g.id)}`;
+                    const url = inviteUrl(window.location.origin, g.id);
                     const ok = await copyTextToClipboard(url);
                     showToast(
                       ok ? `Link de invitación copiado para ${g.name}` : 'Error al copiar',
@@ -621,7 +620,7 @@ export function AdminDashboard() {
           <EditGroupSheet
             group={editingGroup}
             onSave={(name, description) => updateGroup(editingGroup.id, name, description)}
-            onDelete={groups.length > 1 ? () => deleteGroup(editingGroup.id) : undefined}
+            canDelete={groups.length > 1}
             onClose={() => setEditingGroupId(null)}
           />
         )}

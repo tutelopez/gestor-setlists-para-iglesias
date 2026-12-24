@@ -1,6 +1,7 @@
 import { Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import type { WorshipGroup } from '../types';
+import { DeleteGroupSheet } from './DeleteGroupSheet';
 import { Sheet } from './Sheet';
 import { BusyButton } from './Busy';
 
@@ -8,18 +9,21 @@ import { BusyButton } from './Busy';
 export function EditGroupSheet({
   group,
   onSave,
-  onDelete,
+  canDelete,
   onClose,
 }: {
   group: WorshipGroup;
   onSave: (name: string, description: string) => Promise<boolean>;
-  /** Missing when the group is the only one, which can't be deleted. */
-  onDelete?: () => Promise<void>;
+  /** The only group there is can't be deleted. */
+  canDelete: boolean;
   onClose: () => void;
 }) {
   const [name, setName] = useState(group.name);
   const [description, setDescription] = useState(group.description || '');
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  if (deleting) return <DeleteGroupSheet group={group} onClose={onClose} />;
 
   return (
     <Sheet title="Editar grupo" onClose={onClose} isForm>
@@ -66,19 +70,14 @@ export function EditGroupSheet({
           Guardar
         </BusyButton>
       </form>
-      {onDelete && (
+      {canDelete && (
         <button
           type="button"
           className="btn btn-danger btn-block"
           disabled={saving}
-          onClick={() => {
-            if (window.confirm(`¿Eliminar el grupo "${group.name}"?`)) {
-              void onDelete();
-              onClose();
-            }
-          }}
+          onClick={() => setDeleting(true)}
         >
-          <Trash2 size={16} /> Eliminar grupo
+          <Trash2 size={16} /> Eliminar grupo...
         </button>
       )}
     </Sheet>

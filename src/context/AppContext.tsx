@@ -304,7 +304,12 @@ export interface AppContextValue {
   // Groups (limit 3 per admin)
   createGroup: (name: string, description: string, churchName?: string) => Promise<boolean>;
   updateGroup: (groupId: string, name: string, description: string) => Promise<boolean>;
-  deleteGroup: (groupId: string) => Promise<void>;
+  /** Its services go to the group `moveServicesTo`; without it, they are deleted too. */
+  deleteGroup: (groupId: string, moveServicesTo?: string) => Promise<boolean>;
+  /** Adds the person to a group they were invited to with a link. */
+  joinGroup: (groupId: string) => Promise<boolean>;
+  /** Someone still waiting for approval opened a group's link: that is the one they ask for. */
+  requestGroup: (groupId: string) => Promise<boolean>;
 
   // Users & Access Requests
   /** Lets in someone who asked to join, or someone who had lost their access. */
@@ -557,6 +562,9 @@ function formatAuthError(err: unknown): string {
       return 'No se pudo completar el ingreso. Intenta de nuevo.';
   }
 }
+
+/** Firestore takes up to 500 writes at a time. */
+const SERVICES_PER_BATCH = 400;
 
 /** Without these, the first screen can't be drawn. */
 const MAIN_COLLECTIONS = ['groups', 'songs', 'services'] as const;
@@ -1773,17 +1781,67 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return true;
   };
 
-  const deleteGroup = async (groupId: string) => {
+  const deleteGroup: AppContextValue['deleteGroup'] = async (groupId, moveServicesTo) => {
+    const own = store.services.filter((s) => s.groupId === groupId);
+    const updatedAt = new Date().toISOString();
     if (mode === 'firebase' && db) {
-      await deleteDoc(doc(db, 'groups', groupId));
+      try {
+        // The group goes last: if something fails, it is still there with the services left
+        for (let from = 0; from === 0 || from < own.length; from += SERVICES_PER_BATCH) {
+          const batch = writeBatch(db);
+          for (const service of own.slice(from, from + SERVICES_PER_BATCH)) {
+            const ref = doc(db, 'services', service.id);
+            if (moveServicesTo) batch.update(ref, { groupId: moveServicesTo, updatedAt });
+            else batch.delete(ref);
+          }
+          if (from + SERVICES_PER_BATCH >= own.length) {
+            // Otherwise its rehearsal reminders would still go out
+            batch.delete(doc(db, 'rehearsalConfigs', groupId));
+            batch.delete(doc(db, 'groups', groupId));
+          }
+          await untilSavedOrOffline(batch.commit());
+        }
+      } catch (err) {
+        console.warn('No se pudo eliminar el grupo:', err);
+        showToast('No se pudo eliminar el grupo. Intenta de nuevo.', 'err');
+        return false;
+      }
     } else {
       setStore((prev) => ({
         ...prev,
         groups: prev.groups.filter((g) => g.id !== groupId),
+        rehearsalConfigs: prev.rehearsalConfigs?.filter((c) => c.groupId !== groupId),
+        services: moveServicesTo
+          ? prev.services.map((s) =>
+              s.groupId === groupId ? { ...s, groupId: moveServicesTo, updatedAt } : s
+            )
+          : prev.services.filter((s) => s.groupId !== groupId),
       }));
     }
-    showToast('Grupo eliminado', 'info');
+    const target = store.groups.find((g) => g.id === moveServicesTo);
+    showToast(
+      own.length === 0
+        ? 'Grupo eliminado'
+        : target
+          ? `Grupo eliminado. Sus servicios están en ${target.name}`
+          : 'Grupo y servicios eliminados',
+      'info'
+    );
+    return true;
   };
+
+  const joinGroup = async (groupId: string) => {
+    const group = store.groups.find((g) => g.id === groupId);
+    if (!currentUser || !group) return false;
+    const groupIds = [...currentUser.groupIds, groupId];
+    if (!(await changeUser(currentUser.uid, { groupIds }))) return false;
+    setActiveGroupId(groupId);
+    showToast(`Ya estás en ${group.name}`);
+    return true;
+  };
+
+  const requestGroup = async (groupId: string) =>
+    currentUser ? changeUser(currentUser.uid, { requestedGroupId: groupId }) : false;
 
   // --- USERS & ACCESS APPROVAL ---
   const changeUser = async (uid: string, changes: Partial<UserProfile>): Promise<boolean> => {
@@ -3747,6 +3805,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         saved,
         store.services.find((s) => s.id === saved.id)
       );
+      // Its group may have been deleted, and nobody would see it there
+      if (!store.groups.some((g) => g.id === service.groupId)) service.groupId = activeGroupId;
       batch.set(doc(db, 'services', service.id), stripUndefined(service));
     }
     await untilSavedOrOffline(batch.commit());
@@ -3831,6 +3891,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         createGroup,
         updateGroup,
         deleteGroup,
+        joinGroup,
+        requestGroup,
         approveUser,
         rejectUser,
         updateMember,
