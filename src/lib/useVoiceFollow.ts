@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { ParsedLine } from './chords';
-import { startVoice, type VoiceError, type VoiceListener } from './voiceEngine';
+import { isVoiceDownloaded, isVoiceSupported, startVoice, type VoiceError, type VoiceListener } from './voiceEngine';
 import { buildVoiceGuide, createVoiceFollower, type VoiceFollower } from './voiceFollow';
 
 /** The line being sung stays here, as a part of the height, so that what comes next is in view. */
@@ -24,7 +24,7 @@ export type VoiceState = 'off' | 'starting' | 'listening';
 const ERRORS: Record<VoiceError, string> = {
   permission: 'Permite el micrófono en el navegador para seguir la voz',
   microphone: 'No se pudo usar el micrófono. Quizá lo usa otra app',
-  download: 'No se pudo preparar la escucha. La primera vez necesita internet',
+  download: 'No se pudo descargar. Revisa la conexión y vuelve a intentarlo',
   unsupported: 'Este navegador no puede seguir la voz',
 };
 
@@ -37,6 +37,10 @@ interface Options {
 export function useVoiceFollow({ lines, scrollRef, onError }: Options) {
   const [state, setState] = useState<VoiceState>('off');
   const [currentLine, setCurrentLine] = useState<number | null>(null);
+  /** Percent of the first download, or null when nothing is downloading. */
+  const [download, setDownload] = useState<number | null>(null);
+  const [asking, setAsking] = useState(false);
+  const downloadedRef = useRef(false);
   const [isNew, setIsNew] = useState(() => !wasTried());
   const guide = useMemo(() => buildVoiceGuide(lines), [lines]);
   const songText = guide.phrases.join('\n');
@@ -62,6 +66,7 @@ export function useVoiceFollow({ lines, scrollRef, onError }: Options) {
     abortRef.current = null;
     listenerRef.current = null;
     show(null);
+    setDownload(null);
     setState('off');
   };
 
@@ -79,7 +84,13 @@ export function useVoiceFollow({ lines, scrollRef, onError }: Options) {
     else if (abortRef.current) stop();
   }, [guide, songText]);
 
-  useEffect(() => () => abortRef.current?.abort(), []);
+  // Known before the button is touched: Safari needs the microphone to start with the touch itself
+  useEffect(() => {
+    void isVoiceDownloaded().then((downloaded) => {
+      downloadedRef.current = downloaded;
+    });
+    return () => abortRef.current?.abort();
+  }, []);
 
   const start = async () => {
     const abort = new AbortController();
@@ -90,6 +101,9 @@ export function useVoiceFollow({ lines, scrollRef, onError }: Options) {
       const listener = await startVoice({
         phrases,
         signal: abort.signal,
+        onDownload: (percent) => {
+          if (!abort.signal.aborted) setDownload(percent);
+        },
         onHeard: (text, isFinal) => {
           const found = followerRef.current?.hear(text, isFinal, performance.now()) ?? null;
           if (found === null || Date.now() < handsRef.current) return;
@@ -104,6 +118,8 @@ export function useVoiceFollow({ lines, scrollRef, onError }: Options) {
       listenerRef.current = listener;
       if (phrasesRef.current !== phrases) listener.setPhrases(phrasesRef.current);
       setState('listening');
+      setDownload(null);
+      downloadedRef.current = true;
       setIsNew(false);
       try {
         localStorage.setItem(TRIED_KEY, '1');
@@ -115,6 +131,13 @@ export function useVoiceFollow({ lines, scrollRef, onError }: Options) {
       stop();
       onError(ERRORS[(err as Error).message as VoiceError] ?? ERRORS.download);
     }
+  };
+
+  const toggle = () => {
+    if (abortRef.current) stop();
+    else if (downloadedRef.current || !isVoiceSupported()) void start();
+    else if (!navigator.onLine) onError('La primera vez necesita internet para descargar');
+    else setAsking(true);
   };
 
   // Keeps the line being sung at the reading point
@@ -211,7 +234,13 @@ export function useVoiceFollow({ lines, scrollRef, onError }: Options) {
     currentLine,
     isNew,
     canFollow: guide.phrases.length > 0,
-    toggle: () => (abortRef.current ? stop() : void start()),
+    toggle,
+    download,
+    asking,
+    answer: (accepted: boolean) => {
+      setAsking(false);
+      if (accepted) void start();
+    },
     stop,
   };
 }

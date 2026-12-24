@@ -1467,6 +1467,28 @@ dialog::backdrop {
   }
 }
 
+.voice-status {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.voice-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.voice-progress progress {
+  flex: 1;
+  min-width: 0;
+  height: 8px;
+  accent-color: var(--accent);
+}
+
 /* On the narrowest phones everything stays in one row */
 @media (max-width: 389px) {
   .live-btn > svg {

@@ -6,6 +6,10 @@
 const WORKER_URL = '/__voz/worker.js';
 /** Not in Firebase Hosting: when its free monthly transfer runs out, the whole app stops. */
 const MODEL_URL = 'https://ipc-alabanza-voz.netlify.app/modelo-es.tar.gz';
+/** For when the server doesn't say it. */
+const MODEL_BYTES = 39_817_729;
+/** Without a single byte for this long, the connection is lost. */
+const STALLED_MS = 30_000;
 const SAMPLE_RATE = 16000;
 const CHUNK = 4096;
 /** Chunks waiting (a quarter of a second each) before dropping audio: late words are useless. */
@@ -20,7 +24,9 @@ export interface VoiceListener {
 }
 
 interface WorkerMessage {
-  event: 'load' | 'result' | 'partialresult' | 'error';
+  event: 'download' | 'load' | 'result' | 'partialresult' | 'error';
+  loaded?: number;
+  total?: number;
   recognizerId?: string;
   result?: boolean | { text?: string; partial?: string };
   error?: string;
@@ -29,6 +35,8 @@ interface WorkerMessage {
 interface VoiceOptions {
   phrases: string[];
   onHeard: (text: string, isFinal: boolean) => void;
+  /** From 0 to 100, only while the model downloads. */
+  onDownload?: (percent: number) => void;
   /** The device is too slow to keep up. */
   onSlow?: () => void;
   onEnded: () => void;
@@ -53,16 +61,56 @@ async function openMicrophone(): Promise<MediaStream> {
   }
 }
 
-function loadModel(worker: Worker): Promise<void> {
+/** Whether this device already has the model; the browser may delete it if it runs out of space. */
+export function isVoiceDownloaded(): Promise<boolean> {
+  return new Promise((resolve) => {
+    try {
+      // Where the worker keeps its files, and the one it writes when everything is in place
+      const open = indexedDB.open('/vosk');
+      const ready = `/vosk/${MODEL_URL.replace(/\W/g, '_')}/extracted.ok`;
+      open.onupgradeneeded = () => open.transaction?.abort(); // There was none: don't create it
+      open.onerror = () => resolve(false);
+      open.onsuccess = () => {
+        const db = open.result;
+        try {
+          const count = db.transaction('FILE_DATA').objectStore('FILE_DATA').count(ready);
+          count.onsuccess = () => resolve(count.result > 0);
+          count.onerror = () => resolve(false);
+        } catch {
+          resolve(false);
+        }
+        db.close(); // It waits for the count
+      };
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+function loadModel(worker: Worker, onDownload?: (percent: number) => void): Promise<void> {
   return new Promise((resolve, reject) => {
-    const onMessage = ({ data }: MessageEvent<WorkerMessage>) => {
-      if (data?.event !== 'load' && data?.event !== 'error') return;
+    let stalled: number | undefined;
+    const finish = (settle: () => void) => {
+      window.clearTimeout(stalled);
       worker.removeEventListener('message', onMessage);
-      if (data.event === 'load' && data.result) resolve();
-      else reject(fail('download'));
+      settle();
+    };
+    const onMessage = ({ data }: MessageEvent<WorkerMessage>) => {
+      if (data?.event === 'download') {
+        const total = data.total || MODEL_BYTES;
+        const loaded = Math.min(data.loaded ?? 0, total);
+        window.clearTimeout(stalled);
+        if (loaded < total) {
+          stalled = window.setTimeout(() => finish(() => reject(fail('download'))), STALLED_MS);
+        }
+        onDownload?.(Math.floor((loaded / total) * 100));
+      } else if (data?.event === 'load' && data.result) finish(resolve);
+      else if (data?.event === 'load' || data?.event === 'error') {
+        finish(() => reject(fail('download')));
+      }
     };
     worker.addEventListener('message', onMessage);
-    worker.addEventListener('error', () => reject(fail('download')), { once: true });
+    worker.addEventListener('error', () => finish(() => reject(fail('download'))), { once: true });
     worker.postMessage({ action: 'load', modelUrl: MODEL_URL });
   });
 }
@@ -90,7 +138,7 @@ export async function startVoice(options: VoiceOptions): Promise<VoiceListener> 
     options.signal.throwIfAborted();
     const engine = new Worker(WORKER_URL);
     worker = engine;
-    await loadModel(engine);
+    await loadModel(engine, options.onDownload);
     options.signal.throwIfAborted();
 
     let recognizer = 0;
