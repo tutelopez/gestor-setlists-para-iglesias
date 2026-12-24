@@ -4,6 +4,7 @@ import { LoadingPanel } from './components/Busy';
 import { Splash } from './components/Splash';
 import { logoSrc } from './lib/brand';
 import { groupIdFromInvite } from './lib/members';
+import { useBackLayer } from './lib/useBackLayer';
 import { serviceIdFromUrl } from './lib/whatsapp';
 import { AppProvider, useApp } from './context/AppContext';
 import { AuthGate } from './components/AuthGate';
@@ -92,7 +93,7 @@ function MainShell() {
     const linked = id && isApproved ? services.find((s) => s.id === id) : undefined;
     if (!linked) return;
     if (linked.groupId !== activeGroupId) setActiveGroupId(linked.groupId);
-    window.history.replaceState(null, '', window.location.pathname);
+    window.history.replaceState(window.history.state, '', window.location.pathname);
   }, [isApproved, services, activeGroupId, setActiveGroupId]);
 
   // An invitation link, for someone who already has an account
@@ -103,7 +104,7 @@ function MainShell() {
   const inInvitedGroup = Boolean(currentUser?.groupIds.includes(inviteGroupId));
   const closeInvite = () => {
     setInviteGroupId('');
-    window.history.replaceState(null, '', window.location.pathname);
+    window.history.replaceState(window.history.state, '', window.location.pathname);
   };
   useEffect(() => {
     if (!inviteGroupId || !isApproved || !dataReady) return;
@@ -138,6 +139,25 @@ function MainShell() {
       setOpeningSlowly(false);
     };
   }, [opening]);
+
+  const openSong = openSongState
+    ? songs.find((s) => s.id === openSongState.songId) || openSongState.adHocSong || null
+    : null;
+
+  const closeSong = () => {
+    setFollowingLeader(false);
+    setOpenSongState(null);
+  };
+
+  // The Back button of the device goes through these, from the last one to the first
+  const inAgendaDetail = activeTab === 'schedule' && agendaTarget !== null;
+  useBackLayer(isApproved && activeTab !== 'home', () => setActiveTab('home'));
+  const cameFrom = agendaTarget?.kind === 'service' ? agendaTarget.from : undefined;
+  useBackLayer(isApproved && inAgendaDetail, () => setAgendaTarget(null));
+  useBackLayer(isApproved && inAgendaDetail && cameFrom !== undefined, () =>
+    setAgendaTarget(cameFrom || null)
+  );
+  useBackLayer(isApproved && openSong !== null, closeSong);
 
   if (loading) {
     return <Splash />;
@@ -191,10 +211,6 @@ function MainShell() {
       </div>
     );
   }
-
-  const openSong = openSongState
-    ? songs.find((s) => s.id === openSongState.songId) || openSongState.adHocSong || null
-    : null;
 
   const handleOpenSong = (
     song: Song,
@@ -254,10 +270,7 @@ function MainShell() {
           followingLeader={followingLeader}
           onToggleFollowLeader={setFollowingLeader}
           onNavigateQueue={handleNavigateQueue}
-          onBack={() => {
-            setFollowingLeader(false);
-            setOpenSongState(null);
-          }}
+          onBack={closeSong}
           onEdit={(s) => {
             setOpenSongState(null);
             setActiveTab('songs');

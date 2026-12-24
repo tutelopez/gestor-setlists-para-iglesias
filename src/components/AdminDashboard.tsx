@@ -33,6 +33,7 @@ import { useApp } from '../context/AppContext';
 import { AutoBackups } from './AutoBackups';
 import { BusyButton, Spinner, useBusy } from './Busy';
 import { analyzeSong } from '../lib/chords';
+import { useBackLayer } from '../lib/useBackLayer';
 import { isIOSDevice, isStandalonePWA } from '../lib/push';
 import { usePwaInstall } from '../lib/pwa';
 import { copyTextToClipboard } from '../lib/whatsapp';
@@ -183,6 +184,7 @@ export function AdminDashboard() {
   }, [notificationPrefs]);
 
   const [subView, setSubView] = useState<SubView>('menu');
+  useBackLayer(subView !== 'menu', () => setSubView('menu'));
   const installSheetRef = useRef<HTMLDialogElement>(null);
   const { platform, isInstalled, canPromptNative, triggerNativeInstall } = usePwaInstall();
   const [guideTab, setGuideTab] = useState<'android' | 'ios'>(() =>

@@ -45,6 +45,7 @@ import {
   type SongNote,
 } from '../lib/chords';
 import { audioLabel, hasVersion, parseReferenceAudio } from '../lib/audio';
+import { useBackLayer } from '../lib/useBackLayer';
 import { useVoiceFollow } from '../lib/useVoiceFollow';
 import { anchorOf, END_OF_SONG, withPersonalNotes } from '../lib/personalNotes';
 import { applySongOrder, describeOrder } from '../lib/songOrder';
@@ -133,6 +134,7 @@ export function SongDetail({
   const [showAnalysis, setShowAnalysis] = useState(false);
   const [twoColumns, setTwoColumns] = useState(() => window.innerWidth >= 1000);
   const [showSettings, setShowSettings] = useState(false);
+  useBackLayer(showSettings, () => setShowSettings(false));
   const [showMenu, setShowMenu] = useState(false);
   // Notes in the lyrics, for the team or for oneself: first pick a line, then write. `note` (or
   // `personal`) is the one to change
