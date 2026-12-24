@@ -3,6 +3,7 @@ import { Clock, LogOut, Radio } from 'lucide-react';
 import { LoadingPanel } from './components/Busy';
 import { Splash } from './components/Splash';
 import { logoSrc } from './lib/brand';
+import { groupIdFromInvite } from './lib/members';
 import { serviceIdFromUrl } from './lib/whatsapp';
 import { AppProvider, useApp } from './context/AppContext';
 import { AuthGate } from './components/AuthGate';
@@ -16,9 +17,12 @@ import { AdminDashboard } from './components/AdminDashboard';
 import { SongsView, type SongsSection } from './components/SongsView';
 import { SongDetail, type StageQueueContext } from './components/SongDetail';
 import { ScheduleView, type AgendaTarget } from './components/ScheduleView';
+import { InviteSheet } from './components/InviteSheet';
 import type { Song } from './types';
 
 const OPENING_LIMIT_MS = 8000;
+/** The groups saved on the device come first; one just created takes a moment more. */
+const INVITE_LIMIT_MS = 6000;
 
 function MainShell() {
   const {
@@ -37,6 +41,10 @@ function MainShell() {
     toast,
     activeGroupId,
     setActiveGroupId,
+    groups,
+    joinGroup,
+    requestGroup,
+    showToast,
   } = useApp();
   const [activeTab, setActiveTab] = useState<AppTab>(() =>
     serviceIdFromUrl(window.location.search) ? 'schedule' : 'home'
@@ -86,6 +94,37 @@ function MainShell() {
     if (linked.groupId !== activeGroupId) setActiveGroupId(linked.groupId);
     window.history.replaceState(null, '', window.location.pathname);
   }, [isApproved, services, activeGroupId, setActiveGroupId]);
+
+  // An invitation link, for someone who already has an account
+  const [inviteGroupId, setInviteGroupId] = useState(() =>
+    groupIdFromInvite(window.location.search)
+  );
+  const invitedTo = groups.find((g) => g.id === inviteGroupId);
+  const inInvitedGroup = Boolean(currentUser?.groupIds.includes(inviteGroupId));
+  const closeInvite = () => {
+    setInviteGroupId('');
+    window.history.replaceState(null, '', window.location.pathname);
+  };
+  useEffect(() => {
+    if (!inviteGroupId || !isApproved || !dataReady) return;
+    if (invitedTo && inInvitedGroup) {
+      setActiveGroupId(invitedTo.id);
+      showToast(`Ya estás en ${invitedTo.name}`, 'info');
+      closeInvite();
+    }
+    if (invitedTo || offline) return;
+    const id = window.setTimeout(() => {
+      showToast('El grupo de esta invitación ya no existe', 'err');
+      closeInvite();
+    }, INVITE_LIMIT_MS);
+    return () => window.clearTimeout(id);
+  }, [inviteGroupId, isApproved, dataReady, offline, invitedTo?.id, inInvitedGroup]);
+
+  const isPending = currentUser?.status === 'pending';
+  const asksForInvite = currentUser?.requestedGroupId === inviteGroupId;
+  useEffect(() => {
+    if (inviteGroupId && isPending && !asksForInvite) void requestGroup(inviteGroupId);
+  }, [inviteGroupId, isPending, asksForInvite]);
 
   // One screen from signing in to the first full one. With a bad connection it steps aside, and
   // each section waits on its own
@@ -322,6 +361,14 @@ function MainShell() {
           <AdminDashboard />
         )}
       </main>
+
+      {invitedTo && !inInvitedGroup && (
+        <InviteSheet
+          group={invitedTo}
+          onJoin={() => joinGroup(invitedTo.id)}
+          onClose={closeInvite}
+        />
+      )}
 
       {toast && (
         <div role="status" aria-live="polite" className={`toast ${toast.type}`}>
