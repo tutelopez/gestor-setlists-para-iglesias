@@ -40,6 +40,15 @@
             "value": "camera=(), geolocation=(), payment=(), usb=()"
           }
         ]
+      },
+      {
+        "regex": "^/((_?[^_.][^.]*)?|index\\.html)$",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache"
+          }
+        ]
       }
     ]
   }

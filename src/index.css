@@ -1600,6 +1600,17 @@ dialog::backdrop {
   flex-shrink: 0;
 }
 
+.update-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  font-size: 0.9375rem;
+}
+
 .live-dot {
   width: 9px;
   height: 9px;

@@ -256,8 +256,8 @@ npm run build     # Ejecuta `tsc -b && vite build` (debe pasar con 0 errores)
 - `send-push` cuenta los avisos de cada cuenta en `pushLimits` (solo el servidor puede verlo).
 
 ### 4. Caché PWA (Service Worker)
-- Cuando hagas cambios visibles en producción, incrementa `CACHE_NAME` en `public/sw.js` (ej. de `ipc-setlists-v5` a `ipc-setlists-v6`) para que las PWAs instaladas en Android/iOS refresquen los archivos automáticamente.
-
+- Cada versión publicada aparece al abrir la app: `firebase.json` hace que la página se pida siempre de nuevo. Si la app quedó abierta, `UpdateBar` ofrece actualizar; nunca recarga sola ni aparece en el atril.
+- Incrementa `CACHE_NAME` en `public/sw.js` solo si cambia una imagen guardada (el logo o el ícono de avisos).
 - La app abre sin conexión: `sw.js` guarda la página y sus archivos, y Firestore guarda los datos en el dispositivo (`src/lib/firebase.ts`).
 - Para guardar datos usa `setDoc`, `updateDoc` y `deleteDoc` de `src/lib/firestoreWrites.ts`, no los de Firebase: sin conexión, los de Firebase dejan la pantalla esperando.
 - Un cambio hecho sin conexión puede llegar horas después. Guarda solo el campo que cambió (`FieldPath`, `arrayUnion`), no el mapa o la lista completos, para no borrar lo que otros guardaron mientras tanto.

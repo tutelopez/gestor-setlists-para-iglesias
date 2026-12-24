@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 const { hosting } = JSON.parse(readFileSync('firebase.json', 'utf8'));
-const [{ regex, headers }] = hosting.headers;
+const [{ regex, headers }, fresh] = hosting.headers;
 
 test('the page headers allow the theme script of index.html, and no other inline one', () => {
   const scripts = [...readFileSync('index.html', 'utf8').matchAll(/<script>(.*?)<\/script>/gs)];
@@ -22,4 +22,11 @@ test('the headers reach every page except the ones Google sign-in opens in a fra
   for (const path of ['/', '/index.html', '/sw.js', '/assets/a.js', '/_x']) assert.ok(applies(path));
   assert.ok(!applies('/__/auth/iframe'));
   assert.ok(!applies('/__/auth/handler'));
+});
+
+test('the page is always asked for again, so a new version shows at once; its files are not', () => {
+  assert.deepEqual(fresh.headers, [{ key: 'Cache-Control', value: 'no-cache' }]);
+  const applies = (path: string) => new RegExp(fresh.regex).test(path);
+  for (const path of ['/', '/index.html', '/canciones']) assert.ok(applies(path));
+  for (const path of ['/assets/a.js', '/logo.webp', '/__/auth/iframe']) assert.ok(!applies(path));
 });
