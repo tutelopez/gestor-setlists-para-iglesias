@@ -1,6 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
-  ExternalLink,
   FileUp,
   Plus,
   Search,
@@ -15,14 +14,11 @@ import { BusyButton, useBusy } from './Busy';
 import {
   analyzeSong,
   cleanPastedChordSheet,
-  searchFreeLyricsApi,
-  searchFreeMetadataApi,
-  type ExternalLyricsResult,
-  type ExternalMetadataResult,
 } from '../lib/chords';
 import { findVocalist, joinTags, normalizeText } from '../lib/vocals';
 import { ProposalsView } from './ProposalsView';
 import { Sheet } from './Sheet';
+import { SongSearch } from './SongSearch';
 import { SongLabelFields, useLabelOptions } from './SongLabels';
 import { LeadPill, SongRow, type OpenSong } from './SongRow';
 import { MUSICAL_KEYS, type Song, type SongTempo, type SongVocalist } from '../types';
@@ -77,14 +73,9 @@ export function SongsView({
   const [tags, setTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState('');
 
-  // Free APIs search (LRCLIB + iTunes)
-  const [apiQuery, setApiQuery] = useState('');
-  const [apiMode, setApiMode] = useState<'lyrics' | 'metadata'>('lyrics');
-  const [lyricsResults, setLyricsResults] = useState<ExternalLyricsResult[]>([]);
-  const [metaResults, setMetaResults] = useState<ExternalMetadataResult[]>([]);
+  // Each opening starts the search again
+  const [formOpen, setFormOpen] = useState(0);
   const [saving, runSave] = useBusy();
-  const [apiLoading, setApiLoading] = useState(false);
-  const [apiError, setApiError] = useState('');
 
   const openModal = (song?: Song) => {
     if (song) {
@@ -113,9 +104,7 @@ export function SongsView({
       setTags([]);
     }
     setTagInput('');
-    setLyricsResults([]);
-    setMetaResults([]);
-    setApiError('');
+    setFormOpen((n) => n + 1);
     dialogRef.current?.showModal();
   };
 
@@ -198,32 +187,6 @@ export function SongsView({
     closeModal();
   };
 
-  const handleSearchExternal = async () => {
-    const q = (apiQuery || `${title} ${artist}`).trim();
-    if (!q) return;
-    setApiLoading(true);
-    setApiError('');
-    setLyricsResults([]);
-    setMetaResults([]);
-    try {
-      if (apiMode === 'lyrics') {
-        const results = await searchFreeLyricsApi(q);
-        setLyricsResults(results);
-        if (results.length === 0) {
-          setApiError('Sin resultados en LRCLIB. Prueba con CifraClub o LaCuerda.');
-        }
-      } else {
-        const results = await searchFreeMetadataApi(q);
-        setMetaResults(results);
-        if (results.length === 0) setApiError('Sin resultados en iTunes.');
-      }
-    } catch (err) {
-      setApiError(err instanceof Error ? err.message : 'Error consultando la API.');
-    } finally {
-      setApiLoading(false);
-    }
-  };
-
   const handleCleanChords = () => {
     if (!lyricsChords.trim()) return;
     const { cleaned, detectedTitle, detectedArtist, detectedKey } =
@@ -257,10 +220,6 @@ export function SongsView({
       e.target.value = '';
     }
   };
-
-  const searchTermEncoded = encodeURIComponent(
-    `${title} ${artist}`.trim() || apiQuery.trim() || 'alabanza'
-  );
 
   return (
     <div className="stack">
@@ -450,129 +409,32 @@ export function SongsView({
             </button>
           </div>
 
-          {/* Free APIs & Shortcuts Box */}
-          <div className="surface-tinted stack-sm">
-            <div className="segmented">
-              <button
-                type="button"
-                className={`segmented-btn ${apiMode === 'lyrics' ? 'active' : ''}`}
-                onClick={() => setApiMode('lyrics')}
-              >
-                Buscar letra (LRCLIB)
-              </button>
-              <button
-                type="button"
-                className={`segmented-btn ${apiMode === 'metadata' ? 'active' : ''}`}
-                onClick={() => setApiMode('metadata')}
-              >
-                Datos y YouTube (iTunes)
-              </button>
-            </div>
-
-            <div className="row-wrap" style={{ flexWrap: 'nowrap' }}>
+          <SongSearch
+            key={formOpen}
+            title={title}
+            artist={artist}
+            lyrics={lyricsChords}
+            onPick={(song) => {
+              setTitle(song.title);
+              setArtist(song.artist);
+              setLyricsChords(song.lyrics);
+              if (!youtubeUrl.trim()) setYoutubeUrl(song.youtubeUrl);
+            }}
+            onPasteChords={(sheet) => {
+              setLyricsChords(sheet.lyrics);
+              if (sheet.key) setOriginalKey(sheet.key);
+            }}
+          >
+            <label className="btn btn-sm" style={{ cursor: 'pointer' }}>
+              <FileUp size={13} /> Archivo .cho/.txt
               <input
-                type="search"
-                placeholder="Título o artista..."
-                value={apiQuery}
-                onChange={(e) => setApiQuery(e.target.value)}
-                style={{ flex: 1, minHeight: 42, background: 'var(--surface)' }}
+                type="file"
+                accept=".cho,.chopro,.crd,.txt"
+                onChange={handleImportChordProFile}
+                style={{ display: 'none' }}
               />
-              <BusyButton
-                className="btn btn-sm btn-soft"
-                busy={apiLoading}
-                onClick={handleSearchExternal}
-              >
-                Buscar
-              </BusyButton>
-            </div>
-
-            <div className="row-wrap" style={{ gap: 6 }}>
-              <a
-                href={`https://www.cifraclub.com/?q=${searchTermEncoded}`}
-                target="_blank"
-                rel="noreferrer"
-                className="btn btn-sm"
-              >
-                <ExternalLink size={13} /> CifraClub
-              </a>
-              <a
-                href={`https://acordes.lacuerda.net/busca.php?canc=1&exp=${searchTermEncoded}`}
-                target="_blank"
-                rel="noreferrer"
-                className="btn btn-sm"
-              >
-                <ExternalLink size={13} /> LaCuerda
-              </a>
-              <label className="btn btn-sm" style={{ cursor: 'pointer' }}>
-                <FileUp size={13} /> Archivo .cho/.txt
-                <input
-                  type="file"
-                  accept=".cho,.chopro,.crd,.txt"
-                  onChange={handleImportChordProFile}
-                  style={{ display: 'none' }}
-                />
-              </label>
-            </div>
-
-            {apiError && (
-              <p className="muted" style={{ margin: 0, fontSize: '0.9rem' }}>
-                {apiError}
-              </p>
-            )}
-
-            {lyricsResults.length > 0 && (
-              <div className="list-group" style={{ maxHeight: 160, overflowY: 'auto' }}>
-                {lyricsResults.map((res) => (
-                  <button
-                    key={res.id}
-                    type="button"
-                    className="list-row"
-                    onClick={() => {
-                      setTitle(res.trackName);
-                      setArtist(res.artistName);
-                      setLyricsChords(res.plainLyrics || '');
-                      setYoutubeUrl(
-                        `https://www.youtube.com/results?search_query=${encodeURIComponent(
-                          `${res.trackName} ${res.artistName}`
-                        )}`
-                      );
-                      setLyricsResults([]);
-                    }}
-                  >
-                    <div className="list-row-main">
-                      <div className="list-row-title">{res.trackName}</div>
-                      <div className="list-row-sub">{res.artistName}</div>
-                    </div>
-                    <span className="pill pill-accent">Usar</span>
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {metaResults.length > 0 && (
-              <div className="list-group" style={{ maxHeight: 160, overflowY: 'auto' }}>
-                {metaResults.map((res) => (
-                  <button
-                    key={res.trackId}
-                    type="button"
-                    className="list-row"
-                    onClick={() => {
-                      setTitle(res.trackName);
-                      setArtist(res.artistName);
-                      setYoutubeUrl(res.youtubeSearchUrl);
-                      setMetaResults([]);
-                    }}
-                  >
-                    <div className="list-row-main">
-                      <div className="list-row-title">{res.trackName}</div>
-                      <div className="list-row-sub">{res.artistName}</div>
-                    </div>
-                    <span className="pill pill-accent">Completar</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+            </label>
+          </SongSearch>
 
           <form onSubmit={handleSave} className="stack-sm">
             <div className="grid-2">

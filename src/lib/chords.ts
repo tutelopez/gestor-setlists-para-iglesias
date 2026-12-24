@@ -324,68 +324,51 @@ export function analyzeSong(rawText: string): SongAnalysis {
   };
 }
 
-export interface ExternalLyricsResult {
-  id: number;
-  trackName: string;
-  artistName: string;
-  albumName?: string;
-  duration?: number;
-  plainLyrics?: string;
-}
+const LATIN_ROOTS: Record<string, string> = {
+  DO: 'C', RE: 'D', MI: 'E', FA: 'F', SOL: 'G', LA: 'A', SI: 'B',
+};
+const LATIN_NOTE_RE = /^(DO|RE|MI|FA|SOL|LA|SI)(#|b)?(.*)$/;
 
-export interface ExternalMetadataResult {
-  trackId: number;
-  trackName: string;
-  artistName: string;
-  collectionName?: string;
-  artworkUrl60?: string;
-  youtubeSearchUrl: string;
-}
-
-/**
- * Free, open, no-API-key lyrics search via LRCLIB (https://lrclib.net).
- */
-export async function searchFreeLyricsApi(query: string): Promise<ExternalLyricsResult[]> {
-  const q = query.trim();
-  if (!q) return [];
-  const res = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`, {
-    headers: { Accept: 'application/json' },
+/** "LAm7" is "Am7" and "SOL/SI" is "G/B"; null when it is not a chord. */
+function latinChord(token: string): string | null {
+  const [, open, body, close] = token.match(/^([[(|]*)(.*?)([\])|,.;:]*)$/)!;
+  const names = body.split('/').map((part) => {
+    const match = part.match(LATIN_NOTE_RE);
+    return match ? LATIN_ROOTS[match[1]] + (match[2] ?? '') + match[3] : part;
   });
-  if (!res.ok) throw new Error('No se pudo consultar el buscador de letras.');
-  const data = (await res.json()) as ExternalLyricsResult[];
-  return data.filter((item) => Boolean(item.plainLyrics)).slice(0, 8);
+  const chord = names.join('/');
+  return chord !== body && isChordToken(chord) ? open + chord + close : null;
 }
 
-/**
- * Free, open, no-API-key song metadata search via iTunes Search API.
- */
-export async function searchFreeMetadataApi(query: string): Promise<ExternalMetadataResult[]> {
-  const q = query.trim();
-  if (!q) return [];
-  const res = await fetch(
-    `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&entity=song&limit=6`
-  );
-  if (!res.ok) throw new Error('No se pudo consultar el buscador de metadatos.');
-  const json = (await res.json()) as {
-    results?: Array<{
-      trackId: number;
-      trackName: string;
-      artistName: string;
-      collectionName?: string;
-      artworkUrl60?: string;
-    }>;
-  };
-  return (json.results || []).map((r) => ({
-    ...r,
-    youtubeSearchUrl: `https://www.youtube.com/results?search_query=${encodeURIComponent(
-      `${r.trackName} ${r.artistName}`
-    )}`,
-  }));
+/** LaCuerda writes a quick run of chords as "do/sim/lam". */
+function latinRun(token: string): string | null {
+  const chords = token.split('/').map((part) => {
+    const match = part.match(/^(do|re|mi|fa|sol|la|si)(.*)$/);
+    return match ? latinChord(match[1].toUpperCase() + match[2]) : null;
+  });
+  return chords.length > 1 && chords.every(Boolean) ? chords.join(' ') : null;
+}
+
+/** Writes DO, REm, SOL7 as C, Dm, G7, each one still above its syllable. */
+export function latinToLetterChords(text: string): string {
+  return text
+    .split('\n')
+    .map((line) => {
+      const tokens = line.trim().split(/\s+/);
+      const convert = (token: string) => latinChord(token) ?? latinRun(token);
+      const chords = tokens.filter((token) => convert(token) || isChordToken(token));
+      if (!tokens.some(convert) || chords.length / tokens.length < 0.6) return line;
+      return line
+        .replace(/\S+/g, (token) => (convert(token) ?? token).padEnd(token.length))
+        .trimEnd();
+    })
+    .join('\n');
 }
 
 /**
  * Cleans text pasted from CifraClub, LaCuerda.net, or ChordPro files:
  * - Removes guitar tab lines (e|---, B|---) and CifraClub header noise (Tom:, Afinação:, Capotraste)
+ * - Writes DO, REm, SOL (LaCuerda) as C, Dm, G
  * - Normalizes ChordPro inline `[G]Letra` to standard two-line chord sheets
  * - Collapses excessive blank lines
  */
@@ -418,9 +401,12 @@ export function cleanPastedChordSheet(raw: string): {
     }
 
     // CifraClub / LaCuerda header noise
-    const tomMatch = trimmed.match(/^(?:tom|tono|key)\s*:\s*([A-G](?:#|b)?m?)/i);
+    const tomMatch = trimmed.match(
+      /^(?:tom|tono|tonalidad|key)\s*:\s*((?:DO|RE|MI|FA|SOL|LA|SI|[A-G])(?:#|b)?m?)(?![a-z])/i
+    );
     if (tomMatch) {
-      detectedKey = tomMatch[1];
+      const [, root, rest] = tomMatch[1].match(/^(.*?)([#b]?m?)$/)!;
+      detectedKey = (LATIN_ROOTS[root.toUpperCase()] ?? root.toUpperCase()) + rest;
       continue;
     }
     if (/^(afina[cç][aã]o|capotraste|capo|cifra club|lacuerda\.net|enviado por|revis[aã]o)/i.test(trimmed)) {
@@ -434,7 +420,7 @@ export function cleanPastedChordSheet(raw: string): {
     filtered.push(line.replace(/\s+$/, ''));
   }
 
-  const normalized = normalizeChordPro(filtered.join('\n'))
+  const normalized = normalizeChordPro(latinToLetterChords(filtered.join('\n')))
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 
