@@ -1436,6 +1436,59 @@ dialog::backdrop {
   font-weight: 700;
 }
 
+/* Shown until the person has tried it */
+.voice-new {
+  justify-content: flex-start;
+  gap: 12px;
+  min-height: 64px;
+  padding: 10px 16px;
+  text-align: left;
+}
+
+.voice-new > span:nth-of-type(1) {
+  flex: 1;
+}
+
+.voice-new small {
+  display: block;
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+.voice-new .pill {
+  background: var(--accent-on);
+  color: #ffffff;
+}
+
+@media (max-width: 743px) {
+  .voice-btn {
+    width: 44px;
+    padding: 0;
+  }
+}
+
+/* On the narrowest phones everything stays in one row */
+@media (max-width: 389px) {
+  .live-btn > svg {
+    display: none;
+  }
+
+  .dock-controls-strip {
+    gap: 4px;
+  }
+
+  .atril-dock .stepper-val {
+    min-width: 38px;
+  }
+}
+
+/* The line being sung, when the sheet follows the voice */
+.lyric-line.sung {
+  background: var(--accent-soft);
+  border-radius: 6px;
+  box-shadow: 0 0 0 4px var(--accent-soft);
+}
+
 .chord-bass {
   color: var(--bass);
   background: var(--bass-bg);

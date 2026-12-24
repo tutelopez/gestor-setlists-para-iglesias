@@ -9,6 +9,7 @@ import {
   GitPullRequest,
   Headphones,
   ListOrdered,
+  Mic,
   Minus,
   Pause,
   Play,
@@ -29,7 +30,7 @@ import {
 } from 'lucide-react';
 import { OfflineBar } from './OfflineBar';
 import { useApp } from '../context/AppContext';
-import { BusyButton } from './Busy';
+import { BusyButton, Spinner } from './Busy';
 import {
   analyzeSong,
   cleanPastedChordSheet,
@@ -44,6 +45,7 @@ import {
   type SongNote,
 } from '../lib/chords';
 import { audioLabel, hasVersion, parseReferenceAudio } from '../lib/audio';
+import { useVoiceFollow } from '../lib/useVoiceFollow';
 import { anchorOf, END_OF_SONG, withPersonalNotes } from '../lib/personalNotes';
 import { applySongOrder, describeOrder } from '../lib/songOrder';
 import { MUSICAL_KEYS, type PersonalNote, type ServiceSongItem, type Song } from '../types';
@@ -213,6 +215,17 @@ export function SongDetail({
         : withPersonalNotes(parsedLines, myNotes, displayedKey);
     return usesOrder ? applySongOrder(lines, order) : lines;
   }, [parsedLines, myNotes, displayedKey, pickingNote, usesOrder, order]);
+
+  const voice = useVoiceFollow({
+    lines: sheetLines,
+    scrollRef: scrollContainerRef,
+    onError: (message) => showToast(message, 'err'),
+  });
+
+  const toggleVoice = () => {
+    setAutoScroll(false);
+    voice.toggle();
+  };
 
   const audio = parseReferenceAudio(song.youtubeUrl);
 
@@ -456,6 +469,7 @@ export function SongDetail({
       detail: 'Agregar, editar o borrar notas que solo ves tú',
       run: () => {
         setAutoScroll(false);
+        voice.stop();
         setPickingNote('personal');
       },
     });
@@ -475,6 +489,7 @@ export function SongDetail({
       detail: 'Agregar, editar o borrar notas para el equipo',
       run: () => {
         setAutoScroll(false);
+        voice.stop();
         setPickingNote('team');
       },
     });
@@ -601,6 +616,29 @@ export function SongDetail({
             </div>
           )}
 
+          {voice.canFollow && voice.isNew && voice.state === 'off' && !pickingNote && (
+            <button type="button" className="btn btn-primary voice-new no-print" onClick={toggleVoice}>
+              <Mic size={24} />
+              <span>
+                Seguir la voz
+                <small>Canta y la letra baja sola</small>
+              </span>
+              <span className="pill">Nuevo</span>
+            </button>
+          )}
+          {voice.state !== 'off' && (
+            <div className="live-bar no-print" role="status">
+              <span style={{ fontSize: '0.9rem', fontWeight: 600 }}>
+                {voice.state === 'starting'
+                  ? 'Preparando la escucha. La primera vez descarga 40 MB, conviene usar wifi'
+                  : 'Escuchando la voz. El audio no sale de este dispositivo'}
+              </span>
+              <button type="button" className="btn btn-sm btn-ink" onClick={voice.stop}>
+                Parar
+              </button>
+            </div>
+          )}
+
           <h1 className="print-only">{song.title}</h1>
           <div className="row-wrap" style={{ gap: 12 }}>
             <p className="muted" style={{ margin: 0 }}>
@@ -723,6 +761,7 @@ export function SongDetail({
               fontSize={fontSize}
               twoColumns={twoColumns}
               onPickLine={pickingNote ? pickNoteLine : undefined}
+              currentLine={voice.currentLine}
             />
           ) : (
             <div className="surface-tinted" style={{ textAlign: 'center', padding: 28 }}>
@@ -798,7 +837,7 @@ export function SongDetail({
 
             {isAdmin && (isRepertoireSong || isLeaderBroadcasting) && (
               <BusyButton
-                className={`btn btn-sm ${isLeaderBroadcasting ? 'btn-danger' : 'btn-tinted'}`}
+                className={`btn btn-sm live-btn ${isLeaderBroadcasting ? 'btn-danger' : 'btn-tinted'}`}
                 aria-pressed={isLeaderBroadcasting}
                 icon={<Radio size={18} />}
                 onClick={handleToggleBroadcast}
@@ -813,6 +852,20 @@ export function SongDetail({
                 onClick={() => onToggleFollowLeader(false)}
               >
                 <Radio size={18} /> Dejar de seguir
+              </button>
+            )}
+            {/* Always in view, so that the microphone is never on without a way to turn it off */}
+            {voice.canFollow && (
+              <button
+                type="button"
+                className={`btn btn-sm voice-btn ${voice.state === 'off' ? 'btn-primary' : 'btn-ink'}`}
+                aria-label={voice.state === 'off' ? 'Seguir la voz' : 'Dejar de seguir la voz'}
+                onClick={toggleVoice}
+              >
+                {voice.state === 'starting' ? <Spinner /> : <Mic size={18} />}
+                <span className="tablet-only">
+                  {voice.state === 'off' ? 'Seguir la voz' : 'Dejar de seguir'}
+                </span>
               </button>
             )}
             <button
@@ -856,7 +909,10 @@ export function SongDetail({
               type="button"
               className={`btn btn-sm ${autoScroll ? 'btn-ink' : 'btn-tinted'}`}
               aria-pressed={autoScroll}
-              onClick={() => setAutoScroll((v) => !v)}
+              onClick={() => {
+                voice.stop();
+                setAutoScroll((v) => !v);
+              }}
             >
               {autoScroll ? <Pause size={18} /> : <Play size={18} />} Bajar sola
             </button>
