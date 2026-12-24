@@ -703,7 +703,7 @@ service cloud.firestore {
       return hasOnlyAllowedFields(data, [
                'id', 'groupId', 'title', 'body',
                'senderUid', 'senderName',
-               'targetAudience', 'targetUids', 'category',
+               'targetAudience', 'targetUids', 'category', 'serviceId',
                'createdAt'
              ]) &&
              hasRequiredFields(data, [
@@ -722,6 +722,7 @@ service cloud.firestore {
                data.targetAudience in ['all', 'leaders', 'uids'])) &&
              isValidOptionalList(data, 'targetUids', 100) &&
              isValidOptionalString(data, 'category', 64) &&
+             isValidOptionalString(data, 'serviceId', 128) &&
              isValidDateOrIsoString(data.createdAt);
     }
 

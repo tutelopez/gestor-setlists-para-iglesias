@@ -89,7 +89,7 @@ export async function requestPushSubscription(): Promise<{
 }
 
 export async function subscribeForegroundFcm(
-  onNotify: (title: string, body: string) => void
+  onNotify: (title: string, body: string, url?: string) => void
 ): Promise<() => void> {
   if (!isFirebaseConfigured || !app) return () => {};
   try {
@@ -99,7 +99,7 @@ export async function subscribeForegroundFcm(
     return onMessage(messaging, (payload) => {
       const title = payload.notification?.title || 'Iglesia Puerta del Cielo';
       const body = payload.notification?.body || '';
-      onNotify(title, body);
+      onNotify(title, body, payload.data?.url);
     });
   } catch {
     return () => {};

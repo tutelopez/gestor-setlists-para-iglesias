@@ -15,6 +15,11 @@ export function serviceUrl(serviceId: string): string {
   return `${appOrigin()}/?${SERVICE_PARAM}=${encodeURIComponent(serviceId)}`;
 }
 
+/** Where a notice takes whoever taps it. */
+export function noticeUrl(serviceId?: string): string {
+  return serviceId ? serviceUrl(serviceId) : `${appOrigin()}/`;
+}
+
 /** Service id carried by a link made with `serviceUrl`, e.g. from `window.location.search`. */
 export function serviceIdFromUrl(search: string): string | null {
   return new URLSearchParams(search).get(SERVICE_PARAM);

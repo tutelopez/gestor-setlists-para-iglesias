@@ -214,6 +214,8 @@ export interface LeaderNotification {
   targetAudience?: NotificationAudience;
   targetUids?: string[];
   category?: NotificationCategory;
+  /** The service it is about: tapping the notice opens it. */
+  serviceId?: string;
   createdAt: string;
 }
 

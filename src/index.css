@@ -1539,7 +1539,7 @@ dialog::backdrop {
 }
 
 /* On upright phones everything stays in one row */
-@media (max-width: 429px) {
+@media (max-width: 743px) {
   .live-btn > svg {
     display: none;
   }

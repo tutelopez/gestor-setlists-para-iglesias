@@ -100,6 +100,7 @@ export async function sendToDevices(
             message: {
               token: device.token,
               notification: { title, body },
+              data: { url: link }, // What the service worker of the app opens on a tap
               webpush: {
                 notification: {
                   title,

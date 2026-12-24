@@ -17,6 +17,8 @@ export function Sheet({ title, onClose, isForm = false, children }: SheetProps) 
   useEffect(() => {
     const dialog = ref.current;
     dialog?.showModal();
+    // Opening it focuses the close button. `autoFocus` runs earlier, with the sheet still hidden
+    dialog?.querySelector<HTMLElement>('[data-autofocus]')?.focus();
     return () => dialog?.close();
   }, []);
 

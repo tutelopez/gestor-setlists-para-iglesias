@@ -49,7 +49,7 @@ export function NoteSheet({
           <input
             id="note-text"
             type="text"
-            autoFocus
+            data-autofocus
             required
             maxLength={NOTE_MAX_LENGTH}
             placeholder={
