@@ -24,6 +24,11 @@ const users: Record<string, unknown> = {
 };
 /** Other people with a device. `savedWith` is the group that was open when they turned it on. */
 let team: { uid: string; role: string; status: string; groupIds: string[]; savedWith: string }[] = [];
+/** More saved devices, by document id. */
+let devices: Record<string, { uid: string; token: string; updatedAt: string }> = {};
+/** What Google answers for a device token, when it is not a success. */
+let refusals: Record<string, { status: number; errorCode: string }> = {};
+let deleted: string[] = [];
 const deviceToken = 'device-token-for-the-leader-0001';
 
 let sent: any[] = [];
@@ -44,7 +49,13 @@ before(() => {
     }
     if (hostname === 'oauth2.googleapis.com') return Response.json({ access_token: 'x' });
     if (hostname === 'fcm.googleapis.com') {
-      sent.push(JSON.parse(String(init?.body)).message);
+      const { message } = JSON.parse(String(init?.body));
+      const refusal = refusals[message.token];
+      if (refusal) {
+        const details = [{ errorCode: refusal.errorCode }];
+        return Response.json({ error: { details } }, { status: refusal.status });
+      }
+      sent.push(message);
       return Response.json({});
     }
     if (pathname.endsWith('/documents:commit')) {
@@ -53,6 +64,10 @@ before(() => {
       counts[key] = (counts[key] || 0) + 1;
       const transformResults = [{ integerValue: String(counts[key]) }];
       return Response.json({ writeResults: [{ transformResults }] });
+    }
+    if (init?.method === 'DELETE') {
+      deleted.push(`${pathname.split('/').pop()} ${new URL(input).search}`);
+      return Response.json({});
     }
     const single = /\/documents\/users\/(.+)$/.exec(pathname);
     if (single) {
@@ -79,7 +94,20 @@ before(() => {
           groupId: { stringValue: p.savedWith },
         },
       }));
-      return Response.json({ documents: [{ fields }, ...others] });
+      const more = Object.entries(devices).map(([id, d]) => ({
+        name: `projects/${PROJECT}/databases/(default)/documents/pushTokens/${id}`,
+        updateTime: '2026-12-24T10:00:00.123456Z',
+        fields: {
+          token: { stringValue: d.token },
+          uid: { stringValue: d.uid },
+          updatedAt: { stringValue: d.updatedAt },
+        },
+      }));
+      const all = [{ fields }, ...others, ...more];
+      // Like Firestore: at most 300 at a time, and a token to ask for the rest
+      const from = Number(new URL(input).searchParams.get('pageToken') || 0);
+      const nextPageToken = from + 300 < all.length ? String(from + 300) : undefined;
+      return Response.json({ documents: all.slice(from, from + 300), nextPageToken });
     }
     return new Response(null, { status: 404 });
   }) as typeof fetch;
@@ -91,6 +119,9 @@ beforeEach(() => {
   sent = [];
   counts = {};
   team = [];
+  devices = {};
+  refusals = {};
+  deleted = [];
 });
 
 function idToken(uid: string, claims = {}, key: KeyObject = google.privateKey, header = {}) {
@@ -241,4 +272,72 @@ test('a notice for a group reaches the people in it, whatever group their device
   ]);
   assert.deepEqual(await reached({ groupId: 'g1', targetAudience: 'leaders' }), ['boss', 'leaderBoth']);
   assert.deepEqual(await reached({ groupId: 'g1', targetAudience: 'uids', targetUids: ['onlyG2'] }), ['onlyG2']);
+});
+
+const device = (uid: string, name: string, updatedAt = '2026-12-24T10:00:00.000Z') => ({
+  uid,
+  token: `device-token-of-the-${name}`,
+  updatedAt,
+});
+const toMusician = { ...manual, targetAudience: 'uids', targetUids: ['musician'] };
+const reachedDevices = () => sent.map((m) => m.token.replace('device-token-of-the-', '')).sort();
+
+test('a notice reaches every device of a person, also the one saved before there were several', async () => {
+  devices = {
+    musician_web: device('musician', 'phone'),
+    musician_a1: device('musician', 'tablet'),
+    other_b2: device('other', 'laptop'),
+  };
+  const res = await call(idToken('leader'), toMusician);
+  assert.deepEqual(reachedDevices(), ['phone', 'tablet']);
+  assert.equal(((await res.json()) as any).dispatched, 2);
+});
+
+test('a device saved twice gets the notice once', async () => {
+  devices = { musician_web: device('musician', 'phone'), musician_a1: device('musician', 'phone') };
+  await call(idToken('leader'), toMusician);
+  assert.deepEqual(reachedDevices(), ['phone']);
+});
+
+test('a shared device only gets the notices of the last person who used it', async () => {
+  devices = {
+    musician_a1: device('musician', 'tablet', '2026-12-20T10:00:00.000Z'),
+    other_a1: device('other', 'tablet', '2026-12-24T10:00:00.000Z'),
+  };
+  await call(idToken('leader'), toMusician);
+  assert.deepEqual(reachedDevices(), []);
+  await call(idToken('leader'), { ...toMusician, targetUids: ['other'] });
+  assert.deepEqual(reachedDevices(), ['tablet']);
+});
+
+test('a device that no longer exists is removed, and the others still get the notice', async () => {
+  devices = {
+    musician_a1: device('musician', 'old-phone'),
+    musician_b2: device('musician', 'phone'),
+    musician_c3: device('musician', 'tablet'),
+  };
+  refusals = {
+    'device-token-of-the-old-phone': { status: 404, errorCode: 'UNREGISTERED' },
+    'device-token-of-the-tablet': { status: 503, errorCode: 'UNAVAILABLE' },
+  };
+  const res = await call(idToken('leader'), toMusician);
+  assert.equal(((await res.json()) as any).dispatched, 1);
+  assert.deepEqual(reachedDevices(), ['phone']);
+  // Only if nobody saved it again meanwhile
+  assert.deepEqual(deleted, ['musician_a1 ?currentDocument.updateTime=2026-12-24T10%3A00%3A00.123456Z']);
+});
+
+test('devices past the first 300 also get the notice', async () => {
+  for (let i = 0; i < 310; i++) devices[`other_${i}`] = device(`other${i}`, `phone-${i}`);
+  devices.musician_z9 = device('musician', 'tablet');
+  await call(idToken('leader'), toMusician);
+  assert.deepEqual(reachedDevices(), ['tablet']);
+});
+
+test('one person cannot pile up devices: only the 10 most recent count', async () => {
+  for (let i = 10; i < 25; i++) {
+    devices[`musician_${i}`] = device('musician', `n${i}`, `2026-12-${i}T10:00:00.000Z`);
+  }
+  await call(idToken('leader'), toMusician);
+  assert.deepEqual(reachedDevices(), Array.from({ length: 10 }, (_, i) => `n${i + 15}`));
 });
