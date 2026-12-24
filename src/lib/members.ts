@@ -71,3 +71,8 @@ export function receivesLeaderNotices(
 ): boolean {
   return user.role !== 'musician' && hearsGroup(user, groupId);
 }
+
+/** What still arrives with "Silenciar recordatorios": the leader's own notices and the live stage. */
+export function soundsWhenMuted(category: string | undefined): boolean {
+  return category === 'manual' || category === 'all_live_stage';
+}

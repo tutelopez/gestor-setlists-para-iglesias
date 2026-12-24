@@ -197,3 +197,9 @@ test('a reminder reaches every device of a person and removes the ones that no l
   assert.deepEqual(warmups().map((m) => m.token).sort(), juli);
   assert.deepEqual(Object.keys(db.pushTokens).sort(), ['a', 'b', 'juli_a1']);
 });
+
+test('a silenced device gets no reminders', async () => {
+  Object.assign(db.pushTokens.a, encFields({ muteReminders: true }));
+  await run();
+  assert.deepEqual(sent.map((m) => m.token), ['device-token-belonging-to-mateo']);
+});

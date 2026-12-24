@@ -7,12 +7,14 @@ export interface Device {
   name: string;
   updateTime: string;
   savedAt: string;
+  /** "Silenciar recordatorios" is on there: only the urgent notices go out. */
+  muted: boolean;
 }
 
 interface TokenDoc {
   name?: string;
   updateTime?: string;
-  fields?: Record<string, { stringValue?: string }>;
+  fields?: Record<string, { stringValue?: string; booleanValue?: boolean }>;
 }
 
 const APP_URL = 'https://ipc-ministerio-alabanza.web.app/';
@@ -41,6 +43,7 @@ export async function readDevices(
         name: doc.name ?? '',
         updateTime: doc.updateTime ?? '',
         savedAt: doc.fields?.updatedAt?.stringValue ?? '',
+        muted: doc.fields?.muteReminders?.booleanValue === true,
       });
     }
     pageToken = data.nextPageToken ?? '';
