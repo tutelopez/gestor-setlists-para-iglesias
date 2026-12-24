@@ -24,15 +24,15 @@ import {
   cleanPastedChordSheet,
   getSemitoneDiff,
   parseAndTransposeLyrics,
-  searchFreeLyricsApi,
-  type ExternalLyricsResult,
 } from '../lib/chords';
+import { searchLyrics, type LyricsResult } from '../lib/songSearch';
 import { audioLabel, parseReferenceAudio } from '../lib/audio';
 import { formatDayName } from '../lib/dates';
 import { isForLaterRehearsal, isForNextRehearsal } from '../lib/rehearsal';
 import { MUSICAL_KEYS, type RehearsalSong, type SongTempo } from '../types';
 import { openStudySong } from '../lib/studySong';
 import { BuildSetlistSheet } from './BuildSetlistSheet';
+import { SongSearch } from './SongSearch';
 import { ActionSheet, type SheetAction } from './Sheet';
 import type { OpenSong } from './SongRow';
 import { InsertNoteButton } from './SongNotes';
@@ -97,7 +97,9 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
   // Edit New-Song Draft state (for Leader before promoting to Repertorio)
   const [editingDraft, setEditingDraft] = useState<RehearsalSong | null>(null);
   const [apiQuery, setApiQuery] = useState('');
-  const [lyricsResults, setLyricsResults] = useState<ExternalLyricsResult[]>([]);
+  const [lyricsResults, setLyricsResults] = useState<LyricsResult[]>([]);
+  // Each opening starts the search again
+  const [formOpen, setFormOpen] = useState(0);
   const [proposing, runPropose] = useBusy();
   const [savingDraft, runSaveDraft] = useBusy();
 
@@ -214,6 +216,7 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
   const openProposeSheet = () => {
     setProposalTarget('new_for_rehearsal');
     if (!selectedSongId && songs[0]) setSelectedSongId(songs[0].id);
+    setFormOpen((n) => n + 1);
     proposeSheetRef.current?.showModal();
   };
 
@@ -623,6 +626,23 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
 
           {proposalTarget === 'new_for_rehearsal' ? (
             <div className="stack-sm">
+              <SongSearch
+                key={formOpen}
+                title={title}
+                artist={artist}
+                lyrics={draftChords}
+                onPick={(song) => {
+                  setTitle(song.title);
+                  setArtist(song.artist);
+                  setDraftChords(song.lyrics);
+                  if (!youtubeUrl.trim()) setYoutubeUrl(song.youtubeUrl);
+                }}
+                onPasteChords={(sheet) => {
+                  setDraftChords(sheet.lyrics);
+                  if (sheet.key) setSuggestedKey(sheet.key);
+                }}
+              />
+
               <div className="grid-2">
                 <div className="field">
                   <label htmlFor="p-title">Título de la canción nueva</label>
@@ -886,7 +906,7 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
                   className="btn btn-sm btn-soft"
                   onClick={async () => {
                     if (!apiQuery.trim()) return;
-                    setLyricsResults(await searchFreeLyricsApi(apiQuery));
+                    setLyricsResults(await searchLyrics(apiQuery));
                   }}
                 >
                   Buscar

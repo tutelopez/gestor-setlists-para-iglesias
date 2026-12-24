@@ -43,8 +43,8 @@ Desarrollada inicialmente para **Iglesia Puerta del Cielo (IPC)** y estructurada
 ### 1. Repertorio Musical (`SongsView.tsx` + `lib/chords.ts`)
 - División del repertorio en **Rápidas (Alabanza)** y **Lentas (Adoración)** + buscador instantáneo.
 - CRUD completo de canciones con título, artista, tonalidad original, tempo, BPM, enlace de YouTube, notas de ensayo y letra con acordes.
-- **Buscador gratuito de letras** con API abierta **LRCLIB** + metadatos de **iTunes**.
-- **Limpiador automático de CifraClub / LaCuerda** e importador de archivos `.cho`, `.chopro`, `.crd`, `.txt`.
+- **Buscador en internet** al cargar o proponer una canción nueva: datos de **iTunes** y letra de **LRCLIB** (gratis y sin clave). Los acordes se copian de Cifra Club o La Cuerda, que no ofrecen API, y se pegan con un botón.
+- **Limpiador automático de CifraClub / LaCuerda** (pasa DO, REm a C, Dm) e importador de archivos `.cho`, `.chopro`, `.crd`, `.txt`.
 - **Importación en bloque** (múltiples canciones separadas por `---`) y **Respaldo / Restauración total JSON** (canciones, grupos, servicios, propuestas, ensayos y arreglos).
 - **Analizador armónico**: detecta acordes únicos, tonalidad estimada, secciones y duración aproximada.
 
@@ -147,7 +147,8 @@ Combina **notificaciones en la campana en tiempo real** (`notifications/{notifId
     ├── context/AppContext.tsx        # Estado global, listeners Firestore, CRUD, live stage y motor push
     ├── lib/
     │   ├── firebase.ts               # Inicialización Firebase Auth, Firestore y GoogleAuthProvider
-    │   ├── chords.ts                 # Transposición, ChordPro, slash chords, analizador, LRCLIB/iTunes
+    │   ├── chords.ts                 # Transposición, ChordPro, slash chords, analizador
+    │   ├── songSearch.ts             # Búsqueda en iTunes y LRCLIB, y acordes pegados
     │   ├── dates.ts                  # Fechas en español, próximos domingos y cálculo de próximo ensayo
     │   ├── push.ts                   # Permisos Notification API, registro token FCM y showDeviceNotification
     │   ├── pwa.ts                    # Hook usePwaInstall (Android native prompt + detección iOS/standalone)
