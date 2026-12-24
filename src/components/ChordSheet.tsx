@@ -59,9 +59,11 @@ interface ChordSheetProps {
   twoColumns?: boolean;
   /** Makes every line a button, to choose where a note goes or which one to change. */
   onPickLine?: (line: ParsedLine) => void;
+  /** The line being sung, when the sheet follows the voice. */
+  currentLine?: number | null;
 }
 
-export function ChordSheet({ lines, fontSize = 15, twoColumns = false, onPickLine }: ChordSheetProps) {
+export function ChordSheet({ lines, fontSize = 15, twoColumns = false, onPickLine, currentLine }: ChordSheetProps) {
   const pickProps = (idx: number) => {
     const line = lines[idx];
     if (!onPickLine || line.type === 'blank' || line.source < 0) return {};
@@ -105,7 +107,8 @@ export function ChordSheet({ lines, fontSize = 15, twoColumns = false, onPickLin
             return (
               <div
                 key={idx}
-                className={line.type === 'section' ? 'section-line' : 'lyric-line'}
+                className={`${line.type === 'section' ? 'section-line' : 'lyric-line'} ${idx === currentLine ? 'sung' : ''}`}
+                data-line={idx}
                 {...pickProps(idx)}
               >
                 {line.text || ' '}

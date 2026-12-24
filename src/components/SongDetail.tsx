@@ -9,6 +9,7 @@ import {
   GitPullRequest,
   Headphones,
   ListOrdered,
+  Mic,
   Minus,
   Pause,
   Play,
@@ -29,7 +30,7 @@ import {
 } from 'lucide-react';
 import { OfflineBar } from './OfflineBar';
 import { useApp } from '../context/AppContext';
-import { BusyButton } from './Busy';
+import { BusyButton, Spinner } from './Busy';
 import {
   analyzeSong,
   cleanPastedChordSheet,
@@ -44,6 +45,7 @@ import {
   type SongNote,
 } from '../lib/chords';
 import { audioLabel, hasVersion, parseReferenceAudio } from '../lib/audio';
+import { useVoiceFollow } from '../lib/useVoiceFollow';
 import { anchorOf, END_OF_SONG, withPersonalNotes } from '../lib/personalNotes';
 import { applySongOrder, describeOrder } from '../lib/songOrder';
 import { MUSICAL_KEYS, type PersonalNote, type ServiceSongItem, type Song } from '../types';
@@ -213,6 +215,12 @@ export function SongDetail({
         : withPersonalNotes(parsedLines, myNotes, displayedKey);
     return usesOrder ? applySongOrder(lines, order) : lines;
   }, [parsedLines, myNotes, displayedKey, pickingNote, usesOrder, order]);
+
+  const voice = useVoiceFollow({
+    lines: sheetLines,
+    scrollRef: scrollContainerRef,
+    onError: (message) => showToast(message, 'err'),
+  });
 
   const audio = parseReferenceAudio(song.youtubeUrl);
 
@@ -456,6 +464,7 @@ export function SongDetail({
       detail: 'Agregar, editar o borrar notas que solo ves tú',
       run: () => {
         setAutoScroll(false);
+        voice.stop();
         setPickingNote('personal');
       },
     });
@@ -475,6 +484,7 @@ export function SongDetail({
       detail: 'Agregar, editar o borrar notas para el equipo',
       run: () => {
         setAutoScroll(false);
+        voice.stop();
         setPickingNote('team');
       },
     });
@@ -601,6 +611,19 @@ export function SongDetail({
             </div>
           )}
 
+          {voice.state !== 'off' && (
+            <div className="live-bar no-print" role="status">
+              <span style={{ fontSize: '0.9rem', fontWeight: 600 }}>
+                {voice.state === 'starting'
+                  ? 'Preparando la escucha. La primera vez descarga 40 MB, conviene usar wifi'
+                  : 'Escuchando la voz. El audio no sale de este dispositivo'}
+              </span>
+              <button type="button" className="btn btn-sm btn-ink" onClick={voice.stop}>
+                Parar
+              </button>
+            </div>
+          )}
+
           <h1 className="print-only">{song.title}</h1>
           <div className="row-wrap" style={{ gap: 12 }}>
             <p className="muted" style={{ margin: 0 }}>
@@ -723,6 +746,7 @@ export function SongDetail({
               fontSize={fontSize}
               twoColumns={twoColumns}
               onPickLine={pickingNote ? pickNoteLine : undefined}
+              currentLine={voice.currentLine}
             />
           ) : (
             <div className="surface-tinted" style={{ textAlign: 'center', padding: 28 }}>
@@ -815,6 +839,17 @@ export function SongDetail({
                 <Radio size={18} /> Dejar de seguir
               </button>
             )}
+            {/* The microphone is never on without a way to turn it off in view */}
+            {voice.state !== 'off' && (
+              <button
+                type="button"
+                className="btn btn-sm btn-icon btn-ink phone-only"
+                aria-label="Dejar de seguir la voz"
+                onClick={voice.stop}
+              >
+                {voice.state === 'starting' ? <Spinner /> : <Mic size={18} />}
+              </button>
+            )}
             <button
               type="button"
               className={`btn btn-sm phone-only ${showSettings ? 'btn-ink' : 'btn-tinted'}`}
@@ -856,10 +891,26 @@ export function SongDetail({
               type="button"
               className={`btn btn-sm ${autoScroll ? 'btn-ink' : 'btn-tinted'}`}
               aria-pressed={autoScroll}
-              onClick={() => setAutoScroll((v) => !v)}
+              onClick={() => {
+                voice.stop();
+                setAutoScroll((v) => !v);
+              }}
             >
               {autoScroll ? <Pause size={18} /> : <Play size={18} />} Bajar sola
             </button>
+            {voice.canFollow && (
+              <button
+                type="button"
+                className={`btn btn-sm ${voice.state === 'off' ? 'btn-tinted' : 'btn-ink'}`}
+                aria-pressed={voice.state !== 'off'}
+                onClick={() => {
+                  setAutoScroll(false);
+                  voice.toggle();
+                }}
+              >
+                {voice.state === 'starting' ? <Spinner /> : <Mic size={18} />} Seguir la voz
+              </button>
+            )}
             <select
               aria-label="Capo de la guitarra"
               value={capo}
