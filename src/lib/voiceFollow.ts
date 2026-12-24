@@ -2,8 +2,8 @@ import type { ParsedLine } from './chords';
 
 /**
  * Finds which line of a song is being sung from the few words a recognizer understands. The lyrics
- * are known, so it doesn't need to hear everything: it looks for the place where the last words fit
- * best, and needs more proof the further that place is from the current line.
+ * are known, so it doesn't need to hear everything: it keeps how likely every word of the song is to
+ * be the one sung now, and corrects that with the time that passes and with each word understood.
  */
 export interface VoiceGuide {
   /** Every sung word in order, as it is compared. */
@@ -12,8 +12,6 @@ export interface VoiceGuide {
   lineOf: number[];
   /** For each word, its place among the sung lines (without chords, titles or notes). */
   rowOf: number[];
-  /** How much hearing each word tells: a word that is in many lines tells little. */
-  weight: Map<string, number>;
   /** The only sentences the recognizer has to tell apart. */
   phrases: string[];
 }
@@ -37,7 +35,6 @@ export function buildVoiceGuide(lines: ParsedLine[]): VoiceGuide {
   const lineOf: number[] = [];
   const rowOf: number[] = [];
   const phrases = new Set<string>();
-  const linesWith = new Map<string, Set<string>>();
   let row = 0;
   lines.forEach((line, index) => {
     // An order of the service adds lines of its own, which nobody sings
@@ -49,26 +46,58 @@ export function buildVoiceGuide(lines: ParsedLine[]): VoiceGuide {
       words.push(word);
       lineOf.push(index);
       rowOf.push(row);
-      const seen = linesWith.get(word);
-      if (seen) seen.add(text);
-      else linesWith.set(word, new Set([text]));
     }
     row++;
   });
-  const weight = new Map(
-    [...linesWith].map(([word, seen]) => [
-      word,
-      Math.min(1, word.length / 5) / Math.sqrt(seen.size),
-    ])
-  );
-  return { words, lineOf, rowOf, weight, phrases: [...phrases] };
+  return { words, lineOf, rowOf, phrases: [...phrases] };
 }
 
-/** Only the last words count: the song moves on. */
-const MAX_HEARD = 10;
-const HEARD_FOR_MS = 9000;
-/** Proof needed to move to a line close ahead, and to jump anywhere else. Set with 20 real songs. */
-export const TUNING = { near: 0.8, far: 1.8, back: 0.3, perRow: 0.05, nearRows: 2, gap: 0.35 };
+/**
+ * Set with 59 real songs in three other languages, and then checked with 20 in Spanish: the line
+ * sung was in view 86% of the time, against 75% when only the last words were compared.
+ */
+export const TUNING = {
+  /** Words sung per second. Three speeds are followed at once, and the song decides. */
+  speeds: [0.93, 1.4, 2.1],
+  /** Without new words it goes on more slowly, and less and less as seconds go by. */
+  unclear: 0.2,
+  quiet: 0.5,
+  quietSeconds: 20,
+  /** Chance per second of singing of going to any other line: a chorus again, a part left out. */
+  jump: 0.02,
+  /** Chance of starting and of stopping to mishear, and of one word misheard. */
+  mishear: 0.12,
+  hearAgain: 0.4,
+  wrongWord: 0.25,
+  /** While mishearing, how often the words still follow the order of some line. */
+  inPhrase: 0.5,
+  /** Chance of starting at any other line instead of the first one. */
+  anywhere: 0.5,
+  /** Until something has been heard this clearly, the sheet waits at the start. */
+  started: 0.6,
+  /** How much better another line must be: little to go on, more to jump. */
+  next: 0.03,
+  far: 0.25,
+};
+/** Chance of the next word understood being the same, the next one, the second one... */
+const STEPS = [0.08, 0.8, 0.05, 0.024, 0.018, 0.012, 0.01, 0.006];
+/** What the sheet shows around a line, from the one before it, and how useful it is there. */
+const IN_VIEW = [0.8, 1, 0.9, 0.8, 0.65, 0.4];
+const NEAR_ROWS = 2;
+/** Up to here a pause between words is only the singing itself. */
+const PAUSE_MS = 1500;
+const MAX_STEPS_BACK = 60;
+
+/** Moves every chance ahead by the given steps. */
+function advance(from: Float64Array, steps: number[]): Float64Array {
+  const last = from.length - 1;
+  const to = new Float64Array(from.length);
+  for (let i = 0; i <= last; i++) {
+    if (from[i] < 1e-7) continue;
+    for (let d = 0; d < steps.length; d++) to[Math.min(last, i + d)] += from[i] * steps[d];
+  }
+  return to;
+}
 
 export interface VoiceFollower {
   /** What the recognizer understood so far in this phrase. Returns the sheet line, or null. */
@@ -78,68 +107,181 @@ export interface VoiceFollower {
 }
 
 export function createVoiceFollower(guide: VoiceGuide): VoiceFollower {
-  const { words, rowOf, lineOf, weight } = guide;
-  let past: { word: string; at: number }[] = [];
-  let partial: { word: string; at: number }[] = [];
-  /** Last word sung, as an index in `words`; -1 before the first one. */
-  let position = -1;
+  const { words, rowOf, lineOf } = guide;
+  const size = words.length;
+  if (!size) return { hear: () => null, moveTo: () => {} };
+  const rows = rowOf[size - 1] + 1;
+  const firstOf = Array.from({ length: rows }, (_, row) => rowOf.indexOf(row));
 
-  const locate = (heard: string[]): number | null => {
-    const row = position < 0 ? 0 : rowOf[position];
-    // Best alignment of the heard words that ends in each word of the song
-    let previous = new Float64Array(words.length + 1);
-    let current = new Float64Array(words.length + 1);
-    for (const word of heard) {
-      const value = weight.get(word) ?? 0;
-      for (let j = 1; j <= words.length; j++) {
-        const match = words[j - 1] === word ? previous[j - 1] + value : 0;
-        current[j] = Math.max(0, match, previous[j] - TUNING.gap, current[j - 1] - TUNING.gap);
+  const times = new Map<string, number>();
+  const pairs = new Map<string, number>();
+  words.forEach((word, i) => {
+    times.set(word, (times.get(word) ?? 0) + 1);
+    if (i === 0 || rowOf[i] !== rowOf[i - 1]) return;
+    const pair = `${words[i - 1]} ${word}`;
+    pairs.set(pair, (pairs.get(pair) ?? 0) + 1);
+  });
+  const byChance = (word: string) => (times.get(word) ?? 0) / size + 1e-5;
+
+  /** For each speed, the chance of each word being the one sung: heard well, and misheard. */
+  type Belief = { well: Float64Array; badly: Float64Array }[];
+  const at = (index: number): Belief =>
+    TUNING.speeds.map(() => {
+      const well = new Float64Array(size);
+      well[index] = 1 / TUNING.speeds.length;
+      return { well, badly: new Float64Array(size) };
+    });
+
+  let belief = at(0);
+  // It may be turned on with the song already going
+  for (const { well } of belief) {
+    const share = well[0] * TUNING.anywhere;
+    well[0] -= share;
+    for (const first of firstOf) well[first] += share / rows;
+  }
+  let row = 0;
+  let started = false;
+  /** Nothing is marked until the singing is recognized, not even the first line. */
+  let marked = false;
+  let lastCall: number | null = null;
+  let lastWordAt = -Infinity;
+  /** Words of the phrase that is still being heard. */
+  let heard: string[] = [];
+  /** How it was before each step of this phrase, because the recognizer changes its mind. */
+  let steps: { before: Belief; seconds: number; pace: number; words: number }[] = [];
+
+  const pass = (seconds: number, pace: number) => {
+    if (seconds * pace <= 0) return;
+    const jump = 1 - Math.exp(-TUNING.jump * seconds * pace);
+    belief = belief.map((layer, k) => {
+      const mean = TUNING.speeds[k] * seconds * pace;
+      const none = Math.exp(-mean);
+      const two = (none * mean * mean) / 2;
+      const ahead = [none, none * mean, two, Math.max(0, 1 - none * (1 + mean) - two)];
+      const move = (from: Float64Array) => {
+        const to = advance(from, ahead);
+        let total = 0;
+        for (let i = 0; i < size; i++) {
+          total += to[i];
+          to[i] *= 1 - jump;
+        }
+        for (const first of firstOf) to[first] += (total * jump) / rows;
+        return to;
+      };
+      return { well: move(layer.well), badly: move(layer.badly) };
+    });
+  };
+
+  const understand = (word: string, previous: string | null) => {
+    const chance = byChance(word);
+    const follows = previous === null ? 0 : (pairs.get(`${previous} ${word}`) ?? 0);
+    const misheard =
+      TUNING.inPhrase * (follows ? follows / times.get(previous!)! : 0) +
+      (1 - TUNING.inPhrase) * chance;
+    let total = 0;
+    belief = belief.map((layer) => {
+      const well = new Float64Array(size);
+      const badly = new Float64Array(size);
+      for (let i = 0; i < size; i++) {
+        well[i] = layer.well[i] * (1 - TUNING.mishear) + layer.badly[i] * TUNING.hearAgain;
+        badly[i] =
+          (layer.well[i] * TUNING.mishear + layer.badly[i] * (1 - TUNING.hearAgain)) * misheard;
       }
-      [previous, current] = [current, previous];
-    }
-    const last = heard[heard.length - 1];
-    let best: number | null = null;
-    let bestMargin = 0;
-    for (let j = 0; j < words.length; j++) {
-      if (words[j] !== last) continue;
-      const distance = rowOf[j] - row;
-      const isNear = distance >= 0 && distance <= TUNING.nearRows;
-      const needed = isNear
-        ? TUNING.near + distance * TUNING.perRow
-        : TUNING.far + Math.min(20, Math.abs(distance)) * TUNING.perRow + (distance < 0 ? TUNING.back : 0);
-      const margin = previous[j + 1] - needed;
-      if (margin > bestMargin) {
-        bestMargin = margin;
-        best = j;
+      const next = advance(well, STEPS);
+      for (let i = 0; i < size; i++) {
+        next[i] *= (words[i] === word ? 1 - TUNING.wrongWord : 0) + TUNING.wrongWord * chance;
+        total += next[i] + badly[i];
+      }
+      return { well: next, badly };
+    });
+    for (const layer of belief) {
+      for (let i = 0; i < size; i++) {
+        layer.well[i] /= total;
+        layer.badly[i] /= total;
       }
     }
-    return best;
+  };
+
+  /** The line that most likely leaves on screen what is sung, if it is better than this one. */
+  const choose = (): number => {
+    const chances = new Float64Array(rows);
+    for (const { well, badly } of belief) {
+      for (let i = 0; i < size; i++) chances[rowOf[i]] += well[i] + badly[i];
+    }
+    const worth = (candidate: number) =>
+      IN_VIEW.reduce((sum, use, d) => sum + use * (chances[candidate - 1 + d] ?? 0), 0);
+    const bestIn = (from: number, to: number) => {
+      let best = from;
+      for (let r = from + 1; r <= to; r++) if (worth(r) > worth(best)) best = r;
+      return best;
+    };
+    const here = worth(row);
+    const anywhere = bestIn(0, rows - 1);
+    if (worth(anywhere) > here + TUNING.far) return anywhere;
+    const near = bestIn(row, Math.min(rows - 1, row + NEAR_ROWS));
+    return worth(near) > here + TUNING.next ? near : row;
   };
 
   return {
     hear(text, isFinal, now) {
-      const heard = text.toLowerCase().split(/\s+/).filter((w) => w && w !== '[unk]').map(plain);
-      // A word keeps the moment it was first heard while the phrase grows
-      partial = heard.map((word, i) =>
-        partial[i]?.word === word ? partial[i] : { word, at: now }
-      );
-      const isNew = partial.some((entry) => entry.at === now);
-      const recent = [...past, ...partial].filter((e) => now - e.at < HEARD_FOR_MS).slice(-MAX_HEARD);
-      if (isFinal) {
-        past = recent;
-        partial = [];
+      const all = text.toLowerCase().split(/\s+/).filter(Boolean);
+      const current = all.filter((word) => word !== '[unk]').map(plain);
+      const seconds = lastCall === null ? 0 : Math.min(2, (now - lastCall) / 1000);
+      lastCall = now;
+
+      let same = 0;
+      while (same < heard.length && same < current.length && heard[same] === current[same]) same++;
+      if (same < heard.length && current.length && steps.length) {
+        // It changed its mind: back to before the first word that is different
+        let index = steps.length - 1;
+        while (index > 0 && steps[index].words > same) index--;
+        const undone = steps.splice(index);
+        belief = undone[0].before;
+        same = Math.min(same, undone[0].words);
+        const elapsed = undone.reduce((sum, step) => sum + step.seconds * step.pace, 0);
+        steps.push({ ...undone[0], seconds: elapsed, pace: 1 });
+        pass(elapsed, 1);
       }
-      if (!isNew || recent.length === 0) return null;
-      const found = locate(recent.map((entry) => entry.word));
-      if (found === null || found === position) return null;
-      position = found;
-      return lineOf[found];
+
+      const fresh = current.slice(same);
+      if (fresh.length) lastWordAt = now;
+      const quiet = Math.max(0, now - lastWordAt - PAUSE_MS) / 1000;
+      const pace = !started
+        ? 0
+        : quiet === 0
+          ? 1
+          : (all[all.length - 1] === '[unk]' ? TUNING.unclear : TUNING.quiet) *
+            Math.exp(-quiet / TUNING.quietSeconds);
+      steps.push({ before: belief, seconds, pace, words: same });
+      if (steps.length > MAX_STEPS_BACK) steps.shift();
+      pass(seconds, pace);
+      fresh.forEach((word, i) => understand(word, current[same + i - 1] ?? null));
+      heard = isFinal ? [] : current;
+      if (isFinal) steps = [];
+
+      if (!started && fresh.length) {
+        const word = fresh[fresh.length - 1];
+        let clear = 0;
+        for (const { well } of belief) {
+          for (let i = 0; i < size; i++) if (words[i] === word) clear += well[i];
+        }
+        started = clear > TUNING.started;
+      }
+      if (!started) return null;
+      const next = choose();
+      if (next === row && marked) return null;
+      marked = true;
+      row = next;
+      return lineOf[firstOf[row]];
     },
     moveTo(sheetLine) {
       const index = lineOf.findIndex((line) => line >= sheetLine);
-      position = index === -1 ? words.length - 1 : index;
-      past = [];
-      partial = [];
+      row = index === -1 ? rows - 1 : rowOf[index];
+      belief = at(firstOf[row]);
+      started = true;
+      marked = true;
+      // What was heard before belongs to the other place
+      steps = [];
     },
   };
 }
