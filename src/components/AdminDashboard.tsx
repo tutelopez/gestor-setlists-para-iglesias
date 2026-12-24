@@ -30,6 +30,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { AutoBackups } from './AutoBackups';
 import { BusyButton, Spinner, useBusy } from './Busy';
 import { analyzeSong } from '../lib/chords';
 import { isIOSDevice, isStandalonePWA } from '../lib/push';
@@ -158,6 +159,7 @@ export function AdminDashboard() {
     updateGroup,
     deleteGroup,
     importSongsBatch,
+    mode,
     exportBackupJSON,
     importBackupJSON,
     seedInitialChurchData,
@@ -693,6 +695,8 @@ export function AdminDashboard() {
           </button>
           <h2>Respaldo e importación</h2>
         </div>
+
+        {mode === 'firebase' && <AutoBackups />}
 
         <section className="surface-panel stack-sm">
           <h3>Respaldo de todo el repertorio</h3>
