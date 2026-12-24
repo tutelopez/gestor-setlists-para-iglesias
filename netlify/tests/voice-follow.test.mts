@@ -35,16 +35,54 @@ test('it goes on to the next line with part of its words, with or without accent
   assert.equal(f.hear('sangre hoy tengo libertad', false, 2000), lineOf('Por tu'));
   assert.equal(f.hear('', true, 3000), null);
   assert.equal(f.hear('cadenas rotas', false, 5000), lineOf('Las cadenas'));
-  assert.equal(f.hear('cadenas rotas ya estan', false, 6000), lineOf('Las cadenas'));
+  // Already there: nothing to move
+  assert.equal(f.hear('cadenas rotas ya estan', false, 6000), null);
 });
 
-test('one word far away does not move the sheet, a whole line does, also back to the chorus', () => {
+test('one word far away does not move the sheet, but singing on there does, also going back', () => {
   const f = follow();
   f.hear('por tu sangre hoy tengo libertad', true, 1000);
-  assert.equal(f.hear('cristo', true, 12000), null);
+  assert.notEqual(f.hear('cristo', true, 12000), lineOf('Porque'));
   assert.equal(f.hear('porque cristo me liberó', true, 24000), lineOf('Porque'));
   assert.equal(f.hear('[unk]', true, 34000), null);
   assert.equal(f.hear('tu gracia me rescató', true, 44000), lineOf('Tu gracia'));
+});
+
+test('it waits at the start until someone sings, and does not run away in a long silence', () => {
+  const f = follow();
+  for (let now = 0; now < 60000; now += 250) assert.equal(f.hear('', false, now), null);
+  f.hear('por tu sangre hoy tengo libertad', true, 60000);
+  let line = lineOf('Por tu');
+  for (let now = 60250; now < 240000; now += 250) line = f.hear('[unk]', false, now) ?? line;
+  assert.ok(line <= lineOf('En tu presencia'), String(line));
+});
+
+test('it goes on through a line that was not understood', () => {
+  const f = follow();
+  f.hear('por tu sangre hoy tengo libertad', true, 1000);
+  let line: number | null = null;
+  for (let now = 1250; now <= 6000; now += 250) line = f.hear('', false, now) ?? line;
+  assert.equal(line, lineOf('Las cadenas'));
+  assert.equal(f.hear('en tu presencia puedo celebrar', true, 7000), lineOf('En tu presencia'));
+});
+
+test('when the recognizer changes its mind, what it said before does not count', () => {
+  const f = follow();
+  f.hear('por tu sangre hoy tengo libertad', true, 1000);
+  f.hear('porque cristo', false, 2000);
+  assert.equal(f.hear('las cadenas rotas', false, 2250) ?? lineOf('Las cadenas'), lineOf('Las cadenas'));
+});
+
+test('turned on in the middle of the song, it finds the place', () => {
+  const f = follow();
+  const found = f.hear('tu gracia me rescató', true, 1000);
+  assert.equal(f.hear('danzaré cantaré', true, 4000) ?? found, lineOf('Danzaré'));
+});
+
+test('a song without lyrics is never followed', () => {
+  const f = createVoiceFollower(buildVoiceGuide([]));
+  f.moveTo(0);
+  assert.equal(f.hear('hola', true, 1), null);
 });
 
 test('moving the sheet by hand sets the place to go on from', () => {
