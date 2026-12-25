@@ -1778,9 +1778,17 @@ dialog::backdrop {
   transition: transform 80ms ease-out, background-color 80ms ease-out;
 }
 
-.beat-lamp.flash {
+.atril-shell[data-beat] .beat-lamp {
   background: var(--accent);
   transform: scale(1.35);
+}
+
+/* The one that stays in view while playing, seen from a music stand */
+.beat-lamp-top {
+  width: 18px;
+  height: 18px;
+  margin: 0 6px;
+  flex-shrink: 0;
 }
 
 /* Auth Onboarding Screen */

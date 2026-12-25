@@ -165,9 +165,12 @@ export function SongDetail({
   const [metroBpm, setMetroBpm] = useState<number>(
     song.bpm || (song.tempo === 'rapida' ? 124 : 72)
   );
-  const [metroOn, setMetroOn] = useState(false);
+  // Live, it beats by itself, but only at a tempo someone wrote: a guessed one would mislead the band
+  const [metroChoice, setMetroChoice] = useState<boolean | null>(null);
+  const isLiveNow = Boolean(liveSession?.active);
+  const metroOn = metroChoice ?? (isLiveNow && Boolean(song.bpm));
   const [metroSound, setMetroSound] = useState(false);
-  const [beatFlash, setBeatFlash] = useState(false);
+  const shellRef = useRef<HTMLDivElement>(null);
   const tapTimesRef = useRef<number[]>([]);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -250,15 +253,14 @@ export function SongDetail({
 
   // Metronome loop
   useEffect(() => {
-    if (!metroOn) {
-      setBeatFlash(false);
-      return;
-    }
+    if (!metroOn) return;
+    // Straight to the page: as state, every beat would render the whole song twice
+    const flash = (on: boolean) => shellRef.current?.toggleAttribute('data-beat', on);
     const intervalMs = Math.max(250, Math.round(60000 / Math.max(40, Math.min(220, metroBpm))));
     let flashTimeout: number | undefined;
     const tick = () => {
-      setBeatFlash(true);
-      flashTimeout = window.setTimeout(() => setBeatFlash(false), 100);
+      flash(true);
+      flashTimeout = window.setTimeout(() => flash(false), 100);
       if (metroSound) {
         try {
           if (!audioCtxRef.current) audioCtxRef.current = new AudioContext();
@@ -282,6 +284,7 @@ export function SongDetail({
     return () => {
       window.clearInterval(id);
       if (flashTimeout) window.clearTimeout(flashTimeout);
+      flash(false);
     };
   }, [metroOn, metroBpm, metroSound]);
 
@@ -533,12 +536,13 @@ export function SongDetail({
   }
 
   return (
-    <div className="atril-shell">
+    <div className="atril-shell" ref={shellRef}>
       <header className="atril-topbar no-print">
         <button type="button" className="icon-circle-btn" aria-label="Cerrar" onClick={onBack}>
           <X size={24} />
         </button>
         <h1 className="atril-title">{song.title}</h1>
+        {(isLiveNow || metroOn) && <span className="beat-lamp beat-lamp-top" aria-hidden="true" />}
         {leadVocal && <LeadPill name={leadVocal} large />}
         <button
           type="button"
@@ -951,9 +955,9 @@ export function SongDetail({
                 className={`btn btn-sm ${metroOn ? 'btn-ink' : 'btn-tinted'}`}
                 aria-pressed={metroOn}
                 aria-label={`Metrónomo, ${metroBpm} BPM`}
-                onClick={() => setMetroOn((v) => !v)}
+                onClick={() => setMetroChoice(!metroOn)}
               >
-                <span className={`beat-lamp ${beatFlash ? 'flash' : ''}`} /> {metroBpm} BPM
+                <span className="beat-lamp" /> {metroBpm} BPM
               </button>
               <button
                 type="button"
