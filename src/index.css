@@ -87,6 +87,9 @@ body {
   font-family: var(--font-sans);
   font-size: 16px;
   line-height: 1.5;
+  /* Otherwise a phone held sideways enlarges some texts by its own rules */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
@@ -1294,6 +1297,8 @@ dialog::backdrop {
   flex: 1;
   overflow-y: auto;
   padding: 16px 18px 28px;
+  /* Two fingers change the size of the letters, not of the whole page */
+  touch-action: pan-y;
 }
 
 .atril-inner {
@@ -1459,6 +1464,59 @@ dialog::backdrop {
 .chord-line {
   color: var(--chord);
   font-weight: 700;
+}
+
+/* A word with its chords: they go to the next line together */
+.chord-pair {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: bottom;
+}
+
+.chord-pair > span {
+  display: block;
+  min-height: 1lh;
+}
+
+/* The green of the bass takes no room, or the lyric would drift from its chords */
+.chord-pair .chord-bass {
+  margin-right: -3px;
+  padding-left: 0;
+}
+
+/* The whole song in view: all the room goes to the lyrics */
+.chord-sheet.fitted {
+  column-gap: 20px;
+  column-rule: 1px solid var(--border);
+  line-height: 1.25;
+  padding: 0;
+}
+
+.chord-sheet.fitted .section-line {
+  margin-top: 0.3em;
+}
+
+.chord-sheet.fitted .note-line {
+  margin: 0.2em 0;
+  padding: 0.1em 0.5em;
+  line-height: 1.25;
+}
+
+@media screen {
+  .atril-scroll.whole-song {
+    padding: 8px 12px;
+  }
+
+  .whole-song > .atril-inner {
+    max-width: none;
+    gap: 8px;
+  }
+
+  /* The dock already has this button */
+  .whole-song .voice-new,
+  .whole-song .song-facts {
+    display: none;
+  }
 }
 
 /* Shown until the person has tried it */
