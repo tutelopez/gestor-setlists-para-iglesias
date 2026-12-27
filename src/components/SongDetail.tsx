@@ -9,6 +9,7 @@ import {
   GitPullRequest,
   Headphones,
   ListOrdered,
+  Maximize2,
   Mic,
   Minus,
   Pause,
@@ -47,6 +48,7 @@ import {
 import { audioLabel, hasVersion, parseReferenceAudio } from '../lib/audio';
 import { useBackLayer } from '../lib/useBackLayer';
 import { useScreenOn } from '../lib/useScreenOn';
+import { useSheetSize } from '../lib/useSheetSize';
 import { useVoiceFollow } from '../lib/useVoiceFollow';
 import { anchorOf, END_OF_SONG, withPersonalNotes } from '../lib/personalNotes';
 import { applySongOrder, describeOrder } from '../lib/songOrder';
@@ -130,7 +132,6 @@ export function SongDetail({
     setSemitones(initialSemitones);
   }
   const [capo, setCapo] = useState<number>(0);
-  const [fontSize, setFontSize] = useState<number>(() => (isTablet() ? 19 : 16));
   const [autoScroll, setAutoScroll] = useState(false);
   const [showAnalysis, setShowAnalysis] = useState(false);
   const [twoColumns, setTwoColumns] = useState(() => window.innerWidth >= 1000);
@@ -223,6 +224,13 @@ export function SongDetail({
         : withPersonalNotes(parsedLines, myNotes, displayedKey);
     return usesOrder ? applySongOrder(lines, order) : lines;
   }, [parsedLines, myNotes, displayedKey, pickingNote, usesOrder, order]);
+
+  const sheetSize = useSheetSize({
+    scrollRef: scrollContainerRef,
+    lines: sheetLines,
+    defaultSize: () => (isTablet() ? 19 : 16),
+    paused: Boolean(pickingNote),
+  });
 
   const voice = useVoiceFollow({
     lines: sheetLines,
@@ -557,8 +565,13 @@ export function SongDetail({
       {/* Main Full-Screen Chord Area (supports horizontal swipe for prev/next song) */}
       <div
         ref={scrollContainerRef}
-        className="atril-scroll"
+        className={`atril-scroll ${sheetSize.fitting ? 'whole-song' : ''}`}
         onTouchStart={(e) => {
+          // Two fingers change the size of the letters
+          if (e.touches.length > 1) {
+            touchStartRef.current = null;
+            return;
+          }
           const t = e.touches[0];
           touchStartRef.current = { x: t.clientX, y: t.clientY };
         }}
@@ -668,7 +681,7 @@ export function SongDetail({
           )}
 
           <h1 className="print-only">{song.title}</h1>
-          <div className="row-wrap" style={{ gap: 12 }}>
+          <div className="row-wrap song-facts" style={{ gap: 12 }}>
             <p className="muted" style={{ margin: 0 }}>
               {song.artist}, {song.tempo === 'rapida' ? 'rápida' : 'lenta'}
               {song.bpm ? `, ${song.bpm} BPM` : ''}. Tono original: {song.originalKey}
@@ -782,12 +795,19 @@ export function SongDetail({
             </div>
           )}
 
+          {sheetSize.tooLong && (
+            <p className="muted no-print" role="status" style={{ margin: 0, fontSize: '0.9rem' }}>
+              Es muy larga para entrar entera: desliza para ver el final.
+            </p>
+          )}
+
           {/* Full-Bleed Chord Sheet */}
           {song.lyricsChords?.trim() ? (
             <ChordSheet
               lines={sheetLines}
-              fontSize={fontSize}
+              fontSize={sheetSize.size}
               twoColumns={twoColumns}
+              columns={sheetSize.columns}
               onPickLine={pickingNote ? pickNoteLine : undefined}
               currentLine={voice.currentLine}
             />
@@ -905,23 +925,38 @@ export function SongDetail({
               <button
                 type="button"
                 aria-label="Reducir letra"
-                onClick={() => setFontSize((f) => Math.max(11, f - 1))}
+                onClick={() => sheetSize.step(-1)}
               >
                 A−
               </button>
               <button
                 type="button"
                 aria-label="Agrandar letra"
-                onClick={() => setFontSize((f) => Math.min(32, f + 1))}
+                onClick={() => sheetSize.step(1)}
               >
                 A+
               </button>
             </div>
             <button
               type="button"
-              className={`btn btn-sm tablet-only ${twoColumns ? 'btn-ink' : 'btn-tinted'}`}
-              aria-pressed={twoColumns}
-              onClick={() => setTwoColumns((v) => !v)}
+              className={`btn btn-sm ${sheetSize.fit ? 'btn-ink' : 'btn-tinted'}`}
+              aria-pressed={sheetSize.fit}
+              onClick={() => {
+                sheetSize.setFit(!sheetSize.fit);
+                // On a phone the settings take the room that the song needs
+                setShowSettings(false);
+              }}
+            >
+              <Maximize2 size={18} /> Ver entera
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm tablet-only ${twoColumns && !sheetSize.fit ? 'btn-ink' : 'btn-tinted'}`}
+              aria-pressed={twoColumns && !sheetSize.fit}
+              onClick={() => {
+                setTwoColumns(sheetSize.fit || !twoColumns);
+                sheetSize.setFit(false);
+              }}
             >
               <Columns2 size={18} /> 2 columnas
             </button>
