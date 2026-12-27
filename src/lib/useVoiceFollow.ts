@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { ParsedLine } from './chords';
+import { saveInput, savedInput, type AudioInput } from './audioInput';
 import { isVoiceDownloaded, isVoiceSupported, startVoice, type VoiceError, type VoiceListener } from './voiceEngine';
 import { buildVoiceGuide, createVoiceFollower, type VoiceFollower } from './voiceFollow';
 
@@ -39,6 +40,9 @@ export function useVoiceFollow({ lines, scrollRef, onError }: Options) {
   const [currentLine, setCurrentLine] = useState<number | null>(null);
   /** Percent of the first download, or null when nothing is downloading. */
   const [download, setDownload] = useState<number | null>(null);
+  const [inputs, setInputs] = useState<AudioInput[]>([]);
+  /** The input that was chosen and is connected, or null for the automatic one. */
+  const [input, setInput] = useState<AudioInput | null>(null);
   const [asking, setAsking] = useState(false);
   const downloadedRef = useRef(false);
   const [isNew, setIsNew] = useState(() => !wasTried());
@@ -100,6 +104,14 @@ export function useVoiceFollow({ lines, scrollRef, onError }: Options) {
     try {
       const listener = await startVoice({
         phrases,
+        input: savedInput(),
+        onInputs: (available, inUse) => {
+          if (abort.signal.aborted) return;
+          setInputs(available);
+          setInput(inUse);
+          const wanted = savedInput();
+          if (wanted && !inUse) onError(`No se encontró "${wanted.name}". Escucha por la entrada automática`);
+        },
         signal: abort.signal,
         onDownload: (percent) => {
           if (!abort.signal.aborted) setDownload(percent);
@@ -212,6 +224,13 @@ export function useVoiceFollow({ lines, scrollRef, onError }: Options) {
     canFollow: guide.phrases.length > 0,
     toggle,
     download,
+    inputs,
+    input,
+    chooseInput: (chosen: AudioInput | null) => {
+      saveInput(chosen);
+      listenerRef.current?.setInput(chosen);
+    },
+    peak: () => listenerRef.current?.peak() ?? 0,
     asking,
     answer: (accepted: boolean) => {
       setAsking(false);
