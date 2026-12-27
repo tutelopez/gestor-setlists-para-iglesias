@@ -50,6 +50,7 @@ import { useScreenOn } from '../lib/useScreenOn';
 import { useLiveLyrics } from '../lib/useLiveLyrics';
 import { useVoiceFollow } from '../lib/useVoiceFollow';
 import { guidesOf, isDirecting, LIVE_GUIDES } from '../lib/live';
+import { keepSharedClock, msToNextBeat, sharedNow } from '../lib/sharedClock';
 import { anchorOf, END_OF_SONG, withPersonalNotes } from '../lib/personalNotes';
 import { applySongOrder, describeOrder } from '../lib/songOrder';
 import {
@@ -320,14 +321,21 @@ export function SongDetail({
     void broadcastLiveStage(myGuide, { ...liveSong, place: live.currentPlace() });
   }, [myGuide, isRepertoireSong, song.id, concertKey, queue?.index, queue?.serviceId, offline]);
 
-  // Metronome loop
+  useEffect(() => (isLiveNow ? keepSharedClock() : undefined), [isLiveNow]);
+
+  // Metronome loop: each beat is timed by the clock that the devices share
   useEffect(() => {
     if (!metroOn) return;
     // Straight to the page: as state, every beat would render the whole song twice
     const flash = (on: boolean) => shellRef.current?.toggleAttribute('data-beat', on);
-    const intervalMs = Math.max(250, Math.round(60000 / Math.max(40, Math.min(220, metroBpm))));
+    const intervalMs = 60000 / Math.max(40, Math.min(220, metroBpm));
     let flashTimeout: number | undefined;
+    let nextTimeout: number | undefined;
+    const schedule = (justBeat: boolean) => {
+      nextTimeout = window.setTimeout(tick, msToNextBeat(sharedNow(), intervalMs, justBeat));
+    };
     const tick = () => {
+      schedule(true);
       flash(true);
       flashTimeout = window.setTimeout(() => flash(false), 100);
       if (metroSound) {
@@ -348,10 +356,9 @@ export function SongDetail({
         }
       }
     };
-    tick();
-    const id = window.setInterval(tick, intervalMs);
+    schedule(false);
     return () => {
-      window.clearInterval(id);
+      window.clearTimeout(nextTimeout);
       if (flashTimeout) window.clearTimeout(flashTimeout);
       flash(false);
     };
