@@ -48,13 +48,23 @@ import {
 import { audioLabel, hasVersion, parseReferenceAudio } from '../lib/audio';
 import { useBackLayer } from '../lib/useBackLayer';
 import { useScreenOn } from '../lib/useScreenOn';
+import { useLiveLyrics } from '../lib/useLiveLyrics';
 import { useSheetSize } from '../lib/useSheetSize';
 import { useVoiceFollow } from '../lib/useVoiceFollow';
+import { guidesOf, isDirecting, LIVE_GUIDES } from '../lib/live';
 import { keepSharedClock, msToNextBeat, sharedNow } from '../lib/sharedClock';
 import { anchorOf, END_OF_SONG, withPersonalNotes } from '../lib/personalNotes';
 import { applySongOrder, describeOrder } from '../lib/songOrder';
-import { MUSICAL_KEYS, type PersonalNote, type ServiceSongItem, type Song } from '../types';
+import {
+  MUSICAL_KEYS,
+  type LiveGuide,
+  type LiveSession,
+  type PersonalNote,
+  type ServiceSongItem,
+  type Song,
+} from '../types';
 import { ChordSheet, renderChordToken } from './ChordSheet';
+import { FollowSheet, GUIDE_NAMES, LiveSections, type LyricsMode } from './LiveControls';
 import { InsertNoteButton, NoteSheet } from './SongNotes';
 import { ActionSheet, type SheetAction } from './Sheet';
 import { VoiceBar } from './VoiceBar';
@@ -74,8 +84,9 @@ interface SongDetailProps {
   song: Song;
   initialKey?: string;
   queue?: StageQueueContext | null;
-  followingLeader: boolean;
-  onToggleFollowLeader: (follow: boolean) => void;
+  /** Who this device is following live, if anyone. */
+  following: LiveGuide | null;
+  onFollow: (guide: LiveGuide | null) => void;
   onNavigateQueue?: (nextIndex: number) => void;
   onBack: () => void;
   onEdit?: (song: Song) => void;
@@ -84,12 +95,31 @@ interface SongDetailProps {
 /** Same width at which the side rail appears (see index.css). */
 const isTablet = () => window.innerWidth >= 744;
 
+/** Someone who follows the songs live but prefers to move the lyrics themselves. */
+const BY_HAND_KEY = 'ipc_live_by_hand_v1';
+
+function savedMoveByHand(): boolean {
+  try {
+    return localStorage.getItem(BY_HAND_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function saveMoveByHand(byHand: boolean) {
+  try {
+    localStorage.setItem(BY_HAND_KEY, byHand ? '1' : '0');
+  } catch {
+    // It lasts until the atril closes
+  }
+}
+
 export function SongDetail({
   song,
   initialKey,
   queue,
-  followingLeader,
-  onToggleFollowLeader,
+  following,
+  onFollow,
   onNavigateQueue,
   onBack,
   onEdit,
@@ -106,7 +136,7 @@ export function SongDetail({
     personalNotes,
     savePersonalNotes,
     deleteSong,
-    liveSession,
+    liveSessions,
     broadcastLiveStage,
     stopLiveStage,
     proposeSongEdit,
@@ -170,7 +200,7 @@ export function SongDetail({
   );
   // Live, it beats by itself, but only at a tempo someone wrote: a guessed one would mislead the band
   const [metroChoice, setMetroChoice] = useState<boolean | null>(null);
-  const isLiveNow = Boolean(liveSession?.active);
+  const isLiveNow = LIVE_GUIDES.some((guide) => liveSessions[guide]?.active);
   const metroOn = metroChoice ?? (isLiveNow && Boolean(song.bpm));
   const [metroSound, setMetroSound] = useState(false);
   const shellRef = useRef<HTMLDivElement>(null);
@@ -186,14 +216,25 @@ export function SongDetail({
     scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'auto' });
   }, [song.id, song.originalKey, song.bpm, song.tempo, initialKey]);
 
-  const isLeaderBroadcasting = Boolean(
-    liveSession?.active && liveSession.leaderUid === currentUser?.uid
-  );
+  const guides = guidesOf(currentUser);
+  const myGuide =
+    LIVE_GUIDES.find((guide) => isDirecting(liveSessions[guide], currentUser?.uid)) || null;
+  const isDirector = myGuide !== null;
+  const [showFollowSheet, setShowFollowSheet] = useState(false);
+  const [choosingGuide, setChoosingGuide] = useState(false);
+  const [moveByHand, setMoveByHand] = useState(savedMoveByHand);
 
   const concertKey = useMemo(
     () => transposeKey(song.originalKey, semitones),
     [song.originalKey, semitones]
   );
+
+  const liveSong = {
+    songId: song.id,
+    songKey: concertKey,
+    songIndex: queue?.index ?? 0,
+    serviceId: queue?.serviceId,
+  };
 
   const displayedSemitones = semitones - capo;
   const displayedKey = useMemo(
@@ -245,6 +286,38 @@ export function SongDetail({
     voice.toggle();
   };
 
+  const followed = following && liveSessions[following];
+  const inLiveSong = (session: LiveSession | null) =>
+    session?.active && session.songId === song.id ? session : null;
+  const mySession = myGuide && liveSessions[myGuide];
+  const live = useLiveLyrics({
+    songId: song.id,
+    opening: songKeySignature,
+    lines: sheetLines,
+    scrollRef: scrollContainerRef,
+    followed: moveByHand && !isDirector ? null : inLiveSong(followed),
+    voiceOn: voice.state !== 'off',
+    voiceLine: voice.currentLine,
+    onVoiceMove: voice.moveTo,
+    sliding: autoScroll,
+    send:
+      myGuide && isRepertoireSong && inLiveSong(mySession)
+        ? (place, via) => void broadcastLiveStage(myGuide, { ...liveSong, place, via })
+        : undefined,
+  });
+
+  const lyricsMode: LyricsMode =
+    voice.state !== 'off' ? 'voice' : moveByHand ? 'manual' : 'guide';
+  const chooseLyricsMode = (mode: LyricsMode) => {
+    setMoveByHand(mode === 'manual');
+    saveMoveByHand(mode === 'manual');
+    if (mode === 'voice') {
+      setShowFollowSheet(false);
+      if (voice.state === 'off') toggleVoice();
+    } else voice.stop();
+    if (mode === 'guide') setAutoScroll(false);
+  };
+
   const audio = parseReferenceAudio(song.youtubeUrl);
 
   const analysis = useMemo(() => analyzeSong(song.lyricsChords), [song.lyricsChords]);
@@ -252,14 +325,9 @@ export function SongDetail({
   // Real-time Leader Broadcast sync on song or key change
   useEffect(() => {
     // Followers can only open songs that are in the repertoire
-    if (!isLeaderBroadcasting || !isRepertoireSong) return;
-    void broadcastLiveStage({
-      songId: song.id,
-      songKey: concertKey,
-      songIndex: queue?.index ?? 0,
-      serviceId: queue?.serviceId,
-    });
-  }, [isLeaderBroadcasting, isRepertoireSong, song.id, concertKey, queue?.index, queue?.serviceId, offline]);
+    if (!myGuide || !isRepertoireSong) return;
+    void broadcastLiveStage(myGuide, { ...liveSong, place: live.currentPlace() });
+  }, [myGuide, isRepertoireSong, song.id, concertKey, queue?.index, queue?.serviceId, offline]);
 
   useEffect(() => (isLiveNow ? keepSharedClock() : undefined), [isLiveNow]);
 
@@ -326,22 +394,24 @@ export function SongDetail({
     }
   };
 
+  const startDirecting = async (guide: LiveGuide) => {
+    // Whoever directs from multimedia sets the pace: only a leader can direct and follow at once
+    if (guide === 'media' || following === guide) onFollow(null);
+    await broadcastLiveStage(guide, { ...liveSong, place: live.currentPlace() });
+    showToast('Dirigiendo en vivo: los músicos conectados verán tus cambios');
+  };
+
   const handleToggleBroadcast = async () => {
-    if (offline && !isLeaderBroadcasting) {
+    if (myGuide) {
+      await stopLiveStage(myGuide);
+      return;
+    }
+    if (offline) {
       showToast('Sin conexión no se puede dirigir en vivo', 'err');
       return;
     }
-    if (isLeaderBroadcasting) {
-      await stopLiveStage();
-    } else {
-      await broadcastLiveStage({
-        songId: song.id,
-        songKey: concertKey,
-        songIndex: queue?.index ?? 0,
-        serviceId: queue?.serviceId,
-      });
-      showToast('Dirigiendo en vivo: los músicos conectados verán tus cambios');
-    }
+    if (guides.length > 1) setChoosingGuide(true);
+    else await startDirecting(guides[0]);
   };
 
   const handleSaveKey = async () => {
@@ -471,7 +541,6 @@ export function SongDetail({
   };
 
   const songMap = useMemo(() => new Map(songs.map((s) => [s.id, s])), [songs]);
-  const liveSongTitle = liveSession ? songMap.get(liveSession.songId)?.title : undefined;
   const leadVocal = queue?.items[queue.index]?.leadVocal;
   const hasPrev = Boolean(queue && queue.index > 0);
   const hasNext = Boolean(queue && queue.index < queue.items.length - 1);
@@ -480,7 +549,24 @@ export function SongDetail({
   const nextSongTitle =
     hasNext && queue ? songMap.get(queue.items[queue.index + 1].songId)?.title : '';
 
-  const isLive = Boolean(liveSession?.active && liveSession.leaderUid !== currentUser?.uid);
+  // Whom this device could follow, and what to say about them
+  const others = LIVE_GUIDES.filter(
+    (guide) => liveSessions[guide]?.active && !isDirecting(liveSessions[guide], currentUser?.uid)
+  );
+  const liveTitle = (session: LiveSession | null) =>
+    session ? songMap.get(session.songId)?.title : undefined;
+  const liveMessage = () => {
+    if (followed) {
+      const who = `Siguiendo a ${followed.leaderName}${following === 'media' ? ' (multimedia)' : ''}`;
+      if (isDirector) return `${who}. El equipo ve lo mismo que tú`;
+      return `${who}, en ${concertKey}${lyricsMode === 'manual' ? '. Tu letra la mueves tú' : ''}`;
+    }
+    if (isDirector) return 'El equipo ve la canción, el tono y la parte que elijas';
+    if (others.length > 1) return 'El líder y multimedia están en vivo. Elige a quién seguir';
+    const session = liveSessions[others[0]];
+    const title = liveTitle(session);
+    return `No estás siguiendo a ${session?.leaderName}${title ? `, que está en ${title}` : ''}`;
+  };
 
   const menu: SheetAction[] = [];
   if (audio) {
@@ -616,40 +702,30 @@ export function SongDetail({
             </div>
           )}
           <OfflineBar>
-            {isLeaderBroadcasting
+            {isDirector
               ? 'El equipo no ve tus cambios.'
-              : followingLeader
+              : following
                 ? 'Pasa las canciones a mano.'
                 : 'Las canciones guardadas siguen disponibles.'}
           </OfflineBar>
-          {liveSession?.active && !offline && (
+          {isLiveNow && !offline && (
             <div className="live-bar no-print">
               <div className="row-wrap" style={{ gap: 8 }}>
                 <span className="live-dot" />
-                <span style={{ fontSize: '0.9rem', fontWeight: 600 }}>
-                  {isLeaderBroadcasting
-                    ? 'El equipo ve la canción y el tono que elijas'
-                    : followingLeader
-                      ? `Siguiendo a ${liveSession.leaderName}, en ${liveSession.songKey}`
-                      : `No estás siguiendo a ${liveSession.leaderName}${liveSongTitle ? `, que está en ${liveSongTitle}` : ''}`}
-                </span>
+                <span style={{ fontSize: '0.9rem', fontWeight: 600 }}>{liveMessage()}</span>
               </div>
-              {!isLeaderBroadcasting && !followingLeader && (
+              {/* From multimedia nobody follows and directs at once */}
+              {others.length > 0 && myGuide !== 'media' && (
                 <button
                   type="button"
-                  className="btn btn-sm btn-primary"
-                  onClick={() => onToggleFollowLeader(true)}
+                  className={`btn btn-sm ${followed ? 'btn-ink' : 'btn-primary'}`}
+                  onClick={() => {
+                    if (followed || others.length > 1) setShowFollowSheet(true);
+                    else onFollow(others[0]);
+                  }}
                 >
-                  <Radio size={14} /> Seguir
-                </button>
-              )}
-              {isLive && followingLeader && (
-                <button
-                  type="button"
-                  className="btn btn-sm btn-ink"
-                  onClick={() => onToggleFollowLeader(false)}
-                >
-                  Dejar de seguir
+                  {!followed && <Radio size={14} />}
+                  {followed ? 'Cambiar' : isDirector ? 'Seguir a multimedia' : 'Seguir'}
                 </button>
               )}
             </div>
@@ -796,7 +872,7 @@ export function SongDetail({
               twoColumns={twoColumns}
               columns={sheetSize.columns}
               onPickLine={pickingNote ? pickNoteLine : undefined}
-              currentLine={voice.currentLine}
+              currentLine={voice.currentLine ?? live.markedLine}
             />
           ) : (
             <div className="surface-tinted" style={{ textAlign: 'center', padding: 28 }}>
@@ -827,6 +903,13 @@ export function SongDetail({
       {/* Within thumb reach: key, live, settings, and the songs before and after */}
       <footer className="atril-dock no-print">
         <div className="atril-dock-inner">
+          {isDirector && !offline && (
+            <LiveSections
+              sections={live.sections}
+              current={live.currentSection}
+              onPick={live.goToSection}
+            />
+          )}
           <div className="dock-controls-strip">
             <div className="stepper" role="group" aria-label="Tono">
               <button
@@ -870,14 +953,14 @@ export function SongDetail({
 
             <span className="phone-only" style={{ flex: 1 }} />
 
-            {isAdmin && (isRepertoireSong || isLeaderBroadcasting) && (
+            {guides.length > 0 && (isRepertoireSong || isDirector) && (
               <BusyButton
-                className={`btn btn-sm live-btn ${isLeaderBroadcasting ? 'btn-danger' : 'btn-tinted'}`}
-                aria-pressed={isLeaderBroadcasting}
+                className={`btn btn-sm live-btn ${isDirector ? 'btn-danger' : 'btn-tinted'}`}
+                aria-pressed={isDirector}
                 icon={<Radio size={18} />}
                 onClick={handleToggleBroadcast}
               >
-                {isLeaderBroadcasting ? 'Terminar' : 'En vivo'}
+                {isDirector ? 'Terminar' : 'En vivo'}
               </BusyButton>
             )}
             {/* Always in view, so that the microphone is never on without a way to turn it off */}
@@ -1036,6 +1119,34 @@ export function SongDetail({
       )}
 
       {voice.asking && <VoiceDownloadSheet onAnswer={voice.answer} />}
+
+      {showFollowSheet && (
+        <FollowSheet
+          sessions={liveSessions}
+          mine={myGuide}
+          following={following}
+          onFollow={onFollow}
+          lyricsMode={lyricsMode}
+          canUseVoice={voice.canFollow}
+          onLyricsMode={chooseLyricsMode}
+          onClose={() => setShowFollowSheet(false)}
+        />
+      )}
+
+      {choosingGuide && (
+        <ActionSheet
+          title="Dirigir en vivo como"
+          actions={guides.map((guide) => ({
+            icon: Radio,
+            title: GUIDE_NAMES[guide],
+            detail: liveSessions[guide]?.active
+              ? `Reemplazas a ${liveSessions[guide]?.leaderName}`
+              : undefined,
+            run: () => startDirecting(guide),
+          }))}
+          onClose={() => setChoosingGuide(false)}
+        />
+      )}
 
       {noteDraft && (
         <NoteSheet
