@@ -19,6 +19,7 @@ import { PlayedSongRows } from './HistoryView';
 import { LeadReplacementRows } from './LeadReplacements';
 import { RehearsalCard } from './RehearsalCard';
 import { ServiceAnswer } from './ServiceAnswer';
+import { ClosingButtons } from './ServiceClosing';
 import { openFromSetlist, SetlistCard, type OpenSong } from './SongRow';
 import { isForNextRehearsal, isLeftFromLastRehearsal } from '../lib/rehearsal';
 import { openStudySong } from '../lib/studySong';
@@ -51,6 +52,7 @@ export function HomeView({
     nextRehearsal,
     rehearsalSongs,
     songEdits,
+    liveSessions,
     toggleRehearsalSongStudied,
     approveUser,
     seedInitialChurchData,
@@ -67,7 +69,7 @@ export function HomeView({
   const isAdmin = isSuperadmin || currentUser?.role === 'admin';
 
   const upcoming = agendaServices(services, activeGroupId, now).filter(
-    (s) => !isServiceOver(s, now)
+    (s) => !isServiceOver(s, now, liveSessions)
   );
   const service = upcoming[0];
   const isToday = service.date <= toISODate(now);
@@ -75,7 +77,7 @@ export function HomeView({
   // On the day of a service, only that service matters
   const last = isToday
     ? undefined
-    : pastServices(services, activeGroupId, now)
+    : pastServices(services, activeGroupId, now, liveSessions)
         .map((s) => ({ service: s, played: playedSongs(s, songs) }))
         .find((s) => s.played.length > 0);
   const events = upcoming.filter((s) => s.type === 'event' && s.id !== service.id).slice(0, 3);
@@ -162,6 +164,13 @@ export function HomeView({
         </div>
       ) : (
         <ServiceAnswer key={service.id} service={service} roles={myRoles} onHero />
+      )}
+      {isToday && (
+        <ClosingButtons
+          service={service}
+          onOpenSong={onOpenSong}
+          className="btn btn-hero-soft"
+        />
       )}
     </section>
   );

@@ -1,9 +1,8 @@
 import { CREW_ROLES, MULTIMEDIA_ROLE, type ServicePlan, type UserProfile } from '../types.ts';
-import { getUpcomingSundays } from './dates.ts';
+import { CLOSING_WINDOW_MS, closesAt } from './closing.ts';
+import { getUpcomingSundays, toISODate } from './dates.ts';
+import type { LiveSessions } from './live.ts';
 import { matchUsersByName, splitPeople } from './vocals.ts';
-
-/** Services are kept on the home screen for this long after they start. */
-const SERVICE_HOURS = 3;
 
 const ROLE_PHRASES: Record<string, string> = {
   Piano: 'tocas el piano',
@@ -23,13 +22,48 @@ function serviceStart(service: Pick<ServicePlan, 'date' | 'time'>): Date {
   return new Date(y, (m || 1) - 1, d || 1, hh || 0, mm || 0);
 }
 
-/** True once the service is over: a few hours after it starts, or after its last day. */
+type Closing = Pick<
+  ServicePlan,
+  'id' | 'groupId' | 'date' | 'endDate' | 'time' | 'finishedAt' | 'reopenedAt'
+>;
+
+const lastStart = (service: Closing) =>
+  serviceStart({ date: service.endDate || service.date, time: service.time }).getTime();
+
+/** True once it was closed, or when nobody did and its time has passed (see `closesAt`). */
 export function isServiceOver(
-  service: Pick<ServicePlan, 'date' | 'endDate' | 'time'>,
-  now = new Date()
+  service: Closing,
+  now = new Date(),
+  sessions?: LiveSessions
 ): boolean {
-  const last = serviceStart({ date: service.endDate || service.date, time: service.time });
-  return now.getTime() > last.getTime() + SERVICE_HOURS * 3600_000;
+  if (service.finishedAt) return true;
+  return now.getTime() > closesAt(service, lastStart(service), sessions);
+}
+
+/** Its songs can still be chosen or closed: it is today's, and it isn't over. */
+export function isUnderway(
+  service: Closing & Pick<ServicePlan, 'updatedAt'>,
+  now = new Date(),
+  sessions?: LiveSessions
+): boolean {
+  return (
+    Boolean(service.updatedAt) &&
+    service.date <= toISODate(now) &&
+    !isServiceOver(service, now, sessions)
+  );
+}
+
+/** Closed by mistake: the same day it can be opened again. */
+export function canReopen(
+  service: Closing & Pick<ServicePlan, 'updatedAt'>,
+  now = new Date(),
+  sessions?: LiveSessions
+): boolean {
+  return (
+    Boolean(service.updatedAt) &&
+    isServiceOver(service, now, sessions) &&
+    now.getTime() < lastStart(service) + CLOSING_WINDOW_MS
+  );
 }
 
 export function sortServices<T extends Pick<ServicePlan, 'date' | 'time'>>(services: T[]): T[] {

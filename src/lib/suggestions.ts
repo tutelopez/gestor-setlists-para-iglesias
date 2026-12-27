@@ -27,7 +27,7 @@ export function suggestRestedSongs(
   for (const song of songs) note(song.id, song.lastPlayedAt);
   for (const service of services) {
     if (service.groupId !== plan.groupId) continue;
-    for (const item of service.items) note(item.songId, service.date);
+    for (const item of service.items) if (!item.skipped) note(item.songId, service.date);
   }
 
   const inPlan = new Set(plan.items.map((i) => i.songId));
