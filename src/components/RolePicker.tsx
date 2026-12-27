@@ -2,7 +2,7 @@ import { Check } from 'lucide-react';
 import { useId, useState } from 'react';
 import { MAX_INSTRUMENT_LENGTH, MEMBER_ROLES, parseRoles, toggleRole } from '../lib/roles';
 
-/** Choice of everything a member plays or sings; `value` is their `instrument`. */
+/** Choice of everything a member does in the team; `value` is their `instrument`. */
 export function RolePicker({
   value,
   onChange,
@@ -18,7 +18,7 @@ export function RolePicker({
   return (
     <div className="field" role="group" aria-labelledby={id}>
       <span id={id} style={{ fontWeight: 600 }}>
-        Instrumentos y voces
+        Instrumentos, voces y multimedia
       </span>
       <span className="muted" style={{ fontSize: '0.9rem' }}>
         Elige todos los que correspondan.

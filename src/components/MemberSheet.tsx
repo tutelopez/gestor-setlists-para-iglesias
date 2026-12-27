@@ -6,6 +6,24 @@ import type { UserProfile, UserRole } from '../types';
 import { RolePicker } from './RolePicker';
 import { Sheet } from './Sheet';
 
+const ROLES: { value: UserRole; label: string; detail: string }[] = [
+  {
+    value: 'musician',
+    label: 'Músico',
+    detail: 'Ve los servicios y las canciones, responde si puede ir y propone.',
+  },
+  {
+    value: 'admin',
+    label: 'Líder',
+    detail: 'Prepara los servicios, edita las canciones y maneja al equipo.',
+  },
+  {
+    value: 'superadmin',
+    label: 'Superadmin',
+    detail: 'Puede todo, también cambiar el rol de los demás, incluido el tuyo.',
+  },
+];
+
 /** Sheet to change someone's instruments and voices, groups and role, or to take away their access. */
 export function MemberSheet({ member, onClose }: { member: UserProfile; onClose: () => void }) {
   const { currentUser, groups, updateMember, removeMemberAccess } = useApp();
@@ -41,6 +59,30 @@ export function MemberSheet({ member, onClose }: { member: UserProfile; onClose:
           );
         }}
       >
+        {currentUser?.role === 'superadmin' && (
+          <div className="field" role="group" aria-labelledby="member-role-label">
+            <span id="member-role-label" style={{ fontWeight: 600 }}>
+              Rol en la app
+            </span>
+            <div className="row-wrap" style={{ gap: 8 }}>
+              {ROLES.map(({ value, label }) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={`chip tinted ${role === value ? 'active' : ''}`}
+                  aria-pressed={role === value}
+                  onClick={() => setRole(value)}
+                >
+                  {role === value && <Check size={16} />} {label}
+                </button>
+              ))}
+            </div>
+            <span className="muted" style={{ fontSize: '0.9rem' }}>
+              {ROLES.find(({ value }) => value === role)?.detail}
+            </span>
+          </div>
+        )}
+
         <RolePicker value={instrument} onChange={setInstrument} />
 
         <div className="field" role="group" aria-labelledby="member-groups-label">
@@ -73,21 +115,6 @@ export function MemberSheet({ member, onClose }: { member: UserProfile; onClose:
             </span>
           )}
         </div>
-
-        {currentUser?.role === 'superadmin' && (
-          <div className="field">
-            <label htmlFor="member-role">Rol</label>
-            <select
-              id="member-role"
-              value={role}
-              onChange={(e) => setRole(e.target.value as UserRole)}
-            >
-              <option value="musician">Músico</option>
-              <option value="admin">Líder</option>
-              <option value="superadmin">Superadmin</option>
-            </select>
-          </div>
-        )}
 
         <BusyButton
           type="submit"

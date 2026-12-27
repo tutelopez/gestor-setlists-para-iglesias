@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Clock, LogOut, Radio } from 'lucide-react';
 import { LoadingPanel } from './components/Busy';
 import { Splash } from './components/Splash';
 import { logoSrc } from './lib/brand';
+import { isDirecting, keyToFollow, LIVE_GUIDES } from './lib/live';
 import { groupIdFromInvite } from './lib/members';
 import { useBackLayer } from './lib/useBackLayer';
 import { currentQueue, type StageQueueContext } from './lib/stageQueue';
@@ -20,7 +21,7 @@ import { SongsView, type SongsSection } from './components/SongsView';
 import { SongDetail } from './components/SongDetail';
 import { ScheduleView, type AgendaTarget } from './components/ScheduleView';
 import { InviteSheet } from './components/InviteSheet';
-import type { Song } from './types';
+import type { LiveGuide, LiveSession, Song } from './types';
 
 const OPENING_LIMIT_MS = 8000;
 /** The groups saved on the device come first; one just created takes a moment more. */
@@ -36,7 +37,7 @@ function MainShell() {
     unverifiedEmail,
     songs,
     services,
-    liveSession,
+    liveSessions,
     stopLiveStage,
     churchSettings,
     logout,
@@ -65,27 +66,40 @@ function MainShell() {
     stageMode?: boolean;
   } | null>(null);
   const [editingSong, setEditingSong] = useState<Song | null>(null);
-  const [followingLeader, setFollowingLeader] = useState<boolean>(false);
+  const [following, setFollowing] = useState<LiveGuide | null>(null);
 
-  // Automatic real-time Follow-the-Leader sync
+  const serviceQueue = (session: LiveSession): StageQueueContext | null => {
+    const svc = session.serviceId ? services.find((s) => s.id === session.serviceId) : undefined;
+    return svc ? { serviceId: svc.id, items: svc.items, index: session.songIndex } : null;
+  };
+
+  // The song and key of whoever this device follows. The place in the lyrics changes much more
+  // often, and the atril takes care of it.
+  const followed = following && liveSessions[following];
+  const followedKey = following ? keyToFollow(liveSessions, following) : undefined;
+  const followsSomeone =
+    Boolean(followed?.active) && !isDirecting(followed, currentUser?.uid);
   useEffect(() => {
-    if (!followingLeader || !liveSession?.active) return;
-    if (liveSession.leaderUid === currentUser?.uid) return;
-
-    const svc = liveSession.serviceId
-      ? services.find((s) => s.id === liveSession.serviceId)
-      : undefined;
-    const queue: StageQueueContext | null = svc
-      ? { serviceId: svc.id, items: svc.items, index: liveSession.songIndex }
-      : null;
-
+    if (!followed || !followsSomeone) return;
     setOpenSongState({
-      songId: liveSession.songId,
-      key: liveSession.songKey,
-      queue,
+      songId: followed.songId,
+      key: followedKey,
+      queue: serviceQueue(followed),
       stageMode: true,
     });
-  }, [followingLeader, liveSession, services, currentUser?.uid]);
+  }, [followsSomeone, following, followed?.songId, followedKey, followed?.songIndex, followed?.serviceId, services]);
+
+  // Someone else took over in the same place: this device goes on with them, hands free
+  const directedRef = useRef<LiveGuide | null>(null);
+  useEffect(() => {
+    const before = directedRef.current;
+    directedRef.current =
+      LIVE_GUIDES.find((guide) => isDirecting(liveSessions[guide], currentUser?.uid)) || null;
+    const successor = before && liveSessions[before];
+    if (!before || directedRef.current || !successor?.active || !openSongState) return;
+    setFollowing(before);
+    showToast(`${successor.leaderName} dirige ahora. Este dispositivo sigue lo que haga`, 'info');
+  }, [liveSessions, currentUser?.uid]);
 
   // A shared link opens one service, in its own group; it is used once, after signing in
   const isApproved = currentUser?.status === 'approved';
@@ -150,7 +164,7 @@ function MainShell() {
     : null;
 
   const closeSong = () => {
-    setFollowingLeader(false);
+    setFollowing(null);
     setOpenSongState(null);
   };
 
@@ -239,7 +253,7 @@ function MainShell() {
     const item = openQueue.items[nextIndex];
     if (!item) return;
     // Moving on their own stops the sync; the atril then offers to follow the leader again
-    setFollowingLeader(false);
+    setFollowing(null);
     setOpenSongState({
       ...openSongState,
       songId: item.songId,
@@ -261,10 +275,6 @@ function MainShell() {
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
-  const liveSong = liveSession?.active ? songs.find((s) => s.id === liveSession.songId) : null;
-  const showLiveBanner = Boolean(liveSession?.active && liveSong && !openSong && !offline);
-  const isLeadingLive = Boolean(liveSession?.active && liveSession.leaderUid === currentUser.uid);
-
   if (openSong && openSongState) {
     return (
       <>
@@ -272,8 +282,8 @@ function MainShell() {
           song={openSong}
           initialKey={openSongState.key}
           queue={openQueue}
-          followingLeader={followingLeader}
-          onToggleFollowLeader={setFollowingLeader}
+          following={followsSomeone ? following : null}
+          onFollow={setFollowing}
           onNavigateQueue={handleNavigateQueue}
           onBack={closeSong}
           onEdit={(s) => {
@@ -302,54 +312,55 @@ function MainShell() {
         <OfflineBar>
           Ves lo último guardado en este dispositivo. Tus cambios se envían cuando vuelva.
         </OfflineBar>
-        {showLiveBanner && liveSession && liveSong && (
-          <div className="live-bar no-print">
-            <div className="row-wrap" style={{ flex: 1, minWidth: 0, flexWrap: 'nowrap' }}>
-              <span className="live-dot" />
-              <span
-                style={{
-                  fontSize: '0.9rem',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: isLeadingLive ? 'normal' : 'nowrap',
-                }}
-              >
-                <strong>En vivo:</strong>{' '}
-                {isLeadingLive ? 'sigues dirigiendo' : `${liveSession.leaderName} dirige`}{' '}
-                <strong>{liveSong.title}</strong>
-              </span>
-            </div>
-            {isLeadingLive && (
+        {LIVE_GUIDES.map((guide) => {
+          const session = liveSessions[guide];
+          const song = session?.active && songs.find((s) => s.id === session.songId);
+          if (!session || !song || offline) return null;
+          const isMine = isDirecting(session, currentUser.uid);
+          return (
+            <div key={guide} className="live-bar no-print">
+              <div className="row-wrap" style={{ flex: 1, minWidth: 0, flexWrap: 'nowrap' }}>
+                <span className="live-dot" />
+                <span
+                  style={{
+                    fontSize: '0.9rem',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: isMine ? 'normal' : 'nowrap',
+                  }}
+                >
+                  <strong>{guide === 'media' ? 'Multimedia en vivo:' : 'En vivo:'}</strong>{' '}
+                  {isMine ? 'sigues dirigiendo' : `${session.leaderName} dirige`}{' '}
+                  <strong>{song.title}</strong>
+                </span>
+              </div>
+              {isMine && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-danger"
+                  onClick={() => void stopLiveStage(guide)}
+                >
+                  Detener
+                </button>
+              )}
               <button
                 type="button"
-                className="btn btn-sm btn-danger"
-                onClick={() => void stopLiveStage()}
+                className="btn btn-sm btn-primary"
+                onClick={() => {
+                  if (!isMine) setFollowing(guide);
+                  handleOpenSong(
+                    song,
+                    isMine ? session.songKey : keyToFollow(liveSessions, guide),
+                    serviceQueue(session),
+                    true
+                  );
+                }}
               >
-                Detener
+                <Radio size={14} /> {isMine ? 'Volver' : 'Seguir'}
               </button>
-            )}
-            <button
-              type="button"
-              className="btn btn-sm btn-primary"
-              onClick={() => {
-                setFollowingLeader(!isLeadingLive);
-                const svc = liveSession.serviceId
-                  ? services.find((s) => s.id === liveSession.serviceId)
-                  : undefined;
-                handleOpenSong(
-                  liveSong,
-                  liveSession.songKey,
-                  svc
-                    ? { serviceId: svc.id, items: svc.items, index: liveSession.songIndex }
-                    : null,
-                  true
-                );
-              }}
-            >
-              <Radio size={14} /> {isLeadingLive ? 'Volver' : 'Seguir'}
-            </button>
-          </div>
-        )}
+            </div>
+          );
+        })}
 
         {!dataReady ? (
           <LoadingPanel>Cargando canciones y servicios...</LoadingPanel>

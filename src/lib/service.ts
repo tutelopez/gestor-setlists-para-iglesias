@@ -1,4 +1,4 @@
-import { CREW_ROLES, type ServicePlan, type UserProfile } from '../types.ts';
+import { CREW_ROLES, MULTIMEDIA_ROLE, type ServicePlan, type UserProfile } from '../types.ts';
 import { getUpcomingSundays } from './dates.ts';
 import { matchUsersByName, splitPeople } from './vocals.ts';
 
@@ -14,6 +14,7 @@ const ROLE_PHRASES: Record<string, string> = {
   'Voz principal': 'eres la voz principal',
   'Voz de apoyo': 'haces voz de apoyo',
   'Segunda voz de apoyo': 'haces segunda voz de apoyo',
+  [MULTIMEDIA_ROLE]: 'estás en sonido y multimedia',
 };
 
 function serviceStart(service: Pick<ServicePlan, 'date' | 'time'>): Date {
