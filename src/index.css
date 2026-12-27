@@ -1293,6 +1293,106 @@ dialog::backdrop {
   -webkit-line-clamp: 2;
 }
 
+/* The title opens the setlist */
+.atril-title-slot {
+  flex: 1;
+  min-width: 0;
+}
+
+.atril-title-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  min-height: 48px;
+  padding: 4px 8px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.atril-title-btn:active {
+  background: var(--surface-2);
+}
+
+.atril-title-btn .atril-title {
+  flex: 0 1 auto;
+}
+
+.atril-title-btn svg {
+  flex-shrink: 0;
+  color: var(--accent-text);
+}
+
+/* On a phone every bit of width goes to the title, so an underline says that it can be tapped */
+@media (max-width: 743px) {
+  .atril-title-btn {
+    padding-inline: 0;
+  }
+
+  .atril-title-btn svg {
+    display: none;
+  }
+
+  .atril-title-btn .atril-title {
+    text-decoration: underline dotted var(--accent-text) 2px;
+    text-underline-offset: 4px;
+  }
+}
+
+.live-setlist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.live-setlist .list-row {
+  padding-inline: 10px;
+}
+
+.live-setlist li:last-child .list-row,
+.live-setlist .list-row.current {
+  border-bottom: none;
+}
+
+.live-setlist li:not(:last-child) .list-row:not(.current) {
+  border-bottom: 1px solid var(--border);
+}
+
+.live-setlist-number {
+  flex-shrink: 0;
+  min-width: 24px;
+  font-weight: 700;
+  text-align: center;
+  color: var(--muted);
+}
+
+/* The song being played: the one that has to be found at a glance from the stand */
+.live-setlist .list-row.current {
+  min-height: 80px;
+  margin-block: 4px;
+  border-radius: var(--radius-md);
+  background: var(--accent);
+}
+
+.live-setlist .current .list-row-title {
+  font-size: 1.375rem;
+  font-weight: 800;
+}
+
+.live-setlist .current :is(.list-row-title, .live-setlist-number) {
+  color: var(--accent-on);
+}
+
+.live-setlist .current .key-badge {
+  background: var(--accent-on);
+  color: #ffffff;
+}
+
 .atril-scroll {
   flex: 1;
   overflow-y: auto;

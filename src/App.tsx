@@ -6,6 +6,7 @@ import { logoSrc } from './lib/brand';
 import { isDirecting, keyToFollow, LIVE_GUIDES } from './lib/live';
 import { groupIdFromInvite } from './lib/members';
 import { useBackLayer } from './lib/useBackLayer';
+import { currentQueue, type StageQueueContext } from './lib/stageQueue';
 import { serviceIdFromUrl } from './lib/whatsapp';
 import { AppProvider, useApp } from './context/AppContext';
 import { AuthGate } from './components/AuthGate';
@@ -17,7 +18,7 @@ import { HomeBackground } from './components/HomeBackground';
 import { HomeView } from './components/HomeView';
 import { AdminDashboard } from './components/AdminDashboard';
 import { SongsView, type SongsSection } from './components/SongsView';
-import { SongDetail, type StageQueueContext } from './components/SongDetail';
+import { SongDetail } from './components/SongDetail';
 import { ScheduleView, type AgendaTarget } from './components/ScheduleView';
 import { InviteSheet } from './components/InviteSheet';
 import type { LiveGuide, LiveSession, Song } from './types';
@@ -158,13 +159,9 @@ function MainShell() {
     ? songs.find((s) => s.id === openSongState.songId) || openSongState.adHocSong || null
     : null;
 
-  // The saved setlist, so that a song added at the last moment shows as the next one
-  const queue = openSongState?.queue;
-  const savedItems = services.find((s) => s.id === queue?.serviceId)?.items;
-  const openQueue =
-    queue && savedItems && savedItems[queue.index]?.songId === openSongState?.songId
-      ? { ...queue, items: savedItems }
-      : queue;
+  const openQueue = openSongState
+    ? currentQueue(openSongState.queue, openSongState.songId, services)
+    : null;
 
   const closeSong = () => {
     setFollowing(null);

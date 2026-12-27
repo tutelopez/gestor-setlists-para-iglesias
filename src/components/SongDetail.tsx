@@ -9,6 +9,7 @@ import {
   Flag,
   GitPullRequest,
   Headphones,
+  ListMusic,
   ListOrdered,
   Maximize2,
   Mic,
@@ -58,16 +59,17 @@ import { guidesOf, isDirecting, LIVE_GUIDES } from '../lib/live';
 import { keepSharedClock, msToNextBeat, sharedNow } from '../lib/sharedClock';
 import { anchorOf, END_OF_SONG, withPersonalNotes } from '../lib/personalNotes';
 import { applySongOrder, describeOrder } from '../lib/songOrder';
+import type { StageQueueContext } from '../lib/stageQueue';
 import {
   MUSICAL_KEYS,
   type LiveGuide,
   type LiveSession,
   type PersonalNote,
-  type ServiceSongItem,
   type Song,
 } from '../types';
 import { ChordSheet, renderChordToken } from './ChordSheet';
 import { FollowSheet, GUIDE_NAMES, LiveSections, type LyricsMode } from './LiveControls';
+import { LiveSetlistSheet } from './LiveSetlistSheet';
 import { FinalSongSheet, FinishServiceSheet } from './ServiceClosing';
 import { InsertNoteButton, NoteSheet } from './SongNotes';
 import { ActionSheet, type SheetAction } from './Sheet';
@@ -78,12 +80,6 @@ import { SongLabelsSheet } from './SongLabels';
 import { LeadPill } from './SongRow';
 import { SongAudioSheet } from './SongAudioSheet';
 import { SongOrderSheet } from './SongOrderSheet';
-
-export interface StageQueueContext {
-  serviceId?: string;
-  items: ServiceSongItem[];
-  index: number;
-}
 
 interface SongDetailProps {
   song: Song;
@@ -178,6 +174,7 @@ export function SongDetail({
   const [showSettings, setShowSettings] = useState(false);
   useBackLayer(showSettings, () => setShowSettings(false));
   const [showMenu, setShowMenu] = useState(false);
+  const [showSetlist, setShowSetlist] = useState(false);
   // Notes in the lyrics, for the team or for oneself: first pick a line, then write. `note` (or
   // `personal`) is the one to change
   const [pickingNote, setPickingNote] = useState<'team' | 'personal' | null>(null);
@@ -576,6 +573,15 @@ export function SongDetail({
     return `No estás siguiendo a ${session?.leaderName}${title ? `, que está en ${title}` : ''}`;
   };
 
+  // Opening another song from the setlist has the same effects as the arrows
+  const setlistHint =
+    [
+      isDirector && 'también cambia para el equipo',
+      followed && `dejas de seguir a ${followed.leaderName}`,
+    ]
+      .filter(Boolean)
+      .join(' y ') || undefined;
+
   const canClose = isAdmin && service && isUnderway(service, new Date(), liveSessions);
   const menu: SheetAction[] = [];
   if (canClose) {
@@ -668,7 +674,22 @@ export function SongDetail({
         <button type="button" className="icon-circle-btn" aria-label="Cerrar" onClick={onBack}>
           <X size={24} />
         </button>
-        <h1 className="atril-title">{song.title}</h1>
+        {queue && onNavigateQueue ? (
+          <h1 className="atril-title-slot">
+            <button
+              type="button"
+              className="atril-title-btn"
+              aria-haspopup="dialog"
+              aria-label={`${song.title}. Ver la setlist`}
+              onClick={() => setShowSetlist(true)}
+            >
+              <span className="atril-title">{song.title}</span>
+              <ListMusic size={22} aria-hidden="true" />
+            </button>
+          </h1>
+        ) : (
+          <h1 className="atril-title">{song.title}</h1>
+        )}
         {(isLiveNow || metroOn) && <span className="beat-lamp beat-lamp-top" aria-hidden="true" />}
         {leadVocal && <LeadPill name={leadVocal} large />}
         <button
@@ -1153,6 +1174,18 @@ export function SongDetail({
 
       {showMenu && (
         <ActionSheet title={song.title} actions={menu} onClose={() => setShowMenu(false)} />
+      )}
+
+      {showSetlist && queue && onNavigateQueue && (
+        <LiveSetlistSheet
+          title={service?.title || 'Setlist'}
+          queue={queue}
+          songs={songMap}
+          currentKey={concertKey}
+          hint={setlistHint && `Si tocas otra canción, ${setlistHint}.`}
+          onPick={onNavigateQueue}
+          onClose={() => setShowSetlist(false)}
+        />
       )}
 
       {voice.asking && <VoiceDownloadSheet onAnswer={voice.answer} />}
