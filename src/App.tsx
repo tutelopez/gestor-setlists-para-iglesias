@@ -285,6 +285,10 @@ function MainShell() {
           following={followsSomeone ? following : null}
           onFollow={setFollowing}
           onNavigateQueue={handleNavigateQueue}
+          onOpenSong={(...next) => {
+            setFollowing(null);
+            handleOpenSong(...next);
+          }}
           onBack={closeSong}
           onEdit={(s) => {
             setOpenSongState(null);

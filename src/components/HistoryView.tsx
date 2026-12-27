@@ -37,9 +37,12 @@ interface HistoryViewProps {
 
 /** What was played in each past service, the latest first. */
 export function HistoryView({ query, onSearch, onOpenService, onOpenSong }: HistoryViewProps) {
-  const { services, songs, activeGroupId } = useApp();
+  const { services, songs, activeGroupId, liveSessions } = useApp();
   const [limit, setLimit] = useState(PAGE);
-  const past = useMemo(() => pastServices(services, activeGroupId), [services, activeGroupId]);
+  const past = useMemo(
+    () => pastServices(services, activeGroupId, new Date(), liveSessions),
+    [services, activeGroupId, liveSessions]
+  );
   const results = useMemo(() => searchHistory(past, songs, query), [past, songs, query]);
 
   return (

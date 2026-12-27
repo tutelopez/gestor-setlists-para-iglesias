@@ -6,6 +6,7 @@ import {
   Edit3,
   Ellipsis,
   ExternalLink,
+  Flag,
   GitPullRequest,
   Headphones,
   ListMusic,
@@ -13,6 +14,7 @@ import {
   Maximize2,
   Mic,
   Minus,
+  Music,
   Pause,
   Play,
   Plus,
@@ -46,6 +48,7 @@ import {
   type ParsedLine,
   type SongNote,
 } from '../lib/chords';
+import { isUnderway } from '../lib/service';
 import { audioLabel, hasVersion, parseReferenceAudio } from '../lib/audio';
 import { useBackLayer } from '../lib/useBackLayer';
 import { useScreenOn } from '../lib/useScreenOn';
@@ -67,8 +70,10 @@ import {
 import { ChordSheet, renderChordToken } from './ChordSheet';
 import { FollowSheet, GUIDE_NAMES, LiveSections, type LyricsMode } from './LiveControls';
 import { LiveSetlistSheet } from './LiveSetlistSheet';
+import { FinalSongSheet, FinishServiceSheet } from './ServiceClosing';
 import { InsertNoteButton, NoteSheet } from './SongNotes';
 import { ActionSheet, type SheetAction } from './Sheet';
+import type { OpenSong } from './SongRow';
 import { VoiceBar } from './VoiceBar';
 import { VoiceDownloadSheet } from './VoiceDownloadSheet';
 import { SongLabelsSheet } from './SongLabels';
@@ -84,6 +89,7 @@ interface SongDetailProps {
   following: LiveGuide | null;
   onFollow: (guide: LiveGuide | null) => void;
   onNavigateQueue?: (nextIndex: number) => void;
+  onOpenSong: OpenSong;
   onBack: () => void;
   onEdit?: (song: Song) => void;
 }
@@ -117,6 +123,7 @@ export function SongDetail({
   following,
   onFollow,
   onNavigateQueue,
+  onOpenSong,
   onBack,
   onEdit,
 }: SongDetailProps) {
@@ -179,6 +186,7 @@ export function SongDetail({
   const [showOrderSheet, setShowOrderSheet] = useState(false);
   const [showAudioSheet, setShowAudioSheet] = useState(false);
   const [showLabelsSheet, setShowLabelsSheet] = useState(false);
+  const [closing, setClosing] = useState<'final' | 'finish' | null>(null);
   const [showWholeSong, setShowWholeSong] = useState(false);
   const [noteSongId, setNoteSongId] = useState(song.id);
   if (noteSongId !== song.id) {
@@ -574,7 +582,24 @@ export function SongDetail({
       .filter(Boolean)
       .join(' y ') || undefined;
 
+  const canClose = isAdmin && service && isUnderway(service, new Date(), liveSessions);
   const menu: SheetAction[] = [];
+  if (canClose) {
+    menu.push(
+      {
+        icon: Music,
+        title: 'Canción final',
+        detail: 'Elegirla ahora y abrírsela al equipo',
+        run: () => setClosing('final'),
+      },
+      {
+        icon: Flag,
+        title: 'Finalizar servicio',
+        detail: 'Pasa al historial y apaga el atril en vivo',
+        run: () => setClosing('finish'),
+      }
+    );
+  }
   if (audio) {
     menu.push({ icon: ExternalLink, title: audioLabel(audio), href: audio.href });
   }
@@ -1120,16 +1145,28 @@ export function SongDetail({
               <span className="muted" style={{ fontWeight: 700, flexShrink: 0 }}>
                 {queue.index + 1} de {queue.items.length}
               </span>
-              <button
-                type="button"
-                className="btn btn-ink queue-btn"
-                style={{ flex: 1 }}
-                disabled={!hasNext}
-                onClick={() => onNavigateQueue(queue.index + 1)}
-              >
-                <span>{hasNext ? nextSongTitle : 'Es la última'}</span>
-                {hasNext && <ChevronRight size={20} />}
-              </button>
+              {!hasNext && canClose ? (
+                <button
+                  type="button"
+                  className="btn btn-ink queue-btn"
+                  style={{ flex: 1 }}
+                  onClick={() => setClosing(queuedItem?.final ? 'finish' : 'final')}
+                >
+                  {queuedItem?.final ? <Flag size={18} /> : <Music size={18} />}
+                  <span>{queuedItem?.final ? 'Finalizar servicio' : 'Canción final'}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-ink queue-btn"
+                  style={{ flex: 1 }}
+                  disabled={!hasNext}
+                  onClick={() => onNavigateQueue(queue.index + 1)}
+                >
+                  <span>{hasNext ? nextSongTitle : 'Es la última'}</span>
+                  {hasNext && <ChevronRight size={20} />}
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -1179,6 +1216,13 @@ export function SongDetail({
           }))}
           onClose={() => setChoosingGuide(false)}
         />
+      )}
+
+      {closing === 'final' && service && (
+        <FinalSongSheet service={service} onOpenSong={onOpenSong} onClose={() => setClosing(null)} />
+      )}
+      {closing === 'finish' && service && (
+        <FinishServiceSheet service={service} onFinished={onBack} onClose={() => setClosing(null)} />
       )}
 
       {noteDraft && (

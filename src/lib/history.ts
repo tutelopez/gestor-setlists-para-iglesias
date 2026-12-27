@@ -1,5 +1,6 @@
 import type { ServicePlan, ServiceSongItem, Song } from '../types';
 import { formatLongDate, parseISODate } from './dates.ts';
+import type { LiveSessions } from './live.ts';
 import { isServiceOver, sortServices } from './service.ts';
 import { normalizeText } from './vocals.ts';
 
@@ -7,10 +8,11 @@ import { normalizeText } from './vocals.ts';
 export function pastServices(
   services: ServicePlan[],
   groupId: string,
-  now = new Date()
+  now = new Date(),
+  sessions?: LiveSessions
 ): ServicePlan[] {
   return sortServices(
-    services.filter((s) => s.groupId === groupId && isServiceOver(s, now))
+    services.filter((s) => s.groupId === groupId && isServiceOver(s, now, sessions))
   ).reverse();
 }
 
@@ -20,11 +22,11 @@ export interface PlayedSong {
   index: number; // Position in the service's setlist
 }
 
-/** The songs of a service in playing order, without those deleted from the repertoire. */
+/** The songs of a service in playing order, without those skipped or deleted from the repertoire. */
 export function playedSongs(service: Pick<ServicePlan, 'items'>, songs: Song[]): PlayedSong[] {
   return service.items.flatMap((item, index) => {
     const song = songs.find((s) => s.id === item.songId);
-    return song ? [{ item, song, index }] : [];
+    return song && !item.skipped ? [{ item, song, index }] : [];
   });
 }
 

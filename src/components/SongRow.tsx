@@ -111,7 +111,15 @@ export function SetlistCard({ service, title, onOpenSong }: SetlistCardProps) {
             title={song.title}
             songKey={item.key}
             detail={item.notes || song.artist}
-            labels={item.leadVocal && <LeadPill name={item.leadVocal} />}
+            labels={
+              (item.leadVocal || item.final || item.skipped) && (
+                <>
+                  {item.final && <span className="pill">Canción final</span>}
+                  {item.skipped && <span className="pill">No se tocó</span>}
+                  {item.leadVocal && <LeadPill name={item.leadVocal} />}
+                </>
+              )
+            }
             onOpen={() => openFromSetlist(service, index, songs, onOpenSong)}
           />
         );

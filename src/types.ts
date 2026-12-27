@@ -91,6 +91,8 @@ export interface ServiceSongItem {
   songId: string;
   key: string;
   leadVocal?: string; // Who sings it in this service
+  final?: boolean; // Chosen at the moment, after the sermon
+  skipped?: boolean; // The service ended without playing it
   order?: string[]; // Parts as they are played in this service, e.g. ["Verso 1", "Coro", "Coro"]
   notes?: string;
 }
@@ -134,6 +136,9 @@ export interface ServicePlan {
   leaderSummarySentAt?: string;
   pendingNudgeSentAt?: string;
   vocalWarmupSentAt?: string;
+  finishedAt?: string; // When it was closed, by a leader or by the scheduler
+  reopenedAt?: string;
+  countedSongIds?: string[]; // Songs whose timesPlayed already includes this service
   updatedAt: string;
 }
 

@@ -137,6 +137,9 @@ export function recoveredService(saved: ServicePlan, current?: ServicePlan): Ser
     ...recovered,
     crewConfirmations: confirmations,
     // Otherwise the reminders that already went out would be sent again
+    finishedAt: current.finishedAt,
+    reopenedAt: current.reopenedAt,
+    countedSongIds: current.countedSongIds,
     reminderSentAt: current.reminderSentAt,
     leaderSummarySentAt: current.leaderSummarySentAt,
     pendingNudgeSentAt: current.pendingNudgeSentAt,
