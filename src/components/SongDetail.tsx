@@ -56,6 +56,7 @@ import { MUSICAL_KEYS, type PersonalNote, type ServiceSongItem, type Song } from
 import { ChordSheet, renderChordToken } from './ChordSheet';
 import { InsertNoteButton, NoteSheet } from './SongNotes';
 import { ActionSheet, type SheetAction } from './Sheet';
+import { VoiceBar } from './VoiceBar';
 import { VoiceDownloadSheet } from './VoiceDownloadSheet';
 import { SongLabelsSheet } from './SongLabels';
 import { LeadPill } from './SongRow';
@@ -657,28 +658,7 @@ export function SongDetail({
               <span className="pill">Nuevo</span>
             </button>
           )}
-          {voice.state !== 'off' && (
-            <div className="live-bar no-print">
-              <div className="voice-status">
-                <span role="status">
-                  {voice.state === 'listening'
-                    ? 'Escuchando la voz. El audio no sale de este dispositivo'
-                    : voice.download !== null && voice.download < 100
-                      ? 'Descargando. Quédate en esta canción hasta que termine'
-                      : 'Preparando la escucha...'}
-                </span>
-                {voice.download !== null && voice.download < 100 && (
-                  <div className="voice-progress">
-                    <progress max={100} value={voice.download} aria-label="Descarga" />
-                    <span>{voice.download} %</span>
-                  </div>
-                )}
-              </div>
-              <button type="button" className="btn btn-sm btn-ink" onClick={voice.stop}>
-                Parar
-              </button>
-            </div>
-          )}
+          {voice.state !== 'off' && <VoiceBar voice={voice} />}
 
           <h1 className="print-only">{song.title}</h1>
           <div className="row-wrap song-facts" style={{ gap: 12 }}>

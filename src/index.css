@@ -870,6 +870,20 @@ button.list-row:active,
   vertical-align: -3px;
 }
 
+/* A long name wraps instead of pushing the form sideways */
+.chip.crew-chip {
+  flex-shrink: 1;
+  max-width: 100%;
+  padding-block: 8px;
+  overflow-wrap: anywhere;
+}
+
+.chip.crew-more {
+  background: none;
+  padding-inline: 8px;
+  color: var(--muted);
+}
+
 .chip:disabled {
   opacity: 0.45;
   cursor: default;
@@ -1541,6 +1555,25 @@ dialog::backdrop {
   min-width: 0;
   font-size: 0.9rem;
   font-weight: 600;
+}
+
+.voice-input {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 44px;
+  margin-bottom: -8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  cursor: pointer;
+  font-size: 0.9rem;
+  font-weight: 700;
+  text-align: left;
+  text-decoration: underline;
 }
 
 .voice-progress {
