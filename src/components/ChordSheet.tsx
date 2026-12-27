@@ -1,5 +1,6 @@
 import { StickyNote, UserRound } from 'lucide-react';
 import type { KeyboardEvent } from 'react';
+import { splitPair } from '../lib/chordPairs';
 import { isChordToken, splitNoteChords, type ParsedLine, type SongNote } from '../lib/chords';
 
 export function renderChordToken(token: string, keyPrefix: string) {
@@ -17,6 +18,12 @@ export function renderChordToken(token: string, keyPrefix: string) {
       </span>
     </span>
   );
+}
+
+function renderChords(text: string, keyPrefix: string) {
+  return text
+    .split(/(\s+)/)
+    .map((part, idx) => (part.trim() ? renderChordToken(part, `${keyPrefix}-${idx}`) : part));
 }
 
 function NoteLine({ note, personal }: { note: SongNote; personal: boolean }) {
@@ -57,13 +64,15 @@ interface ChordSheetProps {
   lines: ParsedLine[];
   fontSize?: number;
   twoColumns?: boolean;
+  /** Sets how many columns there are, on any screen, with the lines closer together. */
+  columns?: number;
   /** Makes every line a button, to choose where a note goes or which one to change. */
   onPickLine?: (line: ParsedLine) => void;
   /** The line being sung, when the sheet follows the voice. */
   currentLine?: number | null;
 }
 
-export function ChordSheet({ lines, fontSize = 15, twoColumns = false, onPickLine, currentLine }: ChordSheetProps) {
+export function ChordSheet({ lines, fontSize = 15, twoColumns = false, columns, onPickLine, currentLine }: ChordSheetProps) {
   const pickProps = (idx: number) => {
     const line = lines[idx];
     if (!onPickLine || line.type === 'blank' || line.source < 0) return {};
@@ -82,7 +91,10 @@ export function ChordSheet({ lines, fontSize = 15, twoColumns = false, onPickLin
     };
   };
   return (
-    <pre className={`chord-sheet ${twoColumns ? 'two-col' : ''} ${onPickLine ? 'picking' : ''}`} style={{ fontSize }}>
+    <pre
+      className={`chord-sheet ${columns ? 'fitted' : twoColumns ? 'two-col' : ''} ${onPickLine ? 'picking' : ''}`}
+      style={{ fontSize, columnCount: columns }}
+    >
       {groupLines(lines).map((group) => (
         <div key={group[0]} style={{ breakInside: 'avoid' }}>
           {group.map((idx) => {
@@ -94,13 +106,34 @@ export function ChordSheet({ lines, fontSize = 15, twoColumns = false, onPickLin
                 </div>
               );
             }
+            if (line.type === 'lyric' && lines[idx - 1]?.type === 'chord') {
+              return (
+                <div
+                  key={idx}
+                  className={`lyric-line ${idx === currentLine ? 'sung' : ''}`}
+                  data-line={idx}
+                  {...pickProps(idx)}
+                >
+                  {splitPair(lines[idx - 1].text, line.text).map((piece, pIdx) => (
+                    <span key={pIdx} className="chord-pair">
+                      {/* A row without chords doesn't leave an empty one above it */}
+                      {piece.chords.trim() && (
+                        <span className="chord-line">
+                          {renderChords(piece.chords, `${idx}-${pIdx}`)}
+                        </span>
+                      )}
+                      <span>{piece.lyric}</span>
+                    </span>
+                  ))}
+                </div>
+              );
+            }
             if (line.type === 'chord') {
-              const parts = line.text.split(/(\s+)/);
+              // Drawn with its lyric
+              if (lines[idx + 1]?.type === 'lyric') return null;
               return (
                 <div key={idx} className="chord-line" {...pickProps(idx)}>
-                  {parts.map((part, pIdx) =>
-                    part.trim() ? renderChordToken(part, `${idx}-${pIdx}`) : part
-                  )}
+                  {renderChords(line.text, String(idx))}
                 </div>
               );
             }
