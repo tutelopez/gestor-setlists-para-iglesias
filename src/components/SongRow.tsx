@@ -2,10 +2,10 @@ import { Headphones, Mic2, Share2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useApp } from '../context/AppContext';
 import { hasVersion, parseReferenceAudio } from '../lib/audio';
+import type { StageQueueContext } from '../lib/stageQueue';
 import type { ServicePlan, Song } from '../types';
 import { PrintSetlist } from './PrintSetlist';
 import { WhatsAppShare } from './WhatsAppShare';
-import type { StageQueueContext } from './SongDetail';
 
 export type OpenSong = (
   song: Song,

@@ -5,6 +5,7 @@ import { Splash } from './components/Splash';
 import { logoSrc } from './lib/brand';
 import { groupIdFromInvite } from './lib/members';
 import { useBackLayer } from './lib/useBackLayer';
+import { currentQueue, type StageQueueContext } from './lib/stageQueue';
 import { serviceIdFromUrl } from './lib/whatsapp';
 import { AppProvider, useApp } from './context/AppContext';
 import { AuthGate } from './components/AuthGate';
@@ -16,7 +17,7 @@ import { HomeBackground } from './components/HomeBackground';
 import { HomeView } from './components/HomeView';
 import { AdminDashboard } from './components/AdminDashboard';
 import { SongsView, type SongsSection } from './components/SongsView';
-import { SongDetail, type StageQueueContext } from './components/SongDetail';
+import { SongDetail } from './components/SongDetail';
 import { ScheduleView, type AgendaTarget } from './components/ScheduleView';
 import { InviteSheet } from './components/InviteSheet';
 import type { Song } from './types';
@@ -144,6 +145,10 @@ function MainShell() {
     ? songs.find((s) => s.id === openSongState.songId) || openSongState.adHocSong || null
     : null;
 
+  const openQueue = openSongState
+    ? currentQueue(openSongState.queue, openSongState.songId, services)
+    : null;
+
   const closeSong = () => {
     setFollowingLeader(false);
     setOpenSongState(null);
@@ -230,8 +235,8 @@ function MainShell() {
   };
 
   const handleNavigateQueue = (nextIndex: number) => {
-    if (!openSongState?.queue) return;
-    const item = openSongState.queue.items[nextIndex];
+    if (!openSongState || !openQueue) return;
+    const item = openQueue.items[nextIndex];
     if (!item) return;
     // Moving on their own stops the sync; the atril then offers to follow the leader again
     setFollowingLeader(false);
@@ -239,7 +244,7 @@ function MainShell() {
       ...openSongState,
       songId: item.songId,
       key: item.key,
-      queue: { ...openSongState.queue, index: nextIndex },
+      queue: { ...openQueue, index: nextIndex },
     });
   };
 
@@ -266,7 +271,7 @@ function MainShell() {
         <SongDetail
           song={openSong}
           initialKey={openSongState.key}
-          queue={openSongState.queue}
+          queue={openQueue}
           followingLeader={followingLeader}
           onToggleFollowLeader={setFollowingLeader}
           onNavigateQueue={handleNavigateQueue}
