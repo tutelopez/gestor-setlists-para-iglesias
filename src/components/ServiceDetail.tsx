@@ -1,14 +1,15 @@
-import { Bell, BookOpen, Check, CheckCircle2, CircleHelp, Edit3, Trash2, X } from 'lucide-react';
+import { Bell, BookOpen, Check, CircleHelp, Edit3, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { BusyButton } from './Busy';
-import { formatDayName, formatLongDate, toISODate } from '../lib/dates';
+import { formatDayName, formatLongDate } from '../lib/dates';
 import { assignedRoles, countdownLabel, isServiceOver, rolesOf } from '../lib/service';
 import { unavailableFor, unavailableNamed } from '../lib/unavailability';
 import { leadsToReplace } from '../lib/vocals';
 import type { ServicePlan } from '../types';
 import { LeadReplacementRows } from './LeadReplacements';
 import { ServiceAnswer } from './ServiceAnswer';
+import { ClosingButtons } from './ServiceClosing';
 import { ActionSheet } from './Sheet';
 import { WhatsAppShare } from './WhatsAppShare';
 import { openFromSetlist, SetlistCard, type OpenSong } from './SongRow';
@@ -35,14 +36,14 @@ export function ServiceDetail({ service, onOpenSong, onEdit, onDeleted }: Servic
     unavailability,
     toggleCrewConfirmation,
     nudgeUnconfirmedCrew,
-    recordServicePlayed,
+    liveSessions,
     deleteServicePlan,
   } = useApp();
   const [roleToEdit, setRoleToEdit] = useState<string | null>(null);
 
   const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'superadmin';
   const isSaved = Boolean(service.updatedAt);
-  const isOver = isServiceOver(service);
+  const isOver = isServiceOver(service, new Date(), liveSessions);
   const roles = assignedRoles(service);
   const statusOf = (role: string) => service.crewConfirmations?.[role] || 'pending';
   const confirmed = roles.filter((r) => statusOf(r) === 'confirmed').length;
@@ -92,6 +93,8 @@ export function ServiceDetail({ service, onOpenSong, onEdit, onDeleted }: Servic
           )}
         </div>
       </header>
+
+      <ClosingButtons service={service} onOpenSong={onOpenSong} />
 
       {isSaved && !isOver && myRoles.length > 0 && (
         <section className="surface-panel">
@@ -197,15 +200,6 @@ export function ServiceDetail({ service, onOpenSong, onEdit, onDeleted }: Servic
 
       {isAdmin && isSaved && (
         <div className="row-wrap no-print">
-          {hasSongs && service.date <= toISODate(new Date()) && (
-            <BusyButton
-              className="btn btn-sm btn-tinted on-bg"
-              icon={<CheckCircle2 size={18} />}
-              onClick={() => recordServicePlayed(service.id)}
-            >
-              Marcar canciones como tocadas
-            </BusyButton>
-          )}
           <BusyButton
             className="btn btn-sm btn-danger"
             icon={<Trash2 size={18} />}

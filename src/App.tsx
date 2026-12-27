@@ -158,6 +158,14 @@ function MainShell() {
     ? songs.find((s) => s.id === openSongState.songId) || openSongState.adHocSong || null
     : null;
 
+  // The saved setlist, so that a song added at the last moment shows as the next one
+  const queue = openSongState?.queue;
+  const savedItems = services.find((s) => s.id === queue?.serviceId)?.items;
+  const openQueue =
+    queue && savedItems && savedItems[queue.index]?.songId === openSongState?.songId
+      ? { ...queue, items: savedItems }
+      : queue;
+
   const closeSong = () => {
     setFollowing(null);
     setOpenSongState(null);
@@ -244,8 +252,8 @@ function MainShell() {
   };
 
   const handleNavigateQueue = (nextIndex: number) => {
-    if (!openSongState?.queue) return;
-    const item = openSongState.queue.items[nextIndex];
+    if (!openSongState || !openQueue) return;
+    const item = openQueue.items[nextIndex];
     if (!item) return;
     // Moving on their own stops the sync; the atril then offers to follow the leader again
     setFollowing(null);
@@ -253,7 +261,7 @@ function MainShell() {
       ...openSongState,
       songId: item.songId,
       key: item.key,
-      queue: { ...openSongState.queue, index: nextIndex },
+      queue: { ...openQueue, index: nextIndex },
     });
   };
 
@@ -276,10 +284,14 @@ function MainShell() {
         <SongDetail
           song={openSong}
           initialKey={openSongState.key}
-          queue={openSongState.queue}
+          queue={openQueue}
           following={followsSomeone ? following : null}
           onFollow={setFollowing}
           onNavigateQueue={handleNavigateQueue}
+          onOpenSong={(...next) => {
+            setFollowing(null);
+            handleOpenSong(...next);
+          }}
           onBack={closeSong}
           onEdit={(s) => {
             setOpenSongState(null);

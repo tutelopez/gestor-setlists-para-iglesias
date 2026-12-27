@@ -21,8 +21,10 @@ import {
   getDoc,
   getDocFromCache,
   getDocs,
+  increment,
   onSnapshot,
   query,
+  runTransaction,
   terminate,
   waitForPendingWrites,
   where,
@@ -36,6 +38,7 @@ import {
   untilSavedOrOffline,
   updateDoc,
 } from '../lib/firestoreWrites';
+import { countChange, sessionsOf, withFinalSong, withSkipped } from '../lib/closing';
 import { recoveredService, recoveredSong, type BackupCopy } from '../lib/backups';
 import { guidesOf, isDirecting, liveSessionId, thisDevice, TOP, type LivePlace, type LiveSessions } from '../lib/live';
 import { useLiveSession } from '../lib/useLiveSession';
@@ -107,6 +110,7 @@ import {
   type RehearsalSong,
   type RehearsalSongKind,
   type ServicePlan,
+  type ServiceSongItem,
   type ServiceType,
   type Song,
   type SongEditProposal,
@@ -364,7 +368,15 @@ export interface AppContextValue {
     autoNotifyEnabled: boolean;
     splitMultiDay: boolean;
   }) => Promise<number>;
-  recordServicePlayed: (serviceId: string) => Promise<void>;
+  /** Closes a service: ends its live sessions and counts its songs. False if it wasn't saved. */
+  finishService: (serviceId: string, skipped: number[]) => Promise<boolean>;
+  reopenService: (serviceId: string) => Promise<void>;
+  /** Adds the song chosen for the end; returns the new setlist, or null if it wasn't saved. */
+  addFinalSong: (
+    serviceId: string,
+    item: ServiceSongItem,
+    replace: boolean
+  ) => Promise<ServiceSongItem[] | null>;
   toggleCrewConfirmation: (
     serviceId: string,
     role: string | string[],
@@ -2190,8 +2202,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const saveServicePlan: AppContextValue['saveServicePlan'] = async (plan, options) => {
     const prevService = store.services.find((s) => s.id === plan.id);
+    // Moved to another day or time, a closed service is one still to come
+    const moved =
+      prevService?.date !== plan.date ||
+      (prevService?.time || '10:00') !== (plan.time || '10:00') ||
+      prevService?.endDate !== plan.endDate;
+    const finishedAt = moved ? undefined : prevService?.finishedAt;
+    const counted = prevService?.countedSongIds;
+    const recount = finishedAt ? countChange(plan.items, counted) : null;
     const updated: ServicePlan = {
       ...plan,
+      finishedAt,
+      reopenedAt: moved ? undefined : prevService?.reopenedAt,
+      countedSongIds: recount ? recount.played : counted,
       crewConfirmations: keepAnswers(
         plan.crewConfirmations,
         prevService?.crew || {},
@@ -2211,6 +2234,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             : [...prev.services, updated],
         };
       });
+    }
+    for (const id of [...(recount?.added || []), ...(recount?.removed || [])]) {
+      const song = store.songs.find((s) => s.id === id);
+      if (!song) continue;
+      const change = recount?.added.includes(id) ? 1 : -1;
+      if (mode === 'firebase' && db) {
+        await updateDoc(doc(db, 'songs', id), {
+          timesPlayed: increment(change),
+          updatedAt: updated.updatedAt,
+        });
+      } else {
+        setStore((prev) => ({
+          ...prev,
+          songs: prev.songs.map((s) =>
+            s.id === id ? { ...s, timesPlayed: s.timesPlayed + change } : s
+          ),
+        }));
+      }
     }
     showToast('Setlist del servicio guardada');
 
@@ -2384,36 +2425,149 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return plansToCreate.length;
   };
 
-  const recordServicePlayed = async (serviceId: string) => {
-    if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'superadmin')) return;
-    const svc = store.services.find((s) => s.id === serviceId);
-    if (!svc || svc.items.length === 0) return;
-    const uniqueIds = Array.from(new Set(svc.items.map((i) => i.songId)));
+  /** A few taps apart or from two leaders at once, each song is counted only once. */
+  const finishService: AppContextValue['finishService'] = async (serviceId, skipped) => {
+    if (!isLeader) return false;
+    if (offline) {
+      showToast('Sin conexión no se puede finalizar. Si no vuelve, se cierra solo', 'err');
+      return false;
+    }
     const now = new Date().toISOString();
-
-    if (mode === 'firebase' && db) {
-      await Promise.all(
-        uniqueIds.map((songId) => {
-          const s = store.songs.find((item) => item.id === songId);
-          if (!s) return Promise.resolve();
-          return updateDoc(doc(db!, 'songs', songId), {
-            timesPlayed: (s.timesPlayed || 0) + 1,
-            lastPlayedAt: svc.date,
+    const known = new Set(store.songs.map((s) => s.id));
+    try {
+      if (mode === 'firebase' && db) {
+        const database = db;
+        const ref = doc(database, 'services', serviceId);
+        await runTransaction(database, async (tx) => {
+          const saved = (await tx.get(ref)).data() as ServicePlan | undefined;
+          if (!saved) throw new Error('El servicio ya no existe');
+          const liveRefs = (['leader', 'media'] as const).map((guide) => ({
+            guide,
+            ref: doc(database, 'liveSessions', liveSessionId(saved.groupId, guide)),
+          }));
+          const [leader, media] = await Promise.all(
+            liveRefs.map(async (l) => ((await tx.get(l.ref)).data() as LiveSession) || null)
+          );
+          const items = withSkipped(saved.items, skipped);
+          const { played, added, removed } = countChange(items, saved.countedSongIds);
+          tx.update(ref, {
+            items,
+            finishedAt: now,
+            reopenedAt: deleteField(),
+            countedSongIds: played,
             updatedAt: now,
           });
-        })
-      );
+          for (const id of [...added, ...removed].filter((songId) => known.has(songId))) {
+            tx.update(
+              doc(database, 'songs', id),
+              added.includes(id)
+                ? { timesPlayed: increment(1), lastPlayedAt: saved.date, updatedAt: now }
+                : { timesPlayed: increment(-1), updatedAt: now }
+            );
+          }
+          // Only the multimedia team can write in its session, but a leader can remove it
+          const ending = sessionsOf(saved, { leader, media });
+          for (const l of liveRefs) {
+            if (!ending.includes(l.guide === 'leader' ? leader : media)) continue;
+            if (l.guide === 'media') tx.delete(l.ref);
+            else
+              tx.update(l.ref, {
+                active: false,
+                leaderUid: currentUser?.uid,
+                leaderName: currentUser?.displayName,
+                updatedAt: now,
+              });
+          }
+        });
+      } else {
+        const saved = store.services.find((s) => s.id === serviceId);
+        if (!saved) return false;
+        const items = withSkipped(saved.items, skipped);
+        const { played, added, removed } = countChange(items, saved.countedSongIds);
+        setStore((prev) => ({
+          ...prev,
+          services: prev.services.map((s) =>
+            s.id === serviceId
+              ? { ...s, items, finishedAt: now, reopenedAt: undefined, countedSongIds: played, updatedAt: now }
+              : s
+          ),
+          songs: prev.songs.map((s) =>
+            added.includes(s.id)
+              ? { ...s, timesPlayed: s.timesPlayed + 1, lastPlayedAt: saved.date, updatedAt: now }
+              : removed.includes(s.id)
+                ? { ...s, timesPlayed: s.timesPlayed - 1, updatedAt: now }
+                : s
+          ),
+        }));
+        const ending = sessionsOf(saved, liveSessions);
+        for (const guide of ['leader', 'media'] as const) {
+          const session = liveSessions[guide];
+          if (session && ending.includes(session)) {
+            await writeLiveSession(guide, { ...session, active: false, updatedAt: now });
+          }
+        }
+      }
+    } catch (err) {
+      console.error('Error finalizando el servicio:', err);
+      showToast('No se pudo finalizar el servicio. Intenta de nuevo.', 'err');
+      return false;
+    }
+    showToast('Servicio finalizado. Ya está en el historial');
+    return true;
+  };
+
+  const reopenService = async (serviceId: string) => {
+    if (!isLeader) return;
+    const now = new Date().toISOString();
+    if (mode === 'firebase' && db) {
+      await updateDoc(doc(db, 'services', serviceId), {
+        finishedAt: deleteField(),
+        reopenedAt: now,
+        updatedAt: now,
+      });
     } else {
       setStore((prev) => ({
         ...prev,
-        songs: prev.songs.map((s) =>
-          uniqueIds.includes(s.id)
-            ? { ...s, timesPlayed: (s.timesPlayed || 0) + 1, lastPlayedAt: svc.date, updatedAt: now }
-            : s
+        services: prev.services.map((s) =>
+          s.id === serviceId ? { ...s, finishedAt: undefined, reopenedAt: now, updatedAt: now } : s
         ),
       }));
     }
-    showToast(`Historial actualizado para ${uniqueIds.length} canción(es) del ${svc.date}`);
+    showToast('Servicio abierto otra vez');
+  };
+
+  const addFinalSong: AppContextValue['addFinalSong'] = async (serviceId, item, replace) => {
+    if (!isLeader) return null;
+    if (offline) {
+      showToast('Sin conexión no se puede agregar. Ábrela desde el repertorio', 'err');
+      return null;
+    }
+    const updatedAt = new Date().toISOString();
+    try {
+      if (mode === 'firebase' && db) {
+        const database = db;
+        const ref = doc(database, 'services', serviceId);
+        return await runTransaction(database, async (tx) => {
+          const saved = (await tx.get(ref)).data() as ServicePlan | undefined;
+          if (!saved) throw new Error('El servicio ya no existe');
+          const items = withFinalSong(saved.items, item, replace);
+          tx.update(ref, { items, updatedAt });
+          return items;
+        });
+      }
+      const saved = store.services.find((s) => s.id === serviceId);
+      if (!saved) return null;
+      const items = withFinalSong(saved.items, item, replace);
+      setStore((prev) => ({
+        ...prev,
+        services: prev.services.map((s) => (s.id === serviceId ? { ...s, items, updatedAt } : s)),
+      }));
+      return items;
+    } catch (err) {
+      console.error('Error agregando la canción final:', err);
+      showToast('No se pudo agregar la canción. Intenta de nuevo.', 'err');
+      return null;
+    }
   };
 
   const toggleCrewConfirmation = async (
@@ -3881,7 +4035,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         nudgeUnconfirmedCrew,
         deleteServicePlan,
         createEventPlans,
-        recordServicePlayed,
+        finishService,
+        reopenService,
+        addFinalSong,
         toggleCrewConfirmation,
         unavailability: store.unavailability || [],
         invites: store.invites || [],

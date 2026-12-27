@@ -619,7 +619,8 @@ service cloud.firestore {
                'type', 'time', 'endDate', 'eventName',
                'autoNotifyEnabled', 'reminderSentAt',
                'leaderSummarySentAt', 'pendingNudgeSentAt',
-               'vocalWarmupSentAt', 'updatedAt'
+               'vocalWarmupSentAt', 'finishedAt', 'reopenedAt', 'countedSongIds',
+               'updatedAt'
              ]) &&
              hasRequiredFields(data, [
                'id', 'groupId', 'date', 'title', 'items', 'crew', 'updatedAt'
@@ -645,6 +646,9 @@ service cloud.firestore {
              isValidOptionalDateString(data, 'leaderSummarySentAt') &&
              isValidOptionalDateString(data, 'pendingNudgeSentAt') &&
              isValidOptionalDateString(data, 'vocalWarmupSentAt') &&
+             isValidOptionalDateString(data, 'finishedAt') &&
+             isValidOptionalDateString(data, 'reopenedAt') &&
+             isValidOptionalList(data, 'countedSongIds', 100) &&
              isValidDateOrIsoString(data.updatedAt);
     }
 

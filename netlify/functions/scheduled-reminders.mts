@@ -1,6 +1,7 @@
 import type { Config } from '@netlify/functions';
 import { rehearsalAfter } from '../../src/lib/dates.ts';
 import { hearsGroup, receivesLeaderNotices } from '../../src/lib/members.ts';
+import { closeForgottenServices } from '../lib/close-services.mts';
 import { readDevices, sendToDevices, type Device } from '../lib/push-devices.mts';
 import { warmupRecipients } from '../../src/lib/vocals.ts';
 import { noticeUrl } from '../../src/lib/whatsapp.ts';
@@ -14,6 +15,7 @@ import type { UserRole } from '../../src/types';
  *  2) 2h-before Rehearsal reminder + study new songs alert (All members + Leader)
  *  3) 24h-before Pre-Service & Pre-Rehearsal confirmation summary (Leaders only)
  *  4) 48h-before Pending confirmation nudge (Only assigned musicians who haven't confirmed yet)
+ * It also closes the services that no leader closed, without any push.
  */
 
 interface ServiceAccount {
@@ -180,7 +182,9 @@ export default async () => {
   }
 
   const svcDocs =
-    ((await svcRes.json()) as { documents?: Array<{ name: string; fields?: Record<string, any> }> })
+    ((await svcRes.json()) as {
+      documents?: Array<{ name: string; updateTime?: string; fields?: Record<string, any> }>;
+    })
       .documents || [];
   const songDocs = songsRes.ok
     ? ((await songsRes.json()) as { documents?: Array<{ fields?: Record<string, any> }> })
@@ -242,6 +246,14 @@ export default async () => {
 
   const nowMs = Date.now();
   const localNow = new Date(nowMs + tzOffsetHours * 3600_000);
+
+  await closeForgottenServices(
+    sa.project_id,
+    accessToken,
+    svcDocs,
+    (date, time) => getServiceStartTimestamp(date, time, tzOffsetHours),
+    nowMs
+  ).catch((err) => console.error('Failed to close services:', err));
 
   // =========================================================================
   // PART 1: SERVICES (1h-before all-team, 24h-before leader summary, 48h-before pending musician nudge)

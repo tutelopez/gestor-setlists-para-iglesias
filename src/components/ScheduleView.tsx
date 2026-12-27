@@ -33,13 +33,14 @@ interface ScheduleViewProps {
  * and shows beside the list on a tablet held sideways.
  */
 export function ScheduleView({ target, onNavigate, onOpenSong }: ScheduleViewProps) {
-  const { currentUser, users, activeGroupId, services, unavailability, nextRehearsal } = useApp();
+  const { currentUser, users, activeGroupId, services, unavailability, nextRehearsal, liveSessions } =
+    useApp();
   const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'superadmin';
   const [creating, setCreating] = useState(false);
 
   const all = useMemo(() => agendaServices(services, activeGroupId), [services, activeGroupId]);
-  const upcoming = all.filter((s) => !isServiceOver(s));
-  const past = pastServices(services, activeGroupId);
+  const upcoming = all.filter((s) => !isServiceOver(s, new Date(), liveSessions));
+  const past = pastServices(services, activeGroupId, new Date(), liveSessions);
 
   const asked = target?.kind === 'service' ? all.find((s) => s.id === target.id) : undefined;
   const isDetail = target?.kind === 'rehearsal' || target?.kind === 'history' || Boolean(asked);
