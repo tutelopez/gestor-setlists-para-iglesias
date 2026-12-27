@@ -59,12 +59,27 @@ export function splitPeople(text: string): string[] {
 }
 
 /**
+ * The singer of a song that a crew name refers to. The crew may have the full name of the
+ * account and the song a short one ("Juli"), but two different surnames are two people.
+ */
+function findSingerNamed(song: Song, name: string): SongVocalist | undefined {
+  const exact = findVocalist(song, name);
+  if (exact) return exact;
+  const surname = (text: string) => normalizeText(text).split(' ').slice(1).join(' ');
+  const singers = (song.vocalists || []).map((v) => ({ ...v, uid: v.name, displayName: v.name }));
+  const found = matchUsersByName(name, singers).filter(
+    (v) => !surname(v.name) || !surname(name) || surname(v.name) === surname(name)
+  );
+  return found.length === 1 ? findVocalist(song, found[0].name) : undefined;
+}
+
+/**
  * Setlist entry for a song being added to a service: whoever is the lead voice that day
  * if they sing this song, otherwise the song's usual lead, each in their own key.
  */
 export function buildServiceItem(song: Song, serviceLead?: string): ServiceSongItem {
   const ofTheDay = splitPeople(serviceLead || '')
-    .map((name) => findVocalist(song, name))
+    .map((name) => findSingerNamed(song, name))
     .find(Boolean);
   const vocalist = ofTheDay || song.vocalists?.[0];
   return vocalist

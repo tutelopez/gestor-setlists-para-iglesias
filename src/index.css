@@ -867,6 +867,20 @@ button.list-row:active,
   vertical-align: -3px;
 }
 
+/* A long name wraps instead of pushing the form sideways */
+.chip.crew-chip {
+  flex-shrink: 1;
+  max-width: 100%;
+  padding-block: 8px;
+  overflow-wrap: anywhere;
+}
+
+.chip.crew-more {
+  background: none;
+  padding-inline: 8px;
+  color: var(--muted);
+}
+
 .chip:disabled {
   opacity: 0.45;
   cursor: default;

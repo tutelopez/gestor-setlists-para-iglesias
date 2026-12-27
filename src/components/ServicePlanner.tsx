@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, ListOrdered, MessageCircle, Plus, Trash2 } from 'lu
 import { useApp } from '../context/AppContext';
 import { BusyButton, useBusy } from './Busy';
 import { formatLongDate } from '../lib/dates';
+import { membersOf } from '../lib/members';
 import { suggestRestedSongs } from '../lib/suggestions';
 import { unavailableFor, unavailableNamed } from '../lib/unavailability';
 import {
@@ -16,6 +17,7 @@ import {
 import { buildWhatsAppSetlistMessage, openWhatsAppWithMessage } from '../lib/whatsapp';
 import { describeOrder, withOrder } from '../lib/songOrder';
 import { CREW_ROLES, MUSICAL_KEYS, type ServicePlan } from '../types';
+import { CrewField } from './CrewField';
 import { Sheet } from './Sheet';
 import { SongOrderSheet } from './SongOrderSheet';
 
@@ -40,6 +42,9 @@ export function ServicePlanner({ plan, onClose }: { plan: ServicePlan; onClose: 
     [plan, unavailability, users]
   );
   const absentNamed = (text: string) => unavailableNamed(text, absent, users, plan.groupId);
+
+  // Members to choose from for each role
+  const team = useMemo(() => membersOf(users, plan.groupId), [users, plan.groupId]);
 
   // Names offered as lead voice: this service's voices, then every known singer
   const singerNames = useMemo(
@@ -336,32 +341,19 @@ export function ServicePlanner({ plan, onClose }: { plan: ServicePlan; onClose: 
             </div>
           )}
           <div className="grid-2">
-            {CREW_ROLES.map((role) => {
-              const cannot = absentNamed(editingPlan.crew?.[role] || '');
-              return (
-                <div key={role} className="field">
-                  <label htmlFor={`crew-${role}`}>{role}</label>
-                  <input
-                    id={`crew-${role}`}
-                    type="text"
-                    value={editingPlan.crew?.[role] || ''}
-                    placeholder="Nombre"
-                    onChange={(e) =>
-                      setEditingPlan({
-                        ...editingPlan,
-                        crew: { ...editingPlan.crew, [role]: e.target.value },
-                      })
-                    }
-                  />
-                  {cannot.length > 0 && (
-                    <span className="field-warn" role="status">
-                      {cannot.map((p) => p.name).join(' y ')} no{' '}
-                      {cannot.length > 1 ? 'pueden' : 'puede'} ese día
-                    </span>
-                  )}
-                </div>
-              );
-            })}
+            {CREW_ROLES.map((role) => (
+              <CrewField
+                key={role}
+                role={role}
+                value={editingPlan.crew?.[role] || ''}
+                onChange={(names) =>
+                  setEditingPlan({ ...editingPlan, crew: { ...editingPlan.crew, [role]: names } })
+                }
+                team={team}
+                absent={absent}
+                cannot={absentNamed(editingPlan.crew?.[role] || '')}
+              />
+            ))}
           </div>
         </div>
 

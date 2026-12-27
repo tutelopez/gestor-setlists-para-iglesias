@@ -56,8 +56,10 @@ import {
   cleanVocalists,
   findVocalist,
   leadsToReplace,
+  matchUsersByName,
   MAX_TAGS,
   songsByLead,
+  splitPeople,
   uniqueNames,
   withLeadVocal,
 } from '../lib/vocals';
@@ -2110,27 +2112,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   // --- SERVICES & SPECIAL EVENTS ---
-  const matchUsersForCrewPerson = (
-    personText: string,
-    roleName: string,
-    groupId: string
-  ): UserProfile[] => {
-    const clean = (personText || '').trim().toLowerCase();
-    if (!clean || clean === '—') return [];
-    return store.users.filter((u) => {
-      if (u.status !== 'approved') return false;
-      const firstName = u.displayName.toLowerCase().split(' ')[0];
-      const fullMatch = u.displayName.toLowerCase() === clean;
-      const nameMatch = Boolean(firstName && firstName.length >= 2 && clean.includes(firstName));
-      const instMatch = Boolean(
-        u.instrument &&
-          u.instrument.toLowerCase() === roleName.toLowerCase() &&
-          clean.includes(firstName)
-      );
-      const inGrp =
-        u.groupIds.length === 0 || !groupId || u.groupIds.includes(groupId);
-      return inGrp && (fullMatch || nameMatch || instMatch);
-    });
+  /** Accounts written in a crew field. A full name reaches only that person, not a namesake. */
+  const matchUsersForCrewPerson = (personText: string, groupId: string): UserProfile[] => {
+    const team = store.users.filter(
+      (u) =>
+        u.status === 'approved' &&
+        (u.groupIds.length === 0 || !groupId || u.groupIds.includes(groupId))
+    );
+    const found = splitPeople(personText || '').flatMap((name) => matchUsersByName(name, team));
+    return [...new Set(found)];
   };
 
   // Tells each singer which songs they lead and in which key
@@ -2230,7 +2220,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const nextPerson = (updated.crew?.[role] || '').trim();
       const prevPerson = (prevService?.crew?.[role] || '').trim();
       if (!nextPerson || nextPerson === '—' || nextPerson === prevPerson) continue;
-      const matched = matchUsersForCrewPerson(nextPerson, role, updated.groupId);
+      const matched = matchUsersForCrewPerson(nextPerson, updated.groupId);
       for (const u of matched) {
         if (u.uid === currentUser?.uid) continue;
         const arr = rolesByUser.get(u.uid) || [];
@@ -2290,7 +2280,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!person || person === '—') continue;
       const st = svc.crewConfirmations?.[role] || 'pending';
       if (st !== 'pending') continue;
-      for (const u of matchUsersForCrewPerson(person, role, svc.groupId)) {
+      for (const u of matchUsersForCrewPerson(person, svc.groupId)) {
         unconfirmedUids.add(u.uid);
       }
     }
