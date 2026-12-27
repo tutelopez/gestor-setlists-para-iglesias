@@ -114,16 +114,20 @@ service cloud.firestore {
     //   - createdAt: string (required, immutable, ISO 8601 / YYYY-MM-DD, <= 64 chars)
     //
     // Collection: liveSessions
-    // Document ID: {groupId}
+    // Document ID: {groupId} for the leader's, {groupId}_media for the multimedia team's
     // Fields:
-    //   - groupId: string (required, immutable, matches doc ID, 1..128 chars)
+    //   - groupId: string (required, immutable, the group in the doc ID, 1..128 chars)
     //   - active: bool (required)
     //   - leaderUid: string (required, 1..128 chars, must match request.auth.uid on write)
     //   - leaderName: string (required, 1..100 chars)
+    //   - device: string | null (optional, <= 64 chars)
     //   - serviceId: string | null (optional, <= 128 chars)
     //   - songId: string (required, 1..128 chars)
     //   - songKey: string (required, 1..20 chars)
     //   - songIndex: number (required, 0..100)
+    //   - line: int | null (optional, -1..50000, -1 is the top of the lyrics)
+    //   - nth: int | null (optional, 0..200)
+    //   - via: string | null (optional, enum: 'section' | 'scroll' | 'voice')
     //   - updatedAt: string (required, ISO 8601 / YYYY-MM-DD, <= 64 chars)
     //
     // Collection: churchSettings
@@ -308,6 +312,20 @@ service cloud.firestore {
 
     function isApprovedAdmin() {
       return hasApprovedRole(['superadmin', 'admin']);
+    }
+
+    // Same text as MULTIMEDIA_ROLE in src/types.ts, in a list separated by commas
+    function doesMultimedia(user) {
+      return user.get('instrument', '') is string &&
+             user.get('instrument', '').matches('(.*, *)?Sonidista / Multimedia( *,.*)?');
+    }
+
+    // Leaders direct in the group's session, and the multimedia team only in its own
+    function canDirectLive(sessionId, groupId) {
+      return isApprovedUser() &&
+             (sessionId == groupId + '_media'
+               ? doesMultimedia(getUserData())
+               : getUserData().role in ['superadmin', 'admin']);
     }
 
     function isApprovedMusician() {
@@ -662,17 +680,22 @@ service cloud.firestore {
              isValidDateOrIsoString(data.createdAt);
     }
 
+    function isValidOptionalInt(data, field, min, max) {
+      return !(field in data) || data[field] == null ||
+             (data[field] is int && data[field] >= min && data[field] <= max);
+    }
+
     function isValidLiveSession(data, docId) {
       return hasOnlyAllowedFields(data, [
-               'groupId', 'active', 'leaderUid', 'leaderName', 'serviceId',
-               'songId', 'songKey', 'songIndex', 'updatedAt'
+               'groupId', 'active', 'leaderUid', 'leaderName', 'device', 'serviceId',
+               'songId', 'songKey', 'songIndex', 'line', 'nth', 'via', 'updatedAt'
              ]) &&
              hasRequiredFields(data, [
                'groupId', 'active', 'leaderUid', 'leaderName',
                'songId', 'songKey', 'songIndex', 'updatedAt'
              ]) &&
              isNonEmptyString(data.groupId, 128) &&
-             data.groupId == docId &&
+             (docId == data.groupId || docId == data.groupId + '_media') &&
              data.active is bool &&
              isNonEmptyString(data.leaderUid, 128) &&
              isNonEmptyString(data.leaderName, 100) &&
@@ -682,6 +705,11 @@ service cloud.firestore {
              data.songIndex is number &&
              data.songIndex >= 0 &&
              data.songIndex <= 100 &&
+             isValidOptionalString(data, 'device', 64) &&
+             isValidOptionalInt(data, 'line', -1, 50000) &&
+             isValidOptionalInt(data, 'nth', 0, 200) &&
+             (!('via' in data) || data.via == null ||
+              data.via in ['section', 'scroll', 'voice']) &&
              isValidDateOrIsoString(data.updatedAt);
     }
 
@@ -959,7 +987,12 @@ service cloud.firestore {
                        areImmutableFieldsUnchanged(['uid', 'email', 'createdAt']) && (
                          (isOwner(uid) &&
                           request.resource.data.diff(resource.data).affectedKeys()
-                            .hasOnly(['instrument', 'photoURL', 'requestedGroupId'])) ||
+                            .hasOnly(['instrument', 'photoURL', 'requestedGroupId']) &&
+                          // Multimedia can direct the team live, so a leader has to give it
+                          (resource.data.status != 'approved' ||
+                           isApprovedAdmin() ||
+                           doesMultimedia(resource.data) ||
+                           !doesMultimedia(request.resource.data))) ||
                          (isOwner(uid) &&
                           isApprovedUser() &&
                           request.resource.data.diff(resource.data).affectedKeys()
@@ -1086,13 +1119,13 @@ service cloud.firestore {
       // Any approved user can read live sessions to follow the leader in real time.
       allow read: if isApprovedUser();
 
-      // Only approved admin/superadmin can create or update a live session,
+      // Only leaders, and the multimedia team in its own session, can create or update one,
       // and must set leaderUid to their own UID.
-      allow create: if isApprovedAdmin() &&
+      allow create: if canDirectLive(groupId, request.resource.data.groupId) &&
                        isValidLiveSession(request.resource.data, groupId) &&
                        request.resource.data.leaderUid == request.auth.uid;
 
-      allow update: if isApprovedAdmin() &&
+      allow update: if canDirectLive(groupId, request.resource.data.groupId) &&
                        isValidLiveSession(request.resource.data, groupId) &&
                        areImmutableFieldsUnchanged(['groupId']) &&
                        request.resource.data.leaderUid == request.auth.uid;

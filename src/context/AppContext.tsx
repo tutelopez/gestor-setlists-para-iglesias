@@ -37,8 +37,8 @@ import {
   updateDoc,
 } from '../lib/firestoreWrites';
 import { recoveredService, recoveredSong, type BackupCopy } from '../lib/backups';
-import { liveSessionRemainingMs } from '../lib/live';
-import { liveSessionFromRest, startLiveCheck } from '../lib/liveCheck';
+import { guidesOf, isDirecting, liveSessionId, thisDevice, TOP, type LivePlace, type LiveSessions } from '../lib/live';
+import { useLiveSession } from '../lib/useLiveSession';
 import { auth, db, googleProvider, isFirebaseConfigured } from '../lib/firebase';
 import { buildSeedData, SUPERADMIN_EMAIL } from '../lib/seed';
 import {
@@ -92,6 +92,7 @@ import {
   type GroupNotificationPrefs,
   type LeaderNotification,
   type MemberInvite,
+  type LiveGuide,
   type LiveSession,
   type NotificationAudience,
   type NotificationCategory,
@@ -380,14 +381,19 @@ export interface AppContextValue {
   deleteUnavailability: (id: string) => Promise<void>;
 
   // Live Stage Mode (Follow the Leader)
-  liveSession: LiveSession | null;
-  broadcastLiveStage: (payload: {
-    songId: string;
-    songKey: string;
-    songIndex: number;
-    serviceId?: string;
-  }) => Promise<void>;
-  stopLiveStage: () => Promise<void>;
+  liveSessions: LiveSessions;
+  broadcastLiveStage: (
+    guide: LiveGuide,
+    payload: {
+      songId: string;
+      songKey: string;
+      songIndex: number;
+      serviceId?: string;
+      place?: LivePlace;
+      via?: LiveSession['via'];
+    }
+  ) => Promise<void>;
+  stopLiveStage: (guide: LiveGuide) => Promise<void>;
 
   // Proposals
   /** Songs waiting for the leader's answer, and those not accepted. */
@@ -661,16 +667,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   });
   const [activeGroupId, setActiveGroupId] = useState<string>('');
-  const [storedLiveSession, setLiveSession] = useState<LiveSession | null>(null);
-  const heardLiveSession = React.useRef<LiveSession | null>(null);
-  const [liveExpiredAt, setLiveExpiredAt] = useState<string | null>(null);
-  // A session nobody stopped expires on its own, so it never lingers until the next service
-  const liveSession =
-    storedLiveSession &&
-    (storedLiveSession.updatedAt === liveExpiredAt ||
-      (storedLiveSession.active && liveSessionRemainingMs(storedLiveSession, Date.now()) === 0))
-      ? null
-      : storedLiveSession;
   const [notifications, setNotifications] = useState<LeaderNotification[]>([]);
   const [pushTokens, setPushTokens] = useState<PushTokenRecord[]>([]);
   const [pushPermission, setPushPermission] = useState<NotificationPermission | 'unsupported'>(() =>
@@ -1152,78 +1148,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     );
   }, [mode, currentUserUid, currentUser?.status, isLeader]);
 
-  // 4) Real-time Live Stage Session listener for activeGroupId
-  useEffect(() => {
-    if (!activeGroupId) {
-      setLiveSession(null);
-      return;
-    }
-    if (mode === 'demo') {
-      const key = `ipc_live_session_${activeGroupId}`;
-      const load = () => {
-        try {
-          const raw = localStorage.getItem(key);
-          setLiveSession(raw ? (JSON.parse(raw) as LiveSession) : null);
-        } catch {
-          setLiveSession(null);
-        }
-      };
-      load();
-      const onStorage = (e: StorageEvent) => {
-        if (e.key === key) load();
-      };
-      window.addEventListener('storage', onStorage);
-      return () => window.removeEventListener('storage', onStorage);
-    }
-
-    if (!db || !currentUserUid || currentUser?.status !== 'approved') return;
-
-    heardLiveSession.current = null;
-    const unsubLive = onSnapshot(
-      doc(db, 'liveSessions', activeGroupId),
-      (snap) => {
-        const session = snap.exists() ? (snap.data() as LiveSession) : null;
-        heardLiveSession.current = session;
-        setLiveSession(session);
-      },
-      (err) => console.warn('LiveSession listener:', err.message)
-    );
-
-    return () => unsubLive();
-  }, [mode, activeGroupId, currentUserUid, currentUser?.status]);
-
-  const someoneElseIsLive =
-    mode === 'firebase' && Boolean(liveSession?.active) && liveSession?.leaderUid !== currentUserUid;
-  useEffect(() => {
-    const database = db;
-    if (!someoneElseIsLive || !database || !activeGroupId) return;
-    return startLiveCheck({
-      read: async () => {
-        const token = await auth?.currentUser?.getIdToken();
-        if (!token) return null;
-        const res = await fetch(
-          `https://firestore.googleapis.com/v1/projects/${database.app.options.projectId}/databases/(default)/documents/liveSessions/${encodeURIComponent(activeGroupId)}`,
-          {
-            headers: { Authorization: `Bearer ${token}` },
-            cache: 'no-store',
-            signal: AbortSignal.timeout(8000),
-          }
-        );
-        return res.ok ? liveSessionFromRest((await res.json()).fields) : null;
-      },
-      fromListener: () => heardLiveSession.current,
-      onNewer: setLiveSession,
-      onListenerStuck: () => void reconnect(database).catch(() => {}),
-    });
-  }, [someoneElseIsLive, activeGroupId]);
-
-  // Re-render when the current live session expires while the app stays open
-  useEffect(() => {
-    const remaining = liveSessionRemainingMs(storedLiveSession, Date.now());
-    if (!storedLiveSession || remaining === 0) return;
-    const id = window.setTimeout(() => setLiveExpiredAt(storedLiveSession.updatedAt), remaining);
-    return () => window.clearTimeout(id);
-  }, [storedLiveSession]);
+  // 4) Real-time Live Stage Sessions of activeGroupId: the leader's and the multimedia team's
+  const listensLive = mode === 'demo' || currentUser?.status === 'approved';
+  const [leaderSession, setLeaderSession] = useLiveSession(
+    listensLive && activeGroupId ? liveSessionId(activeGroupId, 'leader') : null,
+    currentUserUid
+  );
+  const [mediaSession, setMediaSession] = useLiveSession(
+    listensLive && activeGroupId ? liveSessionId(activeGroupId, 'media') : null,
+    currentUserUid
+  );
+  const liveSessions = useMemo<LiveSessions>(
+    () => ({ leader: leaderSession, media: mediaSession }),
+    [leaderSession, mediaSession]
+  );
 
   const rehearsalConfig = useMemo<RehearsalConfig>(() => {
     const gid = activeGroupId || store.groups[0]?.id || 'grp-domingo';
@@ -2611,43 +2549,50 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   // --- LIVE STAGE MODE (FOLLOW THE LEADER) ---
-  const broadcastLiveStage: AppContextValue['broadcastLiveStage'] = async ({
-    songId,
-    songKey,
-    songIndex,
-    serviceId,
-  }) => {
-    if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'superadmin')) return;
+  const writeLiveSession = async (guide: LiveGuide, session: LiveSession) => {
+    const id = liveSessionId(session.groupId, guide);
+    if (mode === 'firebase' && db) {
+      await setDoc(doc(db, 'liveSessions', id), session);
+      return;
+    }
+    (guide === 'media' ? setMediaSession : setLeaderSession)(session);
+    try {
+      localStorage.setItem(`ipc_live_session_${id}`, JSON.stringify(session));
+    } catch {
+      // ignore
+    }
+  };
+
+  const broadcastLiveStage: AppContextValue['broadcastLiveStage'] = async (guide, payload) => {
+    if (!currentUser || !guidesOf(currentUser).includes(guide)) return;
     // Queued now, it would put the team "en vivo" hours later, when this device reconnects
     if (offline) return;
     const gid = activeGroupId || store.groups[0]?.id;
     if (!gid) return;
-    const session = stripUndefined<LiveSession>({
-      groupId: gid,
-      active: true,
-      leaderUid: currentUser.uid,
-      leaderName: currentUser.displayName,
-      serviceId: serviceId || undefined,
-      songId,
-      songKey,
-      songIndex,
-      updatedAt: new Date().toISOString(),
-    });
+    const { songId, songKey, songIndex, serviceId, place = TOP, via = 'scroll' } = payload;
+    const wasAlreadyLive = Boolean(liveSessions.leader?.active || liveSessions.media?.active);
+    await writeLiveSession(
+      guide,
+      stripUndefined<LiveSession>({
+        groupId: gid,
+        active: true,
+        leaderUid: currentUser.uid,
+        leaderName: currentUser.displayName,
+        device: thisDevice(),
+        serviceId: serviceId || undefined,
+        songId,
+        songKey,
+        songIndex,
+        line: place.line,
+        nth: place.nth,
+        via,
+        updatedAt: new Date().toISOString(),
+      })
+    );
 
-    const wasAlreadyLive = Boolean(liveSession?.active && liveSession.groupId === gid);
-    if (mode === 'firebase' && db) {
-      await setDoc(doc(db, 'liveSessions', gid), session);
-    } else {
-      setLiveSession(session);
-      try {
-        localStorage.setItem(`ipc_live_session_${gid}`, JSON.stringify(session));
-      } catch {
-        // ignore
-      }
-    }
-
-    // #11 Notify everyone ONLY when starting Live Stage Mode (not on every song change)
-    if (!wasAlreadyLive) {
+    // #11 Notify everyone ONLY when starting Live Stage Mode (not on every song change), and only
+    // from a leader: the server doesn't let anyone else write to the whole team
+    if (!wasAlreadyLive && guide === 'leader') {
       const liveSong = store.songs.find((s) => s.id === songId);
       void dispatchSmartNotification({
         groupId: gid,
@@ -2662,28 +2607,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const stopLiveStage = async () => {
-    if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'superadmin')) return;
-    const gid = activeGroupId || store.groups[0]?.id;
-    if (!gid || !liveSession) return;
-    const stopped = stripUndefined<LiveSession>({
-      ...liveSession,
-      active: false,
-      leaderUid: currentUser.uid,
-      leaderName: currentUser.displayName,
-      updatedAt: new Date().toISOString(),
-    });
-
-    if (mode === 'firebase' && db) {
-      await setDoc(doc(db, 'liveSessions', gid), stopped);
-    } else {
-      setLiveSession(stopped);
-      try {
-        localStorage.setItem(`ipc_live_session_${gid}`, JSON.stringify(stopped));
-      } catch {
-        // ignore
-      }
-    }
+  const stopLiveStage = async (guide: LiveGuide) => {
+    const session = liveSessions[guide];
+    if (!currentUser || !session || !isDirecting(session, currentUser.uid)) return;
+    await writeLiveSession(
+      guide,
+      stripUndefined<LiveSession>({
+        ...session,
+        active: false,
+        updatedAt: new Date().toISOString(),
+      })
+    );
     showToast('Transmisión en vivo finalizada', 'info');
   };
 
@@ -3963,7 +3897,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         invites: store.invites || [],
         addUnavailability,
         deleteUnavailability,
-        liveSession,
+        liveSessions,
         broadcastLiveStage,
         stopLiveStage,
         songProposals,

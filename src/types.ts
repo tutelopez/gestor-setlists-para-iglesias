@@ -5,6 +5,9 @@ export type ProposalStatus = 'pending' | 'approved' | 'rejected';
 
 export const MAX_GROUPS_PER_ADMIN = 3;
 
+/** Whoever has it can also direct the lyrics live (see firestore.rules). */
+export const MULTIMEDIA_ROLE = 'Sonidista / Multimedia';
+
 export const CREW_ROLES = [
   'Piano',
   'Bajo',
@@ -14,6 +17,7 @@ export const CREW_ROLES = [
   'Voz principal',
   'Voz de apoyo',
   'Segunda voz de apoyo',
+  MULTIMEDIA_ROLE,
 ] as const;
 
 export const MUSICAL_KEYS = [
@@ -172,15 +176,27 @@ export interface SongAnalysis {
   hasChords: boolean;
 }
 
+/** Who can direct the team live, each on their own. */
+export type LiveGuide = 'leader' | 'media';
+
 export interface LiveSession {
   groupId: string;
   active: boolean;
+  /** Whoever directs: a leader, or someone from multimedia in their own session. */
   leaderUid: string;
   leaderName: string;
+  /** The device that directs, because the same person can have the app open in another one. */
+  device?: string;
   serviceId?: string;
   songId: string;
   songKey: string;
   songIndex: number;
+  /** Place of the lyrics: a line of the song as it is saved, or -1 for the top. */
+  line?: number;
+  /** Which time that line appears, when the order of the service repeats its part. */
+  nth?: number;
+  /** A part someone tapped, or the sheet sliding by hand or with the voice. */
+  via?: 'section' | 'scroll' | 'voice';
   updatedAt: string;
 }
 

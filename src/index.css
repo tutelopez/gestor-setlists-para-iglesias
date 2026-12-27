@@ -1565,8 +1565,9 @@ dialog::backdrop {
   }
 }
 
-/* The line being sung, when the sheet follows the voice */
-.lyric-line.sung {
+/* The line being sung, or the part chosen by whoever directs */
+.lyric-line.sung,
+.section-line.sung {
   background: var(--accent-soft);
   border-radius: 6px;
   box-shadow: 0 0 0 4px var(--accent-soft);
@@ -1754,6 +1755,17 @@ dialog::backdrop {
   border-radius: var(--radius-md);
   background: var(--surface-2);
   font-size: 0.9375rem;
+}
+
+/* One row that slides sideways, so that a long song doesn't take height from the lyrics */
+.live-sections {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  width: 100%;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .live-dot {

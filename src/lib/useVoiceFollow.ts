@@ -218,5 +218,11 @@ export function useVoiceFollow({ lines, scrollRef, onError }: Options) {
       if (accepted) void start();
     },
     stop,
+    /** Whoever directs live went to another part: go on listening from there. */
+    moveTo: (line: number) => {
+      followerRef.current?.moveTo(line);
+      lineRef.current = line;
+      setCurrentLine(null);
+    },
   };
 }
