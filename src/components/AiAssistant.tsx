@@ -90,6 +90,7 @@ export function AiAssistant({ onOpenSong, onNavigate }: AiAssistantProps) {
     songs,
     rehearsalSongs,
     proposeRehearsalSong,
+    proposeRehearsalList,
     saveSong,
     showToast,
   } = useApp();
@@ -451,37 +452,32 @@ export function AiAssistant({ onOpenSong, onNavigate }: AiAssistantProps) {
   ) => {
     setBusyAction(actionKey);
     try {
-      for (const entry of card.songs) {
-        const existing = entry.songId ? songs.find((s) => s.id === entry.songId) : undefined;
-        if (existing) {
-          await proposeRehearsalSong({
-            kind: 'repertoire_practice',
-            songId: existing.id,
-            title: existing.title,
-            artist: existing.artist,
-            suggestedKey: entry.key || existing.originalKey,
-            tempo: existing.tempo,
-            bpm: existing.bpm,
-            youtubeUrl: existing.youtubeUrl,
-            lyricsChords: existing.lyricsChords,
-          });
-        } else {
-          await proposeRehearsalSong({
-            kind: 'new_song',
-            title: entry.title,
-            artist: entry.artist,
-            suggestedKey: entry.key || 'G',
-            tempo: entry.tempo,
-            lyricsChords: '',
-          });
-        }
-      }
-      markDone(actionKey);
-      showToast(
-        isAdmin
-          ? `${card.songs.length} canciones agregadas al ensayo`
-          : `${card.songs.length} canciones propuestas para el ensayo`
+      const saved = await proposeRehearsalList(
+        card.songs.map((entry) => {
+          const existing = entry.songId ? songs.find((s) => s.id === entry.songId) : undefined;
+          return existing
+            ? {
+                kind: 'repertoire_practice',
+                songId: existing.id,
+                title: existing.title,
+                artist: existing.artist,
+                suggestedKey: entry.key || existing.originalKey,
+                tempo: existing.tempo,
+                bpm: existing.bpm,
+                youtubeUrl: existing.youtubeUrl,
+                lyricsChords: existing.lyricsChords,
+              }
+            : {
+                kind: 'new_song',
+                title: entry.title,
+                artist: entry.artist,
+                suggestedKey: entry.key || 'G',
+                tempo: entry.tempo,
+                lyricsChords: '',
+              };
+        })
       );
+      if (saved) markDone(actionKey);
     } finally {
       setBusyAction(null);
     }

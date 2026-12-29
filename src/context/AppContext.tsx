@@ -84,9 +84,12 @@ import { withOrder } from '../lib/songOrder';
 import {
   fromSundayProposal,
   isForNextRehearsal,
+  listNotice,
   missingForSetlist,
+  notInRehearsal,
   turnAfter,
   withRehearsed,
+  type RehearsalSongInput,
 } from '../lib/rehearsal';
 import { getNextRehearsalOccurrence, getNextSundayISO, toISODate, type ComputedNextRehearsal } from '../lib/dates';
 import {
@@ -455,18 +458,9 @@ export interface AppContextValue {
     overrideNewTime?: string;
     overrideReason?: string;
   }) => Promise<void>;
-  proposeRehearsalSong: (payload: {
-    kind: RehearsalSongKind;
-    songId?: string;
-    title: string;
-    artist: string;
-    suggestedKey: string;
-    tempo: SongTempo;
-    bpm?: number;
-    youtubeUrl?: string;
-    lyricsChords?: string;
-    note?: string;
-  }) => Promise<void>;
+  proposeRehearsalSong: (payload: RehearsalSongInput) => Promise<void>;
+  /** Adds several songs with a single notice. False if some could not be saved. */
+  proposeRehearsalList: (payloads: RehearsalSongInput[]) => Promise<boolean>;
   updateRehearsalSongDraft: (
     id: string,
     patch: {
@@ -3119,28 +3113,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const proposeRehearsalSong: AppContextValue['proposeRehearsalSong'] = async (payload) => {
-    if (!currentUser) return;
-    const gid = activeGroupId || store.groups[0]?.id || 'grp-domingo';
+  const saveRehearsalSong = async (
+    payload: RehearsalSongInput,
+    author: UserProfile,
+    gid: string
+  ): Promise<RehearsalSong> => {
     const now = new Date().toISOString();
     // What the leader adds needs nobody's approval
-    const accepted = currentUser.role === 'admin' || currentUser.role === 'superadmin';
-    const open = [...rehearsalSongs, ...songProposals].find(
-      (rs) =>
-        payload.songId &&
-        rs.songId === payload.songId &&
-        rs.groupId === gid &&
-        (rs.status === 'proposed' || rs.status === 'studying')
-    );
-    if (open) {
-      showToast(
-        open.status === 'studying'
-          ? `"${open.title}" ya está en el ensayo`
-          : `"${open.title}" ya está propuesta`,
-        'info'
-      );
-      return;
-    }
+    const accepted = author.role === 'admin' || author.role === 'superadmin';
     const item = stripUndefined<RehearsalSong>({
       id: makeId('reh'),
       groupId: gid,
@@ -3157,9 +3137,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       rehearsalDate: nextRehearsal.date,
       postponedCount: 0,
       status: accepted ? 'studying' : 'proposed',
-      votes: [currentUser.uid],
-      proposedByUid: currentUser.uid,
-      proposedByName: currentUser.displayName,
+      votes: [author.uid],
+      proposedByUid: author.uid,
+      proposedByName: author.displayName,
       createdAt: now,
       updatedAt: now,
     });
@@ -3172,6 +3152,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         rehearsalSongs: [item, ...(prev.rehearsalSongs || [])],
       }));
     }
+    return item;
+  };
+
+  const proposeRehearsalSong: AppContextValue['proposeRehearsalSong'] = async (payload) => {
+    if (!currentUser) return;
+    const gid = activeGroupId || store.groups[0]?.id || 'grp-domingo';
+    const open = [...rehearsalSongs, ...songProposals].find(
+      (rs) =>
+        payload.songId &&
+        rs.songId === payload.songId &&
+        rs.groupId === gid &&
+        (rs.status === 'proposed' || rs.status === 'studying')
+    );
+    if (open) {
+      showToast(
+        open.status === 'studying'
+          ? `"${open.title}" ya está en el ensayo`
+          : `"${open.title}" ya está propuesta`,
+        'info'
+      );
+      return;
+    }
+    const item = await saveRehearsalSong(payload, currentUser, gid);
+    const accepted = item.status === 'studying';
     showToast(accepted ? 'Agregada al ensayo' : 'Propuesta enviada al líder');
 
     if (!accepted) {
@@ -3186,6 +3190,38 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } else if (item.kind === 'new_song') {
       notifyNewStudySong(item);
     }
+  };
+
+  const proposeRehearsalList: AppContextValue['proposeRehearsalList'] = async (payloads) => {
+    if (!currentUser) return false;
+    const gid = activeGroupId || store.groups[0]?.id || 'grp-domingo';
+    const inGroup = [...rehearsalSongs, ...songProposals].filter((rs) => rs.groupId === gid);
+    const pending = notInRehearsal(payloads, inGroup);
+    if (pending.length === 0) {
+      showToast('Esas canciones ya están en el ensayo o propuestas', 'info');
+      return true;
+    }
+    const saved: RehearsalSong[] = [];
+    try {
+      for (const payload of pending) {
+        saved.push(await saveRehearsalSong(payload, currentUser, gid));
+      }
+    } catch (err) {
+      console.warn('No se pudo guardar toda la lista:', err);
+    }
+    const notice = listNotice(saved, currentUser.displayName);
+    if (notice) void dispatchSmartNotification({ groupId: gid, ...notice });
+    if (saved.length < pending.length) {
+      showToast(`Se guardaron ${saved.length} de ${pending.length} canciones. Vuelve a intentar.`, 'err');
+      return false;
+    }
+    const many = saved.length !== 1;
+    showToast(
+      saved[0].status === 'studying'
+        ? `${saved.length} ${many ? 'canciones agregadas' : 'canción agregada'} al ensayo`
+        : `${saved.length} ${many ? 'canciones propuestas' : 'canción propuesta'} para el ensayo`
+    );
+    return true;
   };
 
   // #10 Everyone hears about a new song once it is confirmed, days before the rehearsal
@@ -4070,6 +4106,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         rehearsalSongs,
         saveRehearsalConfig,
         proposeRehearsalSong,
+        proposeRehearsalList,
         updateRehearsalSongDraft,
         toggleRehearsalSongVote,
         toggleRehearsalSongStudied,
