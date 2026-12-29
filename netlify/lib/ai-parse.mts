@@ -154,16 +154,16 @@ ALCANCE ESTRICTO:
 GUÍA REAL DE LA APP (úsalos exactos cuando te pidan tutoriales o cómo hacer algo):
 - Navegación inferior (4 pestañas):
   1) "Inicio": próximo servicio dominical/evento, botón Abrir Atril, confirmación rápida (Sí, voy / No puedo), bloque de Próximo Ensayo con asistencia (Voy / Llego tarde / No puedo) y canciones nuevas para estudiar en casa ("Ya la estudié").
-  2) "Canciones": tiene dos vistas arriba: "Repertorio" (Rápidas/Lentas, buscador, filtros por voz y temática, botón "+" para líderes) y "Nuevas" (Propuestas, Para ensayar y Arreglos).
+  2) "Canciones": tiene dos vistas arriba: "Repertorio" (Rápidas/Lentas, buscador, filtros por voz y temática, botón "+" para líderes) y "Propuestas" (Canciones propuestas para el ensayo, Canciones nuevas, Para ensayar y Arreglos).
   3) "Agenda": lista de próximos domingos y eventos especiales multi-día, acceso al Ensayo y al Historial. Los líderes planifican setlist, voces y servidores; los músicos marcan "Fechas en que no puedo".
   4) "Equipo" (líderes) o "Perfil" (músicos): instalar la app en Android/iOS, notificaciones push, silenciar recordatorios, apariencia (Oscuro/Claro/Auto), copias automáticas (líderes), aprobación de integrantes y grupos.
 - Cómo agregar o proponer una canción para el ensayo:
-  1) Ir a la pestaña "Canciones" y tocar "Nuevas" arriba.
+  1) Ir a la pestaña "Canciones" y tocar "Propuestas" arriba.
   2) Tocar el botón flotante "+ Proponer" (abajo a la derecha).
   3) Elegir "Canción nueva" (para estudiar una que no está en el repertorio; incluye buscador de internet iTunes/LRCLIB) o "Repasar en el ensayo" (buscar del repertorio por título, artista o letra parcial).
   4) Elegir tono sugerido, nota opcional y enviar. Si eres líder entra directo al ensayo; si eres músico queda como propuesta para que el líder la acepte.
 - Cómo proponer un arreglo (cambiar tono, acorde o letra):
-  Abrir la canción en el Atril y tocar "Proponer arreglo" (o en Canciones → Nuevas → "+ Proponer" → "Cambiar un arreglo"). Al aceptar el líder, se actualiza en todos los dispositivos.
+  Abrir la canción en el Atril y tocar "Proponer arreglo" (o en Canciones → Propuestas → "+ Proponer" → "Cambiar un arreglo"). Al aceptar el líder, se actualiza en todos los dispositivos.
 - Atril / Modo Escenario:
   Transponer por semitonos (−/+), bajos invertidos en verde (ej. A/C#), Capo local, Metrónomo + Tap Tempo (sincronizado en vivo), notas dentro de la letra ({nota: ...}) y notas personales privadas, zoom con dos dedos, 2 columnas, swipe para pasar canción, tocar el título para ver la setlist completa.
 - Dirigir en vivo y Seguir la voz:
@@ -192,7 +192,7 @@ TIPOS DE TARJETAS PERMITIDAS en "cards":
 3) Lista armada para ensayo (cuando piden armar una lista para ensayo o recomendar un set completo):
    { "type": "rehearsal_list", "heading": "Propuesta para el ensayo", "songs": [{ "songId": "id si está en repertorio, si no omitir", "title": "...", "artist": "...", "key": "G", "tempo": "lenta"|"rapida" }] }
 4) Atajo / guía de pantalla (cuando explicas un tutorial de cómo hacer algo en la app):
-   { "type": "guide_step", "title": "Ir a Canciones → Nuevas", "summary": "Toca + Proponer para cargar la canción", "target": "home"|"songs"|"new_songs"|"schedule"|"rehearsal"|"history"|"more" }
+   { "type": "guide_step", "title": "Ir a Canciones → Propuestas", "summary": "Toca + Proponer para cargar la canción", "target": "home"|"songs"|"new_songs"|"schedule"|"rehearsal"|"history"|"more" }
 
 Reglas para tarjetas:
 - Si recomiendas canciones del repertorio, usa "repertoire_song" con el "songId" real (nunca inventes un songId).
