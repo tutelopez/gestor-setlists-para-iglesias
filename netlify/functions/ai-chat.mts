@@ -169,6 +169,47 @@ async function callGemini(params: {
   return { ok: Boolean(text), status: res.status, text, webUsed };
 }
 
+/** OpenAI-compatible chat completion helper (works for Groq free tier and OpenAI/ChatGPT). */
+async function callOpenAiCompatible(params: {
+  endpoint: string;
+  apiKey: string;
+  model: string;
+  systemPrompt: string;
+  history: HistoryTurn[];
+  message: string;
+}): Promise<{ ok: boolean; status: number; text: string }> {
+  const messages = [
+    { role: 'system', content: params.systemPrompt },
+    ...params.history.slice(-8).map((h) => ({
+      role: h.role === 'model' ? 'assistant' : 'user',
+      content: h.text.slice(0, 1500),
+    })),
+    { role: 'user', content: params.message.slice(0, 1500) },
+  ];
+
+  const res = await fetch(params.endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${params.apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model: params.model,
+      messages,
+      temperature: 0.45,
+      max_tokens: 1400,
+      response_format: { type: 'json_object' },
+    }),
+  });
+
+  if (!res.ok) return { ok: false, status: res.status, text: '' };
+  const data = (await res.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+  };
+  const text = (data.choices?.[0]?.message?.content || '').trim();
+  return { ok: Boolean(text), status: res.status, text };
+}
+
 export default async (req: Request) => {
   const headers = corsHeaders(req);
 
@@ -225,13 +266,15 @@ export default async (req: Request) => {
     }
 
     const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-    if (!apiKey) {
+    const groqKey = (process.env.GROQ_API_KEY || '').trim();
+    const openaiKey = (process.env.OPENAI_API_KEY || '').trim();
+    if (!apiKey && !groqKey && !openaiKey) {
       return Response.json(
         {
           ok: true,
           mode: 'unconfigured',
           reply:
-            'El asistente de IA aún no tiene configurada la clave gratuita GEMINI_API_KEY en Netlify. El administrador puede generarla gratis en aistudio.google.com/apikey y agregarla en Netlify → Environment variables.',
+            'El asistente de IA aún no tiene configurada una clave gratuita (GEMINI_API_KEY o GROQ_API_KEY) en Netlify.',
           cards: [],
         },
         { headers }
@@ -292,26 +335,53 @@ export default async (req: Request) => {
     let result: { ok: boolean; status: number; text: string; webUsed: boolean } | null = null;
     let usedModel = '';
 
-    for (const attempt of attempts) {
-      const res = await callGemini({
-        apiKey,
-        model: attempt.model,
+    if (apiKey) {
+      for (const attempt of attempts) {
+        const res = await callGemini({
+          apiKey,
+          model: attempt.model,
+          systemPrompt,
+          history,
+          message,
+          useGoogleSearch: attempt.useGoogleSearch,
+        });
+        if (res.ok) {
+          result = res;
+          usedModel = attempt.model;
+          break;
+        }
+      }
+    }
+
+    // Automatic free backup #1: Groq (Llama 3.3 70B) when Gemini hits quota or is unavailable
+    if ((!result || !result.ok) && groqKey) {
+      const groqRes = await callOpenAiCompatible({
+        endpoint: 'https://api.groq.com/openai/v1/chat/completions',
+        apiKey: groqKey,
+        model: 'llama-3.3-70b-versatile',
         systemPrompt,
         history,
         message,
-        useGoogleSearch: attempt.useGoogleSearch,
       });
-      if (res.ok) {
-        result = res;
-        usedModel = attempt.model;
-        break;
+      if (groqRes.ok) {
+        result = { ...groqRes, webUsed: false };
+        usedModel = 'groq:llama-3.3-70b-versatile';
       }
-      // If unauthorized/bad key, don't retry
-      if (res.status === 401 || res.status === 403) {
-        return Response.json(
-          { error: 'La clave GEMINI_API_KEY no es válida o no tiene permisos.' },
-          { status: 502, headers }
-        );
+    }
+
+    // Automatic optional backup #2: OpenAI / ChatGPT (gpt-4o-mini) if configured
+    if ((!result || !result.ok) && openaiKey) {
+      const openaiRes = await callOpenAiCompatible({
+        endpoint: 'https://api.openai.com/v1/chat/completions',
+        apiKey: openaiKey,
+        model: 'gpt-4o-mini',
+        systemPrompt,
+        history,
+        message,
+      });
+      if (openaiRes.ok) {
+        result = { ...openaiRes, webUsed: false };
+        usedModel = 'openai:gpt-4o-mini';
       }
     }
 
@@ -319,7 +389,7 @@ export default async (req: Request) => {
       return Response.json(
         {
           error:
-            'El asistente gratuito de Gemini está temporalmente ocupado o alcanzó la cuota por minuto. Intenta de nuevo en unos segundos.',
+            'El asistente de IA está temporalmente ocupado o alcanzó la cuota por minuto. Intenta de nuevo en unos segundos.',
         },
         { status: 503, headers }
       );
