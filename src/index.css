@@ -2156,6 +2156,10 @@ dialog[open]:where(:not([data-closing]))::backdrop {
   white-space: nowrap;
 }
 
+.atril-dock .live-bar {
+  flex: 1 0 100%;
+}
+
 /* Same words and place everywhere: the person must notice it, not decode it */
 .offline-bar {
   display: flex;

@@ -74,7 +74,7 @@ import { FinalSongSheet, FinishServiceSheet } from './ServiceClosing';
 import { InsertNoteButton, NoteSheet } from './SongNotes';
 import { ActionSheet, type SheetAction } from './Sheet';
 import type { OpenSong } from './SongRow';
-import { VoiceBar } from './VoiceBar';
+import { VoiceBar, VoiceUnclear } from './VoiceBar';
 import { VoiceDownloadSheet } from './VoiceDownloadSheet';
 import { SongLabelsSheet } from './SongLabels';
 import { LeadPill } from './SongRow';
@@ -949,6 +949,7 @@ export function SongDetail({
       {/* Within thumb reach: key, live, settings, and the songs before and after */}
       <footer className="atril-dock no-print">
         <div className="atril-dock-inner">
+          <VoiceUnclear voice={voice} />
           {isDirector && !offline && (
             <LiveSections
               sections={live.sections}
