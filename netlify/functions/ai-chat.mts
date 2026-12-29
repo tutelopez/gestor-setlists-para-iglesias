@@ -25,7 +25,7 @@ const ALLOWED_ORIGINS = new Set([
 ]);
 
 const LEADER_DAILY_LIMIT = 50;
-const MUSICIAN_DAILY_LIMIT = 25;
+const MUSICIAN_DAILY_LIMIT = 50;
 const DAYS_TO_CLEAN = 7;
 
 function corsHeaders(req: Request): Record<string, string> {

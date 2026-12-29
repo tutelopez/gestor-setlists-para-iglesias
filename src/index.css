@@ -601,7 +601,7 @@ a {
 
 .ai-fab {
   position: fixed;
-  left: 16px;
+  right: 16px;
   bottom: calc(86px + env(safe-area-inset-bottom, 0px));
   z-index: 65;
   display: inline-flex;
@@ -647,7 +647,7 @@ a {
 
 @media (min-width: 744px) {
   .ai-fab {
-    left: 28px;
+    right: 28px;
     bottom: 28px;
   }
 }
