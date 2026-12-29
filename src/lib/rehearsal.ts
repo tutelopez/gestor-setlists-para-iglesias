@@ -1,6 +1,13 @@
-import type { RehearsalSong, ServicePlan, Song, SongProposal } from '../types.ts';
+import type {
+  NotificationAudience,
+  NotificationCategory,
+  RehearsalSong,
+  ServicePlan,
+  Song,
+  SongProposal,
+} from '../types.ts';
 import { addDaysISO, toISODate, type ComputedNextRehearsal } from './dates.ts';
-import { buildServiceItem } from './vocals.ts';
+import { buildServiceItem, normalizeText } from './vocals.ts';
 
 type Turn = Pick<ComputedNextRehearsal, 'date' | 'followingRehearsalDate'>;
 type Dated = Pick<RehearsalSong, 'status' | 'rehearsalDate'>;
@@ -84,4 +91,64 @@ export function fromSundayProposal(p: SongProposal, songs: Song[]): RehearsalSon
     createdAt: p.createdAt,
     updatedAt: p.createdAt,
   };
+}
+
+export type RehearsalSongInput = Pick<
+  RehearsalSong,
+  'kind' | 'songId' | 'title' | 'artist' | 'suggestedKey' | 'tempo' | 'bpm' | 'youtubeUrl' | 'note'
+> & { lyricsChords?: string };
+
+type Named = Pick<RehearsalSong, 'songId' | 'title' | 'artist'>;
+
+function isSameSong(a: Named, b: Named): boolean {
+  if (a.songId && b.songId) return a.songId === b.songId;
+  return (
+    normalizeText(a.title) === normalizeText(b.title) &&
+    normalizeText(a.artist) === normalizeText(b.artist)
+  );
+}
+
+/** The songs of a list that are not repeated in it, nor already proposed or in the rehearsal. */
+export function notInRehearsal<T extends Named>(
+  list: T[],
+  current: (Named & Pick<RehearsalSong, 'status'>)[]
+): T[] {
+  const open = current.filter((rs) => rs.status === 'proposed' || rs.status === 'studying');
+  return list.filter(
+    (song, i) =>
+      !open.some((rs) => isSameSong(rs, song)) &&
+      !list.slice(0, i).some((before) => isSameSong(before, song))
+  );
+}
+
+/** One notice for a whole list. Repertoire songs that a leader adds are not announced. */
+export function listNotice(
+  saved: RehearsalSong[],
+  author: string
+): {
+  title: string;
+  body: string;
+  targetAudience: NotificationAudience;
+  category: NotificationCategory;
+} | null {
+  const accepted = saved[0]?.status === 'studying';
+  const songs = accepted ? saved.filter((rs) => rs.kind === 'new_song') : saved;
+  if (songs.length === 0) return null;
+  const names = songs.map((rs) => `"${rs.title}"`).join(', ');
+  const many = songs.length > 1;
+  return accepted
+    ? {
+        title: many
+          ? `${songs.length} canciones nuevas para estudiar`
+          : `Canción nueva para estudiar · ${songs[0].title}`,
+        body: `Para el ensayo del ${songs[0].rehearsalDate}: ${names}. ¡A estudiar en casa!`,
+        targetAudience: 'all',
+        category: 'all_new_study_song',
+      }
+    : {
+        title: many ? `${songs.length} canciones propuestas` : 'Nueva canción propuesta',
+        body: `${author} propuso para el ensayo: ${names}.`,
+        targetAudience: 'leaders',
+        category: 'leader_new_proposal',
+      };
 }

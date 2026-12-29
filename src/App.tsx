@@ -259,17 +259,15 @@ function MainShell() {
     if (!openSongState || !openQueue) return;
     const item = openQueue.items[nextIndex];
     if (!item) return;
-    const direction = nextIndex > openQueue.index ? 'forward' : 'backward';
-    // Moving on their own stops the sync; the atril then offers to follow the leader again
-    runViewTransition(() => {
-      setFollowing(null);
-      setOpenSongState({
-        ...openSongState,
-        songId: item.songId,
-        key: item.key,
-        queue: { ...openQueue, index: nextIndex },
-      });
-    }, direction);
+    // Moving on their own stops the sync; the atril then offers to follow the leader again.
+    // Without animation: while one runs the screen ignores touches, and quick taps would be lost
+    setFollowing(null);
+    setOpenSongState({
+      ...openSongState,
+      songId: item.songId,
+      key: item.key,
+      queue: { ...openQueue, index: nextIndex },
+    });
   };
 
   const TAB_ORDER: Record<AppTab, number> = { home: 0, schedule: 1, songs: 2, more: 3 };

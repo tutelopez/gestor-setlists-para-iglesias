@@ -6,7 +6,9 @@ import {
   isForLaterRehearsal,
   isForNextRehearsal,
   isLeftFromLastRehearsal,
+  listNotice,
   missingForSetlist,
+  notInRehearsal,
   songsToClose,
   turnAfter,
   withRehearsed,
@@ -121,4 +123,40 @@ test('a proposal sent for a Sunday becomes one for the rehearsal', () => {
   assert.equal(known.status, 'proposed');
   assert.equal(known.kind, 'repertoire_practice');
   assert.equal(fromSundayProposal(p, []).kind, 'new_song');
+});
+
+const listed = (title: string, extra: Partial<RehearsalSong> = {}) =>
+  ({ title, artist: 'Barak', kind: 'new_song', status: 'studying', rehearsalDate: '2027-01-02', ...extra }) as RehearsalSong;
+
+test('a list skips the songs repeated in it, already proposed or in the rehearsal', () => {
+  const current = [
+    listed('Libre Soy', { songId: 'a' }),
+    listed('Danzo', { status: 'proposed' }),
+    listed('Digno', { status: 'rejected' }),
+  ];
+  const list = [
+    listed('Otro nombre', { songId: 'a' }),
+    listed('DANZO'),
+    listed('Digno'),
+    listed('Digno'),
+    listed('Danzo', { artist: 'Otro' }),
+  ];
+  assert.deepEqual(
+    notInRehearsal(list, current).map((s) => `${s.title} ${s.artist}`),
+    ['Digno Barak', 'Danzo Otro']
+  );
+});
+
+test('a whole list is announced once, and only for its new songs when a leader adds it', () => {
+  const practice = listed('Vieja', { kind: 'repertoire_practice' });
+  const notice = listNotice([listed('Uno'), practice, listed('Dos')], 'Ana');
+  assert.equal(notice?.title, '2 canciones nuevas para estudiar');
+  assert.equal(notice?.targetAudience, 'all');
+  assert.match(notice!.body, /"Uno", "Dos"/);
+  assert.equal(listNotice([practice], 'Ana'), null);
+  assert.equal(listNotice([], 'Ana'), null);
+
+  const proposed = listNotice([listed('Uno', { status: 'proposed' }), { ...practice, status: 'proposed' }], 'Ana');
+  assert.equal(proposed?.targetAudience, 'leaders');
+  assert.match(proposed!.body, /Ana propuso para el ensayo: "Uno", "Vieja"/);
 });
