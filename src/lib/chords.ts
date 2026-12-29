@@ -19,8 +19,27 @@ const NOTE_TO_INDEX: Record<string, number> = {
   B: 11, Cb: 11,
 };
 
-// Matches valid guitar/piano chord tokens like C, C#m7, Gadd9, E/G#, Fmaj7, Bbdim, Dsus4, Am(9)
-const CHORD_TOKEN_RE = /^([A-G])(#|b)?(m|min|maj|dim|aug|sus|add)?([0-9]{0,2})(sus[24]|add[0-9]{1,2}|maj[0-9]|dim[0-9]?|aug|\([#b0-9+]+\))?(\/([A-G])(#|b)?)?$/;
+// Matches C, C#m7, Gadd9, E/G#, Fmaj7, Bbdim, Dsus4, Am(9), and also C7M, Bm7(b5), C°, C6/9, C7#9
+const CHORD_TOKEN_RE =
+  /^[A-G][#b]?(?:m(?:in)?(?![a-z])|m?[Mm]aj|m?M|min|dim|aug|sus|add|[°ºø+])?(?:(?:maj|M|sus|add|dim|[#b])?[0-9]{1,2}[M+°º]?|sus|aug|\/[0-9]{1,2}|\((?:maj|M|sus|add|[#b0-9+\-,/])+\)?)*(?:\/[A-G][#b]?)?$/;
+
+/**
+ * Text pasted from other apps brings characters that take no room on the screen, such as U+200B.
+ * One of them is enough for "Am" not to be read as a chord. Emoji need theirs to stay whole.
+ */
+const HIDDEN_CHARS_RE =
+  /[\p{Cf}\u034f\u115f\u1160\u3164\ufe00-\ufe0f\u0000-\u0008\u000e-\u001f\u007f-\u009f]/gu;
+
+function cleanCharacters(text: string): string {
+  return text
+    .split('\n')
+    .map((line) =>
+      /\p{Extended_Pictographic}/u.test(line) ? line : line.replace(HIDDEN_CHARS_RE, '')
+    )
+    .join('\n')
+    .replace(/♯/g, '#')
+    .replace(/♭/g, 'b');
+}
 
 export function isChordToken(token: string): boolean {
   const clean = token.trim().replace(/^[\[(|]+|[\])|,.;:]+$/g, '');
@@ -28,20 +47,29 @@ export function isChordToken(token: string): boolean {
   return CHORD_TOKEN_RE.test(clean);
 }
 
-export function isChordLine(line: string): boolean {
-  const trimmed = line.trim();
+/** The chords in one word of a chord line: "C-G-Am" has three; empty when it is not only chords. */
+function chordsIn(token: string): string[] {
+  if (isChordToken(token)) return [token];
+  const parts = token.split(/[-–—|,>]+/).filter(Boolean);
+  return parts.length > 0 && parts.every(isChordToken) ? parts : [];
+}
+
+/** Bars, dashes and repeats that are written between chords: "|", "-", "%", "x2", "(x2)". */
+const isChordMark = (token: string) => /^(?:[-–—|/%.:>]+|\(?(?:x\d+|\d+x)\)?)$/i.test(token);
+
+export function isChordLine(rawLine: string): boolean {
+  const trimmed = cleanCharacters(rawLine)
+    .trim()
+    // "Intro: Am F G" has the chords after the name of the part
+    .replace(/^(?:intro|outro|final|interludio|puente|instrumental)(?:\s*\d+)?\s*:\s*(?=\S)/i, '');
   if (!trimmed) return false;
   // Ignore section headers like [Coro], Verso 1:, Puente:
   if (/^\[.+\]$/.test(trimmed)) return false;
   if (/^(intro|verso|estrofa|coro|pre-?coro|puente|bridge|outro|final|interludio|tag|instrumental)\b/i.test(trimmed)) {
     return false;
   }
-  const tokens = trimmed.split(/\s+/).filter(Boolean);
-  if (tokens.length === 0) return false;
-  let chordHits = 0;
-  for (const t of tokens) {
-    if (isChordToken(t)) chordHits++;
-  }
+  const tokens = trimmed.split(/\s+/).filter((token) => !isChordMark(token));
+  const chordHits = tokens.filter((token) => chordsIn(token).length > 0).length;
   // A line is treated as a chord line if at least 60% of tokens are valid chords
   return chordHits > 0 && chordHits / tokens.length >= 0.6;
 }
@@ -55,7 +83,7 @@ export function transposeNote(note: string, semitones: number, useFlats = false)
 
 export function transposeChord(chord: string, semitones: number, useFlats = false): string {
   if (semitones === 0) return chord;
-  const match = chord.match(/^([^A-G]*)([A-G](?:#|b)?)([^/\s]*)(\/([A-G](?:#|b)?))?(.*)$/);
+  const match = chord.match(/^([^A-G]*)([A-G][#b]?)(.*?)(\/([A-G][#b]?))?([^A-Za-z0-9#]*)$/);
   if (!match) return chord;
   const [, prefix, root, quality, , bass, suffix] = match;
   const newRoot = transposeNote(root, semitones, useFlats);
@@ -218,15 +246,17 @@ export function parseAndTransposeLyrics(rawText: string, semitones: number, targ
       return { type: 'section', text: line };
     }
     if (isChordLine(line)) {
-      const transposed = line.replace(/\S+/g, (token) =>
-        isChordToken(token) ? transposeChord(token, semitones, useFlats) : token
-      );
+      const transpose = (chord: string) => transposeChord(chord, semitones, useFlats);
+      const transposed = line.replace(/\S+/g, (token) => {
+        if (isChordToken(token)) return transpose(token);
+        return chordsIn(token).length > 0 ? token.replace(/[^-–—|,>]+/g, transpose) : token;
+      });
       return { type: 'chord', text: transposed };
     }
     return { type: 'lyric', text: line };
   };
 
-  return (rawText || '').split('\n').flatMap((raw, source) =>
+  return cleanCharacters(rawText || '').split('\n').flatMap((raw, source) =>
     // One line with the chords inside becomes two
     normalizeChordPro(raw)
       .split('\n')
@@ -252,7 +282,7 @@ export function analyzeSong(rawText: string): SongAnalysis {
     } else if (line.type === 'chord') {
       chordLines++;
       const tokens = line.text.trim().split(/\s+/);
-      for (const t of tokens) {
+      for (const t of tokens.flatMap(chordsIn)) {
         const clean = t.replace(/^[\[(|]+|[\])|,.;:]+$/g, '');
         if (isChordToken(clean)) {
           if (!chordFreq.has(clean)) uniqueChords.push(clean);
@@ -382,7 +412,7 @@ export function cleanPastedChordSheet(raw: string): {
   let detectedArtist: string | undefined;
   let detectedKey: string | undefined;
 
-  const lines = raw.replace(/\r\n/g, '\n').split('\n');
+  const lines = cleanCharacters(raw.replace(/\r\n/g, '\n')).split('\n');
   const filtered: string[] = [];
 
   for (const line of lines) {

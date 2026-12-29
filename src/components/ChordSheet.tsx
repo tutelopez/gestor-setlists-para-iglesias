@@ -5,7 +5,8 @@ import { isChordToken, splitNoteChords, type ParsedLine, type SongNote } from '.
 
 export function renderChordToken(token: string, keyPrefix: string) {
   if (!isChordToken(token)) return token;
-  const slashIdx = token.indexOf('/');
+  // The bass is a note: the "/9" of C6/9 is not one
+  const slashIdx = token.search(/\/[A-G]/);
   if (slashIdx === -1) return token;
 
   const mainPart = token.slice(0, slashIdx);
