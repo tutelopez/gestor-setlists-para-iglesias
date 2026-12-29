@@ -21,6 +21,8 @@ import { SongsView, type SongsSection } from './components/SongsView';
 import { SongDetail } from './components/SongDetail';
 import { ScheduleView, type AgendaTarget } from './components/ScheduleView';
 import { InviteSheet } from './components/InviteSheet';
+import { AiAssistant } from './components/AiAssistant';
+import type { GuideTarget } from './lib/aiChat';
 import type { LiveGuide, LiveSession, Song } from './types';
 
 const OPENING_LIMIT_MS = 8000;
@@ -275,6 +277,26 @@ function MainShell() {
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
+  const handleAiNavigate = (target: GuideTarget) => {
+    if (target === 'home') {
+      handleSelectTab('home');
+    } else if (target === 'songs') {
+      setSongsSection('repertoire');
+      handleSelectTab('songs');
+    } else if (target === 'new_songs') {
+      setSongsSection('new');
+      handleSelectTab('songs');
+    } else if (target === 'schedule') {
+      openAgenda(null);
+    } else if (target === 'rehearsal') {
+      openAgenda({ kind: 'rehearsal' });
+    } else if (target === 'history') {
+      openAgenda({ kind: 'history', query: '' });
+    } else if (target === 'more') {
+      handleSelectTab('more');
+    }
+  };
+
   if (openSong && openSongState) {
     return (
       <>
@@ -394,6 +416,8 @@ function MainShell() {
           <AdminDashboard />
         )}
       </main>
+
+      <AiAssistant onOpenSong={handleOpenSong} onNavigate={handleAiNavigate} />
 
       {invitedTo && !inInvitedGroup && (
         <InviteSheet

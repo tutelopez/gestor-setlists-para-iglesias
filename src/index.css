@@ -573,6 +573,110 @@ a {
   }
 }
 
+/* Floating AI Assistant Button (Bottom-Left so it never overlaps right-side .fab) */
+.ai-fab {
+  position: fixed;
+  left: 16px;
+  bottom: calc(86px + env(safe-area-inset-bottom, 0px));
+  z-index: 55;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 48px;
+  padding: 0 15px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 700;
+  box-shadow: var(--shadow-md);
+  cursor: pointer;
+  transition: transform 140ms ease-out, border-color 140ms ease-out, background-color 140ms ease-out;
+}
+
+.ai-fab:hover {
+  border-color: var(--accent);
+}
+
+.ai-fab:active {
+  transform: scale(0.95);
+}
+
+@media (min-width: 744px) {
+  .ai-fab {
+    left: 28px;
+    bottom: 28px;
+  }
+}
+
+.ai-sheet-body {
+  display: flex;
+  flex-direction: column;
+  height: min(76dvh, 620px);
+}
+
+.ai-chat-log {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 6px 2px 12px;
+}
+
+.ai-msg {
+  display: flex;
+  flex-direction: column;
+  max-width: 92%;
+}
+
+.ai-msg-user {
+  align-self: flex-end;
+  align-items: flex-end;
+}
+
+.ai-msg-model {
+  align-self: flex-start;
+  align-items: flex-start;
+  width: 100%;
+  max-width: 100%;
+}
+
+.ai-bubble {
+  padding: 10px 13px;
+  border-radius: 16px;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.ai-bubble-user {
+  background: var(--accent);
+  color: var(--accent-on);
+  border-bottom-right-radius: 5px;
+}
+
+.ai-bubble-model {
+  background: var(--surface-2);
+  color: var(--text);
+  border-bottom-left-radius: 5px;
+  max-width: 95%;
+}
+
+.ai-bubble-err {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.ai-input-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
 /* ==========================================================================
    Surfaces & Single-Surface Hairline Lists (Zero Nested Cards)
    ========================================================================== */
