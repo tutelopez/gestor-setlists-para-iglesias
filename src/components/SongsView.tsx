@@ -240,7 +240,7 @@ export function SongsView({
           aria-pressed={section === 'new'}
           onClick={() => onChangeSection('new')}
         >
-          Nuevas{pendingNew > 0 ? ` (${pendingNew})` : ''}
+          Propuestas{pendingNew > 0 ? ` (${pendingNew})` : ''}
         </button>
       </div>
 

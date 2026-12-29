@@ -407,46 +407,37 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
   const isEmpty =
     activeRehearsalItems.length === 0 && groupProposals.length === 0 && groupSongEdits.length === 0;
 
+  const rehearsalProposals = groupProposals.filter((p) => p.kind === 'repertoire_practice');
+  const newSongProposals = groupProposals.filter((p) => p.kind === 'new_song');
+
   return (
     <div className="stack">
       {isEmpty && (
         <div className="surface-panel stack-sm">
-          <h2>No hay canciones nuevas</h2>
+          <h2>No hay propuestas</h2>
           <p className="muted" style={{ margin: 0 }}>
-            Propón una nueva o una del repertorio. El líder decide cuáles van al ensayo.
+            Propón una canción del repertorio para el ensayo o una canción nueva. El líder decide cuáles van al ensayo.
           </p>
         </div>
       )}
 
-      {groupProposals.length > 0 && (
+      {rehearsalProposals.length > 0 && (
         <section className="stack-sm">
-          <h2>Propuestas</h2>
-          <div className="cards">{groupProposals.map(proposalCard)}</div>
+          <h2>Canciones propuestas para el ensayo</h2>
+          <div className="cards">{rehearsalProposals.map(proposalCard)}</div>
         </section>
       )}
 
-      {thisRehearsal.length > 0 && (
+      {newSongProposals.length > 0 && (
         <section className="stack-sm">
-          <h2>Para ensayar el {formatDayName(nextRehearsal.date).toLowerCase()}</h2>
-          <div className="cards">{thisRehearsal.map(rehearsalCard)}</div>
-          {isAdmin && (
-            <button type="button" className="btn btn-ink" onClick={() => setBuilding(true)}>
-              <ListMusic size={18} /> Armar la setlist
-            </button>
-          )}
-        </section>
-      )}
-
-      {laterSongs.length > 0 && (
-        <section className="stack-sm">
-          <h2>Para otro ensayo</h2>
-          <div className="cards">{laterSongs.map(rehearsalCard)}</div>
+          <h2>Canciones nuevas</h2>
+          <div className="cards">{newSongProposals.map(proposalCard)}</div>
         </section>
       )}
 
       {groupSongEdits.length > 0 && (
         <section className="stack-sm">
-          <h2>Arreglos propuestos</h2>
+          <h2>Propuestas de arreglo de canciones</h2>
           <div className="cards">
             {groupSongEdits.map((edit) => {
               const keyChanged = edit.originalKey !== edit.proposedKey;
@@ -543,6 +534,25 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
               );
             })}
           </div>
+        </section>
+      )}
+
+      {thisRehearsal.length > 0 && (
+        <section className="stack-sm">
+          <h2>Para ensayar el {formatDayName(nextRehearsal.date).toLowerCase()}</h2>
+          <div className="cards">{thisRehearsal.map(rehearsalCard)}</div>
+          {isAdmin && (
+            <button type="button" className="btn btn-ink" onClick={() => setBuilding(true)}>
+              <ListMusic size={18} /> Armar la setlist
+            </button>
+          )}
+        </section>
+      )}
+
+      {laterSongs.length > 0 && (
+        <section className="stack-sm">
+          <h2>Para otro ensayo</h2>
+          <div className="cards">{laterSongs.map(rehearsalCard)}</div>
         </section>
       )}
 
