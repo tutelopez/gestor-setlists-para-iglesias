@@ -275,16 +275,18 @@ export default async (req: Request) => {
       webSnippets: itunesSnippets || undefined,
     });
 
-    // Try gemini-2.5-flash (with Google Search if web query), then fallback cleanly without grounding or to flash-lite
+    // Try current Gemini Flash models (with Google Search if web query), falling back cleanly
     const attempts: Array<{ model: string; useGoogleSearch: boolean }> = needsWeb
       ? [
-          { model: 'gemini-2.5-flash', useGoogleSearch: true },
-          { model: 'gemini-2.5-flash', useGoogleSearch: false },
-          { model: 'gemini-2.5-flash-lite', useGoogleSearch: false },
+          { model: 'gemini-3.5-flash-lite', useGoogleSearch: true },
+          { model: 'gemini-3.5-flash', useGoogleSearch: true },
+          { model: 'gemini-3.5-flash-lite', useGoogleSearch: false },
+          { model: 'gemini-flash-lite-latest', useGoogleSearch: false },
         ]
       : [
-          { model: 'gemini-2.5-flash', useGoogleSearch: false },
-          { model: 'gemini-2.5-flash-lite', useGoogleSearch: false },
+          { model: 'gemini-3.5-flash-lite', useGoogleSearch: false },
+          { model: 'gemini-3.5-flash', useGoogleSearch: false },
+          { model: 'gemini-flash-lite-latest', useGoogleSearch: false },
         ];
 
     let result: { ok: boolean; status: number; text: string; webUsed: boolean } | null = null;
