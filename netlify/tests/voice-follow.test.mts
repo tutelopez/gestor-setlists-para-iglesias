@@ -97,3 +97,19 @@ test('lines in the order of the service point to the sheet on screen', () => {
   assert.equal(sheet[found!].text, 'Por tu sangre hoy tengo libertad');
   assert.ok(!buildVoiceGuide(sheet).phrases.some((p) => p.includes('esta parte')));
 });
+
+test('titles typed as one more line are not sung, but a line that starts the same way is', () => {
+  const sheet = parseAndTransposeLyrics('Segundo verso:\ncoro...\nPre-Estribillo:\nCoro celestial', 0);
+  assert.deepEqual(buildVoiceGuide(sheet).phrases, ['coro celestial']);
+});
+
+test('with a loose word now and then it says that the voice is not clear, until it is', () => {
+  const f = follow();
+  for (let now = 0; now < 19000; now += 500) f.hear('', false, now);
+  assert.ok(f.isClear(), 'an intro is not a problem yet');
+  for (let now = 19000; now < 60000; now += 500) f.hear(now % 10000 ? '[unk]' : 'y', true, now);
+  assert.ok(!f.isClear());
+  assert.equal(f.hear('libertad', true, 59000), null, 'and the sheet stays where it is');
+  assert.equal(f.hear('las cadenas rotas ya estan', true, 60000), lineOf('Las cadenas'));
+  assert.ok(f.isClear());
+});

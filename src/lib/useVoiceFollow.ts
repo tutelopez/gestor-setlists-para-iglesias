@@ -43,6 +43,8 @@ export function useVoiceFollow({ lines, scrollRef, onError }: Options) {
   const [inputs, setInputs] = useState<AudioInput[]>([]);
   /** The input that was chosen and is connected, or null for the automatic one. */
   const [input, setInput] = useState<AudioInput | null>(null);
+  /** The words that arrive are enough to follow the song. */
+  const [isClear, setIsClear] = useState(true);
   const [asking, setAsking] = useState(false);
   const downloadedRef = useRef(false);
   const [isNew, setIsNew] = useState(() => !wasTried());
@@ -70,6 +72,7 @@ export function useVoiceFollow({ lines, scrollRef, onError }: Options) {
     abortRef.current = null;
     listenerRef.current = null;
     show(null);
+    setIsClear(true);
     setDownload(null);
     setState('off');
   };
@@ -84,6 +87,7 @@ export function useVoiceFollow({ lines, scrollRef, onError }: Options) {
     }
     songTextRef.current = songText;
     show(null);
+    setIsClear(true);
     if (guide.phrases.length) listenerRef.current?.setPhrases(guide.phrases);
     else if (abortRef.current) stop();
   }, [guide, songText]);
@@ -118,6 +122,7 @@ export function useVoiceFollow({ lines, scrollRef, onError }: Options) {
         },
         onHeard: (text, isFinal) => {
           const found = followerRef.current?.hear(text, isFinal, performance.now()) ?? null;
+          setIsClear(followerRef.current?.isClear() ?? true);
           if (found === null || Date.now() < handsRef.current) return;
           show(found);
         },
@@ -220,6 +225,7 @@ export function useVoiceFollow({ lines, scrollRef, onError }: Options) {
   return {
     state,
     currentLine,
+    isClear,
     isNew,
     canFollow: guide.phrases.length > 0,
     toggle,

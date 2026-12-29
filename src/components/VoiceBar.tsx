@@ -42,3 +42,23 @@ export function VoiceBar({ voice }: { voice: Voice }) {
     </div>
   );
 }
+
+/** Always in view, over the controls: the sheet has stopped, and this is why. */
+export function VoiceUnclear({ voice }: { voice: Voice }) {
+  const [choosing, setChoosing] = useState(false);
+  if (voice.state !== 'listening' || voice.isClear) return null;
+  return (
+    <>
+      <div className="live-bar">
+        <span role="status" className="voice-status">
+          No distingo la voz. Acércate a quien canta
+        </span>
+        <button type="button" className="btn btn-sm btn-ink" onClick={() => setChoosing(true)}>
+          <Cable size={18} />
+          Entrada
+        </button>
+      </div>
+      {choosing && <AudioInputSheet voice={voice} onClose={() => setChoosing(false)} />}
+    </>
+  );
+}

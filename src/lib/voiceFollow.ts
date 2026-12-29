@@ -27,6 +27,10 @@ export function sungText(line: string): string {
     .trim();
 }
 
+/** Titles that were typed as one more line of the lyrics: "Segundo verso:", "coro...". */
+const TITLE =
+  /^((primer|segund|tercer|cuart|últim|ultim)[oa]? )?(intro|verso|estrofa|pre ?coro|pre ?estribillo|coro|estribillo|puente|final|interludio|instrumental)( final)?$/;
+
 /** Lyrics are often written without accents, and that must not matter. */
 const plain = (word: string) => word.normalize('NFD').replace(/\p{M}/gu, '');
 
@@ -40,7 +44,7 @@ export function buildVoiceGuide(lines: ParsedLine[]): VoiceGuide {
     // An order of the service adds lines of its own, which nobody sings
     if (line.type !== 'lyric' || line.source < 0) return;
     const text = sungText(line.text);
-    if (!text) return;
+    if (!text || TITLE.test(text)) return;
     phrases.add(text);
     for (const word of text.split(' ').map(plain)) {
       words.push(word);
@@ -87,6 +91,13 @@ const NEAR_ROWS = 2;
 /** Up to here a pause between words is only the singing itself. */
 const PAUSE_MS = 1500;
 const MAX_STEPS_BACK = 60;
+/**
+ * With a loud band around it, the recognizer hears a loose word now and then, and it is usually
+ * wrong. Real singing gives more words than this in this time. Short words don't count.
+ */
+const CLEAR_MS = 30000;
+const CLEAR_WORDS = 2;
+const LONG_WORD = 4;
 
 /** Moves every chance ahead by the given steps. */
 function advance(from: Float64Array, steps: number[]): Float64Array {
@@ -104,12 +115,14 @@ export interface VoiceFollower {
   hear: (text: string, isFinal: boolean, now: number) => number | null;
   /** The person moved the sheet: go on from there. */
   moveTo: (sheetLine: number) => void;
+  /** Whether the words that arrive are enough to follow the song. */
+  isClear: () => boolean;
 }
 
 export function createVoiceFollower(guide: VoiceGuide): VoiceFollower {
   const { words, rowOf, lineOf } = guide;
   const size = words.length;
-  if (!size) return { hear: () => null, moveTo: () => {} };
+  if (!size) return { hear: () => null, moveTo: () => {}, isClear: () => true };
   const rows = rowOf[size - 1] + 1;
   const firstOf = Array.from({ length: rows }, (_, row) => rowOf.indexOf(row));
 
@@ -145,6 +158,9 @@ export function createVoiceFollower(guide: VoiceGuide): VoiceFollower {
   let marked = false;
   let lastCall: number | null = null;
   let lastWordAt = -Infinity;
+  let firstCall: number | null = null;
+  /** When each long word was understood. */
+  let longWords: number[] = [];
   /** Words of the phrase that is still being heard. */
   let heard: string[] = [];
   /** How it was before each step of this phrase, because the recognizer changes its mind. */
@@ -202,6 +218,9 @@ export function createVoiceFollower(guide: VoiceGuide): VoiceFollower {
     }
   };
 
+  const isClear = () =>
+    firstCall === null || lastCall! - firstCall < CLEAR_MS || longWords.length >= CLEAR_WORDS;
+
   /** The line that most likely leaves on screen what is sung, if it is better than this one. */
   const choose = (): number => {
     const chances = new Float64Array(rows);
@@ -228,6 +247,7 @@ export function createVoiceFollower(guide: VoiceGuide): VoiceFollower {
       const current = all.filter((word) => word !== '[unk]').map(plain);
       const seconds = lastCall === null ? 0 : Math.min(2, (now - lastCall) / 1000);
       lastCall = now;
+      firstCall ??= now;
 
       let same = 0;
       while (same < heard.length && same < current.length && heard[same] === current[same]) same++;
@@ -245,6 +265,8 @@ export function createVoiceFollower(guide: VoiceGuide): VoiceFollower {
 
       const fresh = current.slice(same);
       if (fresh.length) lastWordAt = now;
+      longWords = longWords.filter((at) => at > now - CLEAR_MS);
+      for (const word of fresh) if (word.length >= LONG_WORD) longWords.push(now);
       const quiet = Math.max(0, now - lastWordAt - PAUSE_MS) / 1000;
       const pace = !started
         ? 0
@@ -267,7 +289,8 @@ export function createVoiceFollower(guide: VoiceGuide): VoiceFollower {
         }
         started = clear > TUNING.started;
       }
-      if (!started) return null;
+      // Better still than wrong: it goes on as soon as the singing is understood again
+      if (!started || !isClear()) return null;
       const next = choose();
       if (next === row && marked) return null;
       marked = true;
@@ -283,5 +306,6 @@ export function createVoiceFollower(guide: VoiceGuide): VoiceFollower {
       // What was heard before belongs to the other place
       steps = [];
     },
+    isClear,
   };
 }
