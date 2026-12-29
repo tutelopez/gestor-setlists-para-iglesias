@@ -7,6 +7,7 @@ import { isDirecting, keyToFollow, LIVE_GUIDES } from './lib/live';
 import { groupIdFromInvite } from './lib/members';
 import { useBackLayer } from './lib/useBackLayer';
 import { currentQueue, type StageQueueContext } from './lib/stageQueue';
+import { runViewTransition } from './lib/viewTransition';
 import { serviceIdFromUrl } from './lib/whatsapp';
 import { AppProvider, useApp } from './context/AppContext';
 import { AuthGate } from './components/AuthGate';
@@ -166,8 +167,10 @@ function MainShell() {
     : null;
 
   const closeSong = () => {
-    setFollowing(null);
-    setOpenSongState(null);
+    runViewTransition(() => {
+      setFollowing(null);
+      setOpenSongState(null);
+    }, 'backward');
   };
 
   // The Back button of the device goes through these, from the last one to the first
@@ -240,13 +243,15 @@ function MainShell() {
     stageMode = true
   ) => {
     const existsInRepo = songs.some((s) => s.id === song.id);
-    setOpenSongState({
-      songId: song.id,
-      adHocSong: existsInRepo ? undefined : song,
-      key: overrideKey,
-      queue: queue || null,
-      stageMode,
-    });
+    runViewTransition(() => {
+      setOpenSongState({
+        songId: song.id,
+        adHocSong: existsInRepo ? undefined : song,
+        key: overrideKey,
+        queue: queue || null,
+        stageMode,
+      });
+    }, 'forward');
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
@@ -254,26 +259,42 @@ function MainShell() {
     if (!openSongState || !openQueue) return;
     const item = openQueue.items[nextIndex];
     if (!item) return;
+    const direction = nextIndex > openQueue.index ? 'forward' : 'backward';
     // Moving on their own stops the sync; the atril then offers to follow the leader again
-    setFollowing(null);
-    setOpenSongState({
-      ...openSongState,
-      songId: item.songId,
-      key: item.key,
-      queue: { ...openQueue, index: nextIndex },
-    });
+    runViewTransition(() => {
+      setFollowing(null);
+      setOpenSongState({
+        ...openSongState,
+        songId: item.songId,
+        key: item.key,
+        queue: { ...openQueue, index: nextIndex },
+      });
+    }, direction);
   };
 
+  const TAB_ORDER: Record<AppTab, number> = { home: 0, schedule: 1, songs: 2, more: 3 };
+
   const handleSelectTab = (tab: AppTab) => {
-    setOpenSongState(null);
-    setAgendaTarget(null);
-    setActiveTab(tab);
+    const direction =
+      tab === activeTab
+        ? 'fade'
+        : TAB_ORDER[tab] > TAB_ORDER[activeTab]
+          ? 'forward'
+          : 'backward';
+    runViewTransition(() => {
+      setOpenSongState(null);
+      setAgendaTarget(null);
+      setActiveTab(tab);
+    }, direction);
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const openAgenda = (target: AgendaTarget | null) => {
-    setAgendaTarget(target);
-    setActiveTab('schedule');
+    const direction = target && !agendaTarget ? 'forward' : !target && agendaTarget ? 'backward' : 'fade';
+    runViewTransition(() => {
+      setAgendaTarget(target);
+      setActiveTab('schedule');
+    }, direction);
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
