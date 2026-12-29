@@ -573,35 +573,76 @@ a {
   }
 }
 
-/* Floating AI Assistant Button (Bottom-Left so it never overlaps right-side .fab) */
+/* Floating AI Assistant Button (Draggable anywhere on screen + perpetual highlight animation) */
+@keyframes ai-fab-float {
+  0%, 100% {
+    transform: translateY(0px) scale(1);
+    box-shadow: 0 6px 20px color-mix(in oklab, var(--accent) 34%, transparent),
+      0 0 0 0 color-mix(in oklab, var(--accent) 45%, transparent);
+  }
+  50% {
+    transform: translateY(-4px) scale(1.03);
+    box-shadow: 0 12px 26px color-mix(in oklab, var(--accent) 44%, transparent),
+      0 0 0 8px color-mix(in oklab, var(--accent) 0%, transparent);
+  }
+}
+
+@keyframes ai-sparkle-spin {
+  0%, 100% {
+    transform: rotate(0deg) scale(1);
+  }
+  25% {
+    transform: rotate(12deg) scale(1.12);
+  }
+  75% {
+    transform: rotate(-10deg) scale(1.06);
+  }
+}
+
 .ai-fab {
   position: fixed;
   left: 16px;
   bottom: calc(86px + env(safe-area-inset-bottom, 0px));
-  z-index: 55;
+  z-index: 65;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   min-height: 48px;
-  padding: 0 15px;
+  padding: 0 16px;
   border-radius: 999px;
-  border: 1.5px solid var(--border-strong);
-  background: var(--surface);
-  color: var(--text);
+  border: 1.5px solid color-mix(in oklab, var(--accent) 70%, white 20%);
+  background: linear-gradient(135deg, var(--accent) 0%, var(--accent-strong) 100%);
+  color: var(--accent-on);
   font: inherit;
-  font-size: 0.9rem;
+  font-size: 0.92rem;
   font-weight: 700;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  animation: ai-fab-float 2.8s ease-in-out infinite;
+}
+
+.ai-fab-icon {
+  animation: ai-sparkle-spin 3.2s ease-in-out infinite;
+}
+
+.ai-fab.dragging {
+  cursor: grabbing;
+  animation: none;
+  transform: scale(1.08);
   box-shadow: var(--shadow-md);
-  cursor: pointer;
-  transition: transform 140ms ease-out, border-color 140ms ease-out, background-color 140ms ease-out;
 }
 
-.ai-fab:hover {
-  border-color: var(--accent);
+.ai-mic-live {
+  animation: ai-fab-float 1.2s ease-in-out infinite;
 }
 
-.ai-fab:active {
-  transform: scale(0.95);
+@media (prefers-reduced-motion: reduce) {
+  .ai-fab,
+  .ai-fab-icon,
+  .ai-mic-live {
+    animation: none;
+  }
 }
 
 @media (min-width: 744px) {

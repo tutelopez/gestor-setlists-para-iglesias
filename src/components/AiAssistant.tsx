@@ -6,10 +6,14 @@ import {
   ExternalLink,
   Globe,
   ListPlus,
+  Mic,
+  MicOff,
   Plus,
   RotateCcw,
   Send,
   Sparkles,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -28,6 +32,48 @@ const QUICK_PROMPTS = [
   'Arma una lista equilibrada para el ensayo',
   'Últimas canciones de Miel San Marcos',
 ];
+
+interface SpeechRecEvent {
+  resultIndex: number;
+  results: ArrayLike<{
+    isFinal: boolean;
+    0: { transcript: string };
+  }>;
+}
+
+interface SpeechRecInstance {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  onresult: ((ev: SpeechRecEvent) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+type SpeechRecCtor = new () => SpeechRecInstance;
+
+const FAB_POS_KEY = 'ipc_ai_fab_pos_v1';
+
+function getSpeechRecCtor(): SpeechRecCtor | null {
+  if (typeof window === 'undefined') return null;
+  const w = window as unknown as {
+    SpeechRecognition?: SpeechRecCtor;
+    webkitSpeechRecognition?: SpeechRecCtor;
+  };
+  return w.SpeechRecognition || w.webkitSpeechRecognition || null;
+}
+
+function clampFabPos(x: number, y: number): { x: number; y: number } {
+  if (typeof window === 'undefined') return { x, y };
+  const maxX = Math.max(12, window.innerWidth - 78);
+  const maxY = Math.max(12, window.innerHeight - 64);
+  return {
+    x: Math.min(Math.max(12, x), maxX),
+    y: Math.min(Math.max(12, y), maxY),
+  };
+}
 
 interface AiAssistantProps {
   onOpenSong: OpenSong;
@@ -51,6 +97,7 @@ export function AiAssistant({ onOpenSong, onNavigate }: AiAssistantProps) {
   const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'superadmin';
   const dialogRef = useRef<HTMLDialogElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
+  const recRef = useRef<SpeechRecInstance | null>(null);
 
   const [messages, setMessages] = useState<AiChatMessage[]>([]);
   const [input, setInput] = useState('');
@@ -59,17 +106,190 @@ export function AiAssistant({ onOpenSong, onNavigate }: AiAssistantProps) {
   const [doneActions, setDoneActions] = useState<Record<string, boolean>>({});
   const [busyAction, setBusyAction] = useState<string | null>(null);
 
+  // Voice input & speech synthesis
+  const speechSupported = Boolean(getSpeechRecCtor());
+  const ttsSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
+  const [listening, setListening] = useState(false);
+  const [speakingId, setSpeakingId] = useState<string | null>(null);
+
+  // Draggable floating button position (persisted in localStorage)
+  const [fabPos, setFabPos] = useState<{ x: number; y: number } | null>(() => {
+    try {
+      const raw = localStorage.getItem(FAB_POS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { x?: number; y?: number };
+        if (typeof parsed.x === 'number' && typeof parsed.y === 'number') {
+          return clampFabPos(parsed.x, parsed.y);
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  });
+  const [dragging, setDragging] = useState(false);
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+    moved: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    const onResize = () => {
+      setFabPos((prev) => (prev ? clampFabPos(prev.x, prev.y) : null));
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      recRef.current?.stop();
+      if (ttsSupported) window.speechSynthesis.cancel();
+    };
+  }, [ttsSupported]);
+
   useEffect(() => {
     const el = logRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages, sending]);
+
+  const stopVoice = () => {
+    recRef.current?.stop();
+    recRef.current = null;
+    setListening(false);
+  };
+
+  const stopSpeaking = () => {
+    if (ttsSupported) window.speechSynthesis.cancel();
+    setSpeakingId(null);
+  };
 
   const openChat = () => {
     dialogRef.current?.showModal();
   };
 
   const closeChat = () => {
+    stopVoice();
+    stopSpeaking();
     dialogRef.current?.close();
+  };
+
+  const toggleSpeak = (msgId: string, text: string) => {
+    if (!ttsSupported) return;
+    if (speakingId === msgId) {
+      stopSpeaking();
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = 'es-AR';
+    const voices = window.speechSynthesis.getVoices();
+    const esVoice = voices.find((v) => v.lang.toLowerCase().startsWith('es'));
+    if (esVoice) utter.voice = esVoice;
+    utter.onend = () => setSpeakingId(null);
+    utter.onerror = () => setSpeakingId(null);
+    setSpeakingId(msgId);
+    window.speechSynthesis.speak(utter);
+  };
+
+  const toggleListening = () => {
+    if (listening) {
+      stopVoice();
+      return;
+    }
+    const Ctor = getSpeechRecCtor();
+    if (!Ctor) {
+      showToast('Tu navegador no soporta dictado por voz.', 'info');
+      return;
+    }
+    stopSpeaking();
+    try {
+      const rec = new Ctor();
+      rec.lang = 'es-AR';
+      rec.interimResults = true;
+      rec.continuous = false;
+      let latestTranscript = '';
+
+      rec.onresult = (ev) => {
+        let combined = '';
+        let finalText = '';
+        for (let i = 0; i < ev.results.length; i++) {
+          const chunk = ev.results[i][0]?.transcript || '';
+          combined += chunk;
+          if (ev.results[i].isFinal) finalText += chunk;
+        }
+        latestTranscript = (finalText || combined).trim();
+        setInput(latestTranscript);
+      };
+
+      rec.onerror = () => {
+        setListening(false);
+        recRef.current = null;
+        showToast('No pude escuchar el micrófono. Revisa el permiso de voz.', 'err');
+      };
+
+      rec.onend = () => {
+        setListening(false);
+        recRef.current = null;
+        if (latestTranscript) {
+          void sendMessage(latestTranscript);
+        }
+      };
+
+      recRef.current = rec;
+      setListening(true);
+      rec.start();
+    } catch {
+      setListening(false);
+      showToast('No se pudo iniciar el micrófono.', 'err');
+    }
+  };
+
+  const handleFabPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: rect.left,
+      origY: rect.top,
+      moved: false,
+    };
+  };
+
+  const handleFabPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const d = dragRef.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    const dx = e.clientX - d.startX;
+    const dy = e.clientY - d.startY;
+    if (!d.moved && Math.hypot(dx, dy) < 6) return;
+    d.moved = true;
+    setDragging(true);
+    setFabPos(clampFabPos(d.origX + dx, d.origY + dy));
+  };
+
+  const handleFabPointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const d = dragRef.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    const wasDrag = d.moved;
+    dragRef.current = null;
+    setDragging(false);
+    if (wasDrag) {
+      const finalPos = clampFabPos(d.origX + (e.clientX - d.startX), d.origY + (e.clientY - d.startY));
+      setFabPos(finalPos);
+      try {
+        localStorage.setItem(FAB_POS_KEY, JSON.stringify(finalPos));
+      } catch {
+        // ignore
+      }
+    } else {
+      openChat();
+    }
   };
 
   const sendMessage = async (rawText: string) => {
@@ -464,12 +684,29 @@ export function AiAssistant({ onOpenSong, onNavigate }: AiAssistantProps) {
     <>
       <button
         type="button"
-        className="ai-fab no-print"
-        aria-label="Abrir asistente de IA"
-        title="Asistente de IA (repertorio, internet y ayuda)"
-        onClick={openChat}
+        className={`ai-fab no-print${dragging ? ' dragging' : ''}`}
+        style={
+          fabPos
+            ? { left: fabPos.x, top: fabPos.y, bottom: 'auto', right: 'auto' }
+            : undefined
+        }
+        aria-label="Abrir asistente de IA (puedes arrastrarlo por la pantalla)"
+        title="Asistente de IA · Toca para abrir o arrastra para mover"
+        onPointerDown={handleFabPointerDown}
+        onPointerMove={handleFabPointerMove}
+        onPointerUp={handleFabPointerUp}
+        onPointerCancel={() => {
+          dragRef.current = null;
+          setDragging(false);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            openChat();
+          }
+        }}
       >
-        <Sparkles size={18} strokeWidth={2.1} />
+        <Sparkles size={18} strokeWidth={2.2} className="ai-fab-icon" />
         <span>IA</span>
       </button>
 
@@ -544,12 +781,37 @@ export function AiAssistant({ onOpenSong, onNavigate }: AiAssistantProps) {
                     }
                   >
                     <div style={{ whiteSpace: 'pre-wrap' }}>{m.text}</div>
-                    {m.webUsed && (
+                    {m.role === 'model' && !m.error && (m.webUsed || ttsSupported) && (
                       <div
-                        className="row-wrap muted"
-                        style={{ gap: 4, fontSize: '0.74rem', marginTop: 6 }}
+                        className="row-between"
+                        style={{ gap: 8, marginTop: 6 }}
                       >
-                        <Globe size={12} /> Consultado con internet
+                        {m.webUsed ? (
+                          <span className="row-wrap muted" style={{ gap: 4, fontSize: '0.74rem' }}>
+                            <Globe size={12} /> Consultado con internet
+                          </span>
+                        ) : (
+                          <span />
+                        )}
+                        {ttsSupported && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-tinted"
+                            style={{ minHeight: 28, padding: '2px 8px', fontSize: '0.74rem' }}
+                            aria-label={speakingId === m.id ? 'Detener lectura' : 'Escuchar respuesta'}
+                            onClick={() => toggleSpeak(m.id, m.text)}
+                          >
+                            {speakingId === m.id ? (
+                              <>
+                                <VolumeX size={13} /> Detener
+                              </>
+                            ) : (
+                              <>
+                                <Volume2 size={13} /> Escuchar
+                              </>
+                            )}
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
@@ -571,9 +833,26 @@ export function AiAssistant({ onOpenSong, onNavigate }: AiAssistantProps) {
           </div>
 
           <form onSubmit={handleSubmit} className="ai-input-bar">
+            {speechSupported && (
+              <button
+                type="button"
+                className={`btn btn-icon ${listening ? 'btn-danger ai-mic-live' : 'btn-tinted'}`}
+                aria-label={listening ? 'Detener dictado por voz' : 'Hablar con la IA'}
+                title={listening ? 'Escuchando… toca para detener' : 'Hablar con la IA'}
+                disabled={sending}
+                onClick={toggleListening}
+                style={{ minWidth: 44, minHeight: 44 }}
+              >
+                {listening ? <MicOff size={18} /> : <Mic size={18} />}
+              </button>
+            )}
             <input
               type="text"
-              placeholder="Ej. Recomiéndame 5 canciones o cómo usar el atril…"
+              placeholder={
+                listening
+                  ? 'Escuchando tu voz…'
+                  : 'Escribe o habla tu consulta…'
+              }
               value={input}
               onChange={(e) => setInput(e.target.value)}
               disabled={sending}
