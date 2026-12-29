@@ -32,6 +32,7 @@ import { isForLaterRehearsal, isForNextRehearsal } from '../lib/rehearsal';
 import { MUSICAL_KEYS, type RehearsalSong, type SongTempo } from '../types';
 import { openStudySong } from '../lib/studySong';
 import { BuildSetlistSheet } from './BuildSetlistSheet';
+import { RepertoireSongPicker } from './RepertoireSongPicker';
 import { SongSearch } from './SongSearch';
 import { ActionSheet, type SheetAction } from './Sheet';
 import type { OpenSong } from './SongRow';
@@ -595,7 +596,10 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
                 <button
                   type="button"
                   className="list-row"
-                  onClick={() => setProposalTarget('repo_for_rehearsal')}
+                  onClick={() => {
+                    setProposalTarget('repo_for_rehearsal');
+                    setSelectedSongId('');
+                  }}
                 >
                   <div className="list-row-main">
                     <div className="list-row-title">Repasar en el ensayo</div>
@@ -719,36 +723,27 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
             </div>
           ) : proposalTarget === 'song_edit' ? (
             <div className="stack-sm">
-              <div className="grid-2">
-                <div className="field">
-                  <label htmlFor="p-edit-song">Canción del repertorio a modificar</label>
-                  <select
-                    id="p-edit-song"
-                    value={selectedSongId}
-                    onChange={(e) => selectSongForEditForm(e.target.value)}
-                  >
-                    {songs.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.title} — {s.artist} ({s.originalKey})
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              <RepertoireSongPicker
+                key={`edit-${formOpen}`}
+                label="Canción del repertorio a modificar"
+                songs={songs}
+                selectedSongId={selectedSongId}
+                onSelect={(song) => selectSongForEditForm(song.id)}
+              />
 
-                <div className="field">
-                  <label htmlFor="p-edit-key">Tonalidad propuesta</label>
-                  <select
-                    id="p-edit-key"
-                    value={suggestedKey}
-                    onChange={(e) => setSuggestedKey(e.target.value)}
-                  >
-                    {MUSICAL_KEYS.map((k) => (
-                      <option key={k} value={k}>
-                        {k}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              <div className="field">
+                <label htmlFor="p-edit-key">Tonalidad propuesta</label>
+                <select
+                  id="p-edit-key"
+                  value={suggestedKey}
+                  onChange={(e) => setSuggestedKey(e.target.value)}
+                >
+                  {MUSICAL_KEYS.map((k) => (
+                    <option key={k} value={k}>
+                      {k}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div className="field">
@@ -800,25 +795,17 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
               </div>
             </div>
           ) : (
-            <div className="grid-2">
-              <div className="field">
-                <label htmlFor="p-repo-song">Canción del repertorio</label>
-                <select
-                  id="p-repo-song"
-                  value={selectedSongId}
-                  onChange={(e) => {
-                    setSelectedSongId(e.target.value);
-                    const found = songs.find((s) => s.id === e.target.value);
-                    if (found) setSuggestedKey(found.originalKey);
-                  }}
-                >
-                  {songs.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.title} — {s.artist}
-                    </option>
-                  ))}
-                </select>
-              </div>
+            <div className="stack-sm">
+              <RepertoireSongPicker
+                key={`repo-${formOpen}`}
+                label="Canción del repertorio"
+                songs={songs}
+                selectedSongId={selectedSongId}
+                onSelect={(song) => {
+                  setSelectedSongId(song.id);
+                  setSuggestedKey(song.originalKey);
+                }}
+              />
               <div className="field">
                 <label htmlFor="p-repo-key">Tono sugerido</label>
                 <select
@@ -861,6 +848,7 @@ export function ProposalsView({ onOpenSong }: ProposalsViewProps) {
             className="btn btn-primary btn-block"
             busy={proposing}
             busyLabel="Enviando..."
+            disabled={proposalTarget !== 'new_for_rehearsal' && !selectedSongId}
           >
             {proposalTarget === 'song_edit' ? (
               <>
