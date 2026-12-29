@@ -169,7 +169,7 @@ async function callGemini(params: {
   return { ok: Boolean(text), status: res.status, text, webUsed };
 }
 
-/** OpenAI-compatible chat completion helper (works for Groq free tier and OpenAI/ChatGPT). */
+/** OpenAI-compatible chat completion helper (works for Groq, OpenRouter free tier, and OpenAI). */
 async function callOpenAiCompatible(params: {
   endpoint: string;
   apiKey: string;
@@ -177,6 +177,8 @@ async function callOpenAiCompatible(params: {
   systemPrompt: string;
   history: HistoryTurn[];
   message: string;
+  extraHeaders?: Record<string, string>;
+  forceJson?: boolean;
 }): Promise<{ ok: boolean; status: number; text: string }> {
   const messages = [
     { role: 'system', content: params.systemPrompt },
@@ -187,19 +189,24 @@ async function callOpenAiCompatible(params: {
     { role: 'user', content: params.message.slice(0, 1500) },
   ];
 
+  const payload: Record<string, unknown> = {
+    model: params.model,
+    messages,
+    temperature: 0.45,
+    max_tokens: 1400,
+  };
+  if (params.forceJson !== false) {
+    payload.response_format = { type: 'json_object' };
+  }
+
   const res = await fetch(params.endpoint, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${params.apiKey}`,
       'Content-Type': 'application/json',
+      ...(params.extraHeaders || {}),
     },
-    body: JSON.stringify({
-      model: params.model,
-      messages,
-      temperature: 0.45,
-      max_tokens: 1400,
-      response_format: { type: 'json_object' },
-    }),
+    body: JSON.stringify(payload),
   });
 
   if (!res.ok) return { ok: false, status: res.status, text: '' };
@@ -266,15 +273,16 @@ export default async (req: Request) => {
     }
 
     const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+    const openrouterKey = (process.env.OPENROUTER_API_KEY || '').trim();
     const groqKey = (process.env.GROQ_API_KEY || '').trim();
     const openaiKey = (process.env.OPENAI_API_KEY || '').trim();
-    if (!apiKey && !groqKey && !openaiKey) {
+    if (!apiKey && !openrouterKey && !groqKey && !openaiKey) {
       return Response.json(
         {
           ok: true,
           mode: 'unconfigured',
           reply:
-            'El asistente de IA aún no tiene configurada una clave gratuita (GEMINI_API_KEY o GROQ_API_KEY) en Netlify.',
+            'El asistente de IA aún no tiene configurada una clave gratuita (GEMINI_API_KEY, OPENROUTER_API_KEY o GROQ_API_KEY) en Netlify.',
           cards: [],
         },
         { headers }
@@ -353,7 +361,28 @@ export default async (req: Request) => {
       }
     }
 
-    // Automatic free backup #1: Groq (Llama 3.3 70B) when Gemini hits quota or is unavailable
+    // Automatic free backup #1: OpenRouter (`openrouter/free` auto-routes to available free models)
+    if ((!result || !result.ok) && openrouterKey) {
+      const orRes = await callOpenAiCompatible({
+        endpoint: 'https://openrouter.ai/api/v1/chat/completions',
+        apiKey: openrouterKey,
+        model: 'openrouter/free',
+        systemPrompt,
+        history,
+        message,
+        forceJson: false,
+        extraHeaders: {
+          'HTTP-Referer': 'https://ipc-ministerio-alabanza.web.app',
+          'X-Title': 'Iglesia Puerta del Cielo Setlists',
+        },
+      });
+      if (orRes.ok) {
+        result = { ...orRes, webUsed: false };
+        usedModel = 'openrouter:free';
+      }
+    }
+
+    // Automatic free backup #2: Groq (Llama 3.3 70B) when Gemini hits quota or is unavailable
     if ((!result || !result.ok) && groqKey) {
       const groqRes = await callOpenAiCompatible({
         endpoint: 'https://api.groq.com/openai/v1/chat/completions',
