@@ -20,6 +20,7 @@ import { HomeView } from './components/HomeView';
 import { AdminDashboard } from './components/AdminDashboard';
 import { SongsView, type SongsSection } from './components/SongsView';
 import { SongDetail } from './components/SongDetail';
+import { NO_FILTERS } from './lib/repertoire';
 import { ScheduleView, type AgendaTarget } from './components/ScheduleView';
 import { InviteSheet } from './components/InviteSheet';
 import { AiAssistant } from './components/AiAssistant';
@@ -61,6 +62,7 @@ function MainShell() {
     return id ? { kind: 'service', id } : null;
   });
   const [songsSection, setSongsSection] = useState<SongsSection>('repertoire');
+  const [songFilters, setSongFilters] = useState(NO_FILTERS);
   const [openSongState, setOpenSongState] = useState<{
     songId: string;
     adHocSong?: Song;
@@ -282,6 +284,7 @@ function MainShell() {
     runViewTransition(() => {
       setOpenSongState(null);
       setAgendaTarget(null);
+      setSongFilters(NO_FILTERS);
       setActiveTab(tab);
     }, direction);
     window.scrollTo({ top: 0, behavior: 'auto' });
@@ -425,6 +428,8 @@ function MainShell() {
           <SongsView
             section={songsSection}
             onChangeSection={setSongsSection}
+            filters={songFilters}
+            onFilter={(change) => setSongFilters((prev) => ({ ...prev, ...change }))}
             onOpenSong={handleOpenSong}
             editingSongExternal={editingSong}
             onClearEditingExternal={() => setEditingSong(null)}
