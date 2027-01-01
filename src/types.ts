@@ -107,12 +107,30 @@ export interface PersonalNote {
   anchor: string; // Words of that line, to find it again if the lyrics change
 }
 
-/** One person's notes on one song. */
+/** The stretch of a stroke that is on one line of the song. */
+export interface StrokeRun {
+  line: number; // Line of the lyrics
+  anchor: string; // Words of that line, to find it again if the lyrics change
+  at: number; // Place along the line that it marks, in letter sizes
+  points: string; // "x,y x,y", in hundredths of a letter size from the start and middle of the line
+  margin?: boolean; // Part of a stroke over several lines: `points` start wherever the row starts
+}
+
+/** Something drawn over the lyrics, that only the person who drew it can see. */
+export interface Stroke {
+  id: string;
+  color: 'red' | 'blue' | 'green' | 'violet';
+  width: 'thin' | 'thick' | 'marker';
+  runs: StrokeRun[];
+}
+
+/** One person's notes and drawings on one song. */
 export interface PersonalSongNotes {
   id: string; // `${uid}_${songId}`
   uid: string;
   songId: string;
   notes: PersonalNote[];
+  strokes?: Stroke[];
   updatedAt: string;
 }
 
