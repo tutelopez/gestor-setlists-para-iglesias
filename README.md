@@ -119,7 +119,7 @@ Combina **notificaciones en la campana en tiempo real** (`notifications/{notifId
 
 ### 7. Copias Automáticas (`AutoBackups.tsx` + `lib/backups.ts`)
 - `netlify/functions/scheduled-backup.mts` guarda cada 6 horas grupos, canciones, servicios, propuestas, ensayos y arreglos en **Netlify Blobs** (almacén `backups`), fuera de Firebase y sin dirección pública. Quedan todas las de 7 días, una por día hasta los 30 y una por mes hasta el año.
-- No incluyen cuentas, correos, dispositivos, notas personales ni fechas no disponibles.
+- No incluyen cuentas, correos, dispositivos, notas ni dibujos personales ni fechas no disponibles.
 - En **Respaldo e importación**, el líder abre una copia, ve qué se eliminó o cambió desde entonces y lo recupera de a uno. Recuperar una setlist trae también sus canciones eliminadas.
 - La copia programada de Firestore no se usa porque requiere el plan Blaze (de pago).
 
@@ -208,7 +208,7 @@ Existen **16 colecciones** protegidas por `firestore.rules` (todas con default-d
 12. `songEdits/{editId}` — Propuestas de arreglo sobre canciones del repertorio (`songId`, `originalKey`, `proposedKey`, `originalLyricsChords`, `proposedLyricsChords`, `summaryNote`, `status: 'pending' | 'accepted' | 'rejected'`).
 13. `notificationPrefs/{groupId}` — Preferencias del grupo para los 12 avisos automáticos + `quietHoursEnabled`, `quietStart`, `quietEnd`.
 14. `unavailability/{entryId}` — Fechas en que un integrante no puede servir (`uid`, `startDate`, `endDate`, `reason`). Solo las leen esa persona y los líderes: un músico debe consultar con `where('uid', '==', suUid)`.
-15. `personalNotes/{uid}_{songId}` — Notas personales sobre una canción (`uid`, `songId`, `notes: [{ id, text, fixed, key, line, anchor }]`). Solo las lee y escribe su autor, ni siquiera los líderes; por eso no entran en el respaldo JSON. `anchor` son las palabras de la línea, para volver a encontrarla si cambia la letra (`src/lib/personalNotes.ts`).
+15. `personalNotes/{uid}_{songId}` — Notas personales sobre una canción y lo que dibuja sobre la letra (`uid`, `songId`, `notes: [{ id, text, fixed, key, line, anchor }]`, `strokes: [{ id, color, width, runs }]`). Solo las lee y escribe su autor, ni siquiera los líderes; por eso no entran en el respaldo JSON. `anchor` son las palabras de la línea, para volver a encontrarla si cambia la letra (`src/lib/personalNotes.ts`). Cada trazo se guarda en tamaños de letra respecto de su línea, para dibujarlo en su lugar con otro tamaño, tono u orden (`src/lib/drawing.ts`).
 16. `songSheets/{pageId}` — Una página de la hoja original de una canción (`songId`, `image` en bytes JPEG, `createdBy`, `createdAt`). No cambia nunca: girarla crea otra. El orden está en `songs.sheetPages`. Solo se leen de a una.
 
 ---

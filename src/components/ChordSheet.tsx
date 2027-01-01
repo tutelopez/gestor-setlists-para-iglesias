@@ -170,7 +170,7 @@ export function ChordSheet({ lines, fontSize = 15, twoColumns = false, columns, 
               // Drawn with its lyric
               if (lines[idx + 1]?.type === 'lyric') return null;
               return (
-                <div key={idx} className="chord-line" {...pickProps(idx)}>
+                <div key={idx} className="chord-line" data-chords={idx} {...pickProps(idx)}>
                   {renderChords(line.text, String(idx))}
                 </div>
               );

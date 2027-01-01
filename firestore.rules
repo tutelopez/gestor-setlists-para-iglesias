@@ -269,6 +269,7 @@ service cloud.firestore {
     //   - uid: string (required, the author)
     //   - songId: string (required, 1..128 chars)
     //   - notes: list<{id, text, fixed, key, line, anchor}> (required, <= 200 items)
+    //   - strokes: list<{id, color, width, runs}> (optional, drawings, <= 300 items)
     //   - updatedAt: string (required, ISO 8601 / YYYY-MM-DD, <= 64 chars)
     //
     // Collection: songSheets (a page of the original paper of a song; it never changes)
@@ -963,13 +964,14 @@ service cloud.firestore {
     }
 
     function isValidPersonalNotes(data, docId) {
-      return hasOnlyAllowedFields(data, ['id', 'uid', 'songId', 'notes', 'updatedAt']) &&
+      return hasOnlyAllowedFields(data, ['id', 'uid', 'songId', 'notes', 'strokes', 'updatedAt']) &&
              hasRequiredFields(data, ['id', 'uid', 'songId', 'notes', 'updatedAt']) &&
              isNonEmptyString(data.uid, 128) &&
              isNonEmptyString(data.songId, 128) &&
              data.id == docId &&
              docId == data.uid + '_' + data.songId &&
              isValidList(data.notes, 200) &&
+             isValidOptionalList(data, 'strokes', 300) &&
              isValidDateOrIsoString(data.updatedAt);
     }
 

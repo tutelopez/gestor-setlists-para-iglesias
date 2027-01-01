@@ -56,10 +56,12 @@ interface Options {
   defaultSize: () => number;
   /** While something else needs the usual size, such as choosing a line to touch. */
   paused: boolean;
+  /** Two fingers are doing something else. */
+  noPinch?: boolean;
 }
 
 /** The size of the letters in the atril: by hand, with two fingers, or the whole song in view. */
-export function useSheetSize({ scrollRef, lines, defaultSize, paused }: Options) {
+export function useSheetSize({ scrollRef, lines, defaultSize, paused, noPinch }: Options) {
   const [saved] = useState(readSaved);
   const [size, setSize] = useState(() => saved.size ?? defaultSize());
   const [chosen, setChosen] = useState(saved.size !== undefined);
@@ -84,11 +86,13 @@ export function useSheetSize({ scrollRef, lines, defaultSize, paused }: Options)
 
   const shownRef = useRef(shownSize);
   const chooseRef = useRef(choose);
+  const noPinchRef = useRef(noPinch);
   /** Puts the sheet back in place once the letters have their new size. */
   const placeRef = useRef<(() => void) | null>(null);
   useLayoutEffect(() => {
     shownRef.current = shownSize;
     chooseRef.current = choose;
+    noPinchRef.current = noPinch;
   });
 
   // Measured on the sheet itself, again whenever the room or what is in it changes
@@ -135,7 +139,7 @@ export function useSheetSize({ scrollRef, lines, defaultSize, paused }: Options)
       );
 
     const onStart = (e: TouchEvent) => {
-      if (e.touches.length !== 2 || !sheetIn(container)) return;
+      if (e.touches.length !== 2 || noPinchRef.current || !sheetIn(container)) return;
       // Neither the zoom of the browser nor its scroll
       if (e.cancelable) e.preventDefault();
       pinch = { apart: spread(e.touches), size: shownRef.current, next: null };
