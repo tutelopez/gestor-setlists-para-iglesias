@@ -1,6 +1,6 @@
 import { useId, useMemo, useState } from 'react';
 import { Check, Search, X } from 'lucide-react';
-import { isChordLine } from '../lib/chords';
+import { findLyric } from '../lib/repertoire';
 import { normalizeText } from '../lib/vocals';
 import type { Song } from '../types';
 
@@ -8,20 +8,6 @@ interface SongMatch {
   song: Song;
   rank: number;
   lyricSnippet?: string;
-}
-
-/** Finds a matching lyric line (skipping pure chord/section lines) for partial-lyric searches. */
-function findLyricSnippet(lyricsChords: string, normalizedQuery: string): string | undefined {
-  if (!lyricsChords || !normalizedQuery) return undefined;
-  const lines = lyricsChords.split('\n');
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (!line || /^\[.+\]$/.test(line) || isChordLine(line)) continue;
-    if (normalizeText(line).includes(normalizedQuery)) {
-      return line.length > 70 ? `${line.slice(0, 68).trimEnd()}…` : line;
-    }
-  }
-  return undefined;
 }
 
 export function searchRepertoireSongs(songs: Song[], rawQuery: string): SongMatch[] {
@@ -45,7 +31,7 @@ export function searchRepertoireSongs(songs: Song[], rawQuery: string): SongMatc
     } else if (artistNorm.includes(q)) {
       matches.push({ song, rank: 3 });
     } else {
-      const snippet = findLyricSnippet(song.lyricsChords, q);
+      const snippet = findLyric(song, rawQuery);
       if (snippet) {
         matches.push({ song, rank: 4, lyricSnippet: snippet });
       }
@@ -189,7 +175,7 @@ export function RepertoireSongPicker({
                     <div className="list-row-main">
                       <div className="list-row-title">{song.title}</div>
                       <div className="list-row-sub">
-                        {lyricSnippet ? `“…${lyricSnippet}”` : song.artist}
+                        {lyricSnippet ? `“${lyricSnippet}”` : song.artist}
                       </div>
                     </div>
                     <div className="list-row-end" style={{ gap: 6 }}>

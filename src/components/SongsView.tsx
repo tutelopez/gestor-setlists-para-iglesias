@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  Check,
   FileUp,
   Plus,
   Search,
@@ -15,6 +16,13 @@ import {
   analyzeSong,
   cleanPastedChordSheet,
 } from '../lib/chords';
+import {
+  findLyric,
+  NO_FILTERS,
+  pendingReasons,
+  withoutMark,
+  type SongListFilters,
+} from '../lib/repertoire';
 import { findVocalist, joinTags, normalizeText } from '../lib/vocals';
 import { ProposalsView } from './ProposalsView';
 import { Sheet } from './Sheet';
@@ -28,6 +36,9 @@ export type SongsSection = 'repertoire' | 'new';
 interface SongsViewProps {
   section: SongsSection;
   onChangeSection: (section: SongsSection) => void;
+  /** Kept outside, so that the list is the same after opening or editing a song. */
+  filters: SongListFilters;
+  onFilter: (change: Partial<SongListFilters>) => void;
   onOpenSong: OpenSong;
   editingSongExternal?: Song | null;
   onClearEditingExternal?: () => void;
@@ -36,6 +47,8 @@ interface SongsViewProps {
 export function SongsView({
   section,
   onChangeSection,
+  filters,
+  onFilter,
   onOpenSong,
   editingSongExternal,
   onClearEditingExternal,
@@ -51,11 +64,7 @@ export function SongsView({
   } = useApp();
   const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'superadmin';
 
-  const [query, setQuery] = useState('');
-  const [tempoFilter, setTempoFilter] = useState<'all' | SongTempo>('all');
-  const [voiceFilter, setVoiceFilter] = useState('');
-  const [tagFilter, setTagFilter] = useState('');
-  const [sortBy, setSortBy] = useState<'az' | 'least'>('az');
+  const { query, tempo: tempoFilter, voice: voiceFilter, tag: tagFilter, sortBy } = filters;
   const [filtering, setFiltering] = useState(false);
 
   // Bottom sheet <dialog>
@@ -124,39 +133,57 @@ export function SongsView({
   const activeVoice = voiceOptions.includes(voiceFilter) ? voiceFilter : '';
   const activeTag = tagOptions.includes(tagFilter) ? tagFilter : '';
 
+  const pendingSongs = useMemo(
+    () => (isAdmin ? songs.filter((s) => pendingReasons(s).length > 0) : []),
+    [songs, isAdmin]
+  );
+  // Once the last one is solved, the whole list comes back
+  const pending = pendingSongs.length > 0 ? filters.pending : '';
+
   const filteredSongs = useMemo(() => {
     const q = normalizeText(query);
-    return songs
-      .filter((s) => {
-        if (tempoFilter !== 'all' && s.tempo !== tempoFilter) return false;
-        if (activeVoice && !findVocalist(s, activeVoice)) return false;
-        if (activeTag && !s.tags?.some((t) => normalizeText(t) === normalizeText(activeTag))) {
-          return false;
-        }
-        if (!q) return true;
-        return (
-          [s.title, s.artist, s.originalKey, ...(s.tags || [])].some((text) =>
-            normalizeText(text).includes(q)
-          ) || Boolean(s.vocalists?.some((v) => normalizeText(v.name).includes(q)))
-        );
-      })
-      .sort((a, b) => {
-        if (sortBy === 'least') {
-          return a.timesPlayed - b.timesPlayed || a.title.localeCompare(b.title);
-        }
-        return a.title.localeCompare(b.title);
-      });
-  }, [songs, query, tempoFilter, sortBy, activeVoice, activeTag]);
+    const found: { song: Song; lyric?: string }[] = [];
+    for (const song of pending ? pendingSongs : songs) {
+      if (pending && pending !== 'any' && !pendingReasons(song).includes(pending)) continue;
+      if (tempoFilter !== 'all' && song.tempo !== tempoFilter) continue;
+      if (activeVoice && !findVocalist(song, activeVoice)) continue;
+      if (
+        activeTag &&
+        !song.tags?.some((t) => normalizeText(t) === normalizeText(activeTag))
+      ) {
+        continue;
+      }
+      const labels = [
+        song.title,
+        song.artist,
+        song.originalKey,
+        ...(song.tags || []),
+        ...(song.vocalists || []).map((v) => v.name),
+      ];
+      if (labels.some((text) => normalizeText(text).includes(q))) {
+        found.push({ song });
+      } else {
+        const lyric = findLyric(song, query);
+        if (lyric) found.push({ song, lyric });
+      }
+    }
+    return found.sort(
+      (a, b) =>
+        // Whoever types a title expects it first, before the songs that only sing it
+        Number(Boolean(a.lyric)) - Number(Boolean(b.lyric)) ||
+        (sortBy === 'least' ? a.song.timesPlayed - b.song.timesPlayed : 0) ||
+        a.song.title.localeCompare(b.song.title)
+    );
+  }, [songs, pendingSongs, pending, query, tempoFilter, sortBy, activeVoice, activeTag]);
 
-  const activeFilters = [activeVoice, activeTag, tempoFilter !== 'all', sortBy !== 'az'].filter(
-    Boolean
-  ).length;
-  const clearFilters = () => {
-    setVoiceFilter('');
-    setTempoFilter('all');
-    setTagFilter('');
-    setSortBy('az');
-  };
+  const activeFilters = [
+    pending,
+    activeVoice,
+    activeTag,
+    tempoFilter !== 'all',
+    sortBy !== 'az',
+  ].filter(Boolean).length;
+  const clearFilters = () => onFilter({ ...NO_FILTERS, query });
   const howToLabel = isAdmin
     ? 'Abre una canción y toca "Voz y temáticas".'
     : 'Las carga el líder en cada canción.';
@@ -263,12 +290,12 @@ export function SongsView({
               <input
                 type="search"
                 className="on-bg"
-                aria-label="Buscar canción, artista, voz o tono"
+                aria-label="Buscar por título, artista, letra, voz o tono"
                 autoCorrect="off"
                 spellCheck={false}
-                placeholder="Buscar canción"
+                placeholder="Título, artista o letra"
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => onFilter({ query: e.target.value })}
                 style={{ paddingLeft: 44 }}
               />
             </div>
@@ -283,15 +310,25 @@ export function SongsView({
             </button>
           </search>
 
-          {voiceOptions.length > 0 && (
-            <div className="chip-row" role="group" aria-label="Filtrar por voz principal">
-              {['', ...voiceOptions].map((name) => (
+          {(pendingSongs.length > 0 || voiceOptions.length > 0) && (
+            <div className="chip-row" role="group" aria-label="Filtros rápidos">
+              {pendingSongs.length > 0 && (
+                <button
+                  type="button"
+                  className={`chip ${pending ? 'active' : ''}`}
+                  aria-pressed={Boolean(pending)}
+                  onClick={() => onFilter({ pending: pending ? '' : 'any' })}
+                >
+                  Pendientes ({pendingSongs.length})
+                </button>
+              )}
+              {(voiceOptions.length > 0 ? ['', ...voiceOptions] : []).map((name) => (
                 <button
                   key={name}
                   type="button"
                   className={`chip ${activeVoice === name ? 'active' : ''}`}
                   aria-pressed={activeVoice === name}
-                  onClick={() => setVoiceFilter(name)}
+                  onClick={() => onFilter({ voice: name })}
                 >
                   {name || 'Todas las voces'}
                 </button>
@@ -309,7 +346,7 @@ export function SongsView({
             </div>
           ) : (
             <div className="list-group wide">
-              {filteredSongs.map((song) => {
+              {filteredSongs.map(({ song, lyric }) => {
                 const singer = findVocalist(song, activeVoice);
                 return (
                   <SongRow
@@ -318,7 +355,7 @@ export function SongsView({
                     songKey={singer?.key || song.originalKey}
                     detail={
                       <>
-                        {song.artist}
+                        {lyric ? `“${lyric}”` : song.artist}
                         {sortBy === 'least' &&
                           (song.timesPlayed === 0
                             ? ', sin tocar'
@@ -348,24 +385,37 @@ export function SongsView({
       {filtering && (
         <Sheet title="Filtros" onClose={() => setFiltering(false)}>
           <div className="stack">
+            {pendingSongs.length > 0 && (
+              <FilterChoice
+                label="Pendientes de corregir"
+                value={pending}
+                onChange={(value) => onFilter({ pending: value })}
+                options={[
+                  ['', 'Todas las canciones'],
+                  ['any', 'Solo pendientes'],
+                  ['incomplete', 'Incompletas'],
+                  ['review', 'Para revisar'],
+                ]}
+              />
+            )}
             <FilterChoice
               label="Voz principal"
               value={activeVoice}
-              onChange={setVoiceFilter}
+              onChange={(voice) => onFilter({ voice })}
               options={[['', 'Todas'], ...voiceOptions.map((v): [string, string] => [v, v])]}
               empty={`Todavía ninguna canción tiene voz principal. ${howToLabel}`}
             />
             <FilterChoice
               label="Temática"
               value={activeTag}
-              onChange={setTagFilter}
+              onChange={(tag) => onFilter({ tag })}
               options={[['', 'Todas'], ...tagOptions.map((t): [string, string] => [t, t])]}
               empty={`Todavía ninguna canción tiene temáticas. ${howToLabel}`}
             />
             <FilterChoice
               label="Tempo"
               value={tempoFilter}
-              onChange={setTempoFilter}
+              onChange={(tempo) => onFilter({ tempo })}
               options={[
                 ['all', 'Todas'],
                 ['rapida', 'Rápidas'],
@@ -375,7 +425,7 @@ export function SongsView({
             <FilterChoice
               label="Orden"
               value={sortBy}
-              onChange={setSortBy}
+              onChange={(value) => onFilter({ sortBy: value })}
               options={[
                 ['az', 'De la A a la Z'],
                 ['least', 'Menos tocadas primero'],
@@ -460,6 +510,19 @@ export function SongsView({
                 />
               </div>
             </div>
+
+            {withoutMark(title) !== title.trim() && (
+              <div className="surface-tinted row-between" style={{ padding: '10px 12px' }}>
+                <span style={{ fontSize: '0.9375rem' }}>Está marcada como pendiente.</span>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => setTitle(withoutMark(title))}
+                >
+                  <Check size={16} /> Ya la corregí
+                </button>
+              </div>
+            )}
 
             <div className="grid-3">
               <div className="field">
