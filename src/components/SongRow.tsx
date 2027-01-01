@@ -4,6 +4,7 @@ import { useApp } from '../context/AppContext';
 import { hasVersion, parseReferenceAudio } from '../lib/audio';
 import type { StageQueueContext } from '../lib/stageQueue';
 import type { ServicePlan, Song } from '../types';
+import { FreeShowExport } from './FreeShowExport';
 import { PrintSetlist } from './PrintSetlist';
 import { WhatsAppShare } from './WhatsAppShare';
 
@@ -91,6 +92,7 @@ export function SetlistCard({ service, title, onOpenSong }: SetlistCardProps) {
       <div className="list-head">
         <h2>{title}</h2>
         <span className="row-wrap" style={{ flexWrap: 'nowrap', gap: 0 }}>
+          <FreeShowExport service={service} />
           <PrintSetlist service={service} />
           <WhatsAppShare
             service={service}
