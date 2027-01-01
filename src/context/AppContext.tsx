@@ -588,6 +588,9 @@ function formatAuthError(err: unknown): string {
 /** Firestore takes up to 500 writes at a time. */
 const SERVICES_PER_BATCH = 400;
 
+/** How far back the bell goes. */
+const NOTICE_DAYS = 30;
+
 /** Without these, the first screen can't be drawn. */
 const MAIN_COLLECTIONS = ['groups', 'songs', 'services'] as const;
 type MainCollection = (typeof MAIN_COLLECTIONS)[number];
@@ -1010,8 +1013,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       },
       (err) => console.warn('Proposals listener:', err.message)
     );
+    // Each notice counts toward the free daily reads, and they pile up
+    const noticesFrom = new Date(Date.now() - NOTICE_DAYS * 86_400_000).toISOString();
     const unsubNotifications = onSnapshot(
-      collection(db, 'notifications'),
+      query(collection(db, 'notifications'), where('createdAt', '>=', noticesFrom)),
       (snap) => {
         const list = snap.docs
           .map((d) => d.data() as LeaderNotification)

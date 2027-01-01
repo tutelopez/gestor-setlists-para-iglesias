@@ -18,6 +18,8 @@ const encFields = (o: object) =>
 let db: Record<string, Record<string, any>>;
 /** Tokens of devices that no longer exist. */
 let gone: Set<string>;
+/** Documents read, by collection. */
+let reads: Record<string, number>;
 let sent: { token: string; title: string; body: string; url: string }[];
 const realFetch = globalThis.fetch;
 const realNow = Date.now;
@@ -51,6 +53,30 @@ before(() => {
       return Response.json({});
     }
     assert.equal(url.hostname, 'firestore.googleapis.com');
+    const found = (collection: string, entries: [string, any][]) => {
+      reads[collection] = (reads[collection] ?? 0) + entries.length;
+      return entries.map(([docId, fields]) => ({
+        name: `${DOCS}/${collection}/${docId}`,
+        updateTime: '2026-12-24T10:00:00.123456Z',
+        fields,
+      }));
+    };
+    if (url.pathname.endsWith(':runQuery')) {
+      const { from, where } = body.structuredQuery;
+      const collection = from[0].collectionId;
+      const matches = Object.entries(db[collection] || {}).filter(([, fields]) =>
+        where.compositeFilter.filters.every(({ fieldFilter: f }: any) => {
+          const value = fields[f.field.fieldPath]?.stringValue;
+          if (value === undefined) return false;
+          return f.op === 'LESS_THAN_OR_EQUAL'
+            ? value <= f.value.stringValue
+            : value >= f.value.stringValue;
+        })
+      );
+      const documents = found(collection, matches);
+      return Response.json(documents.length ? documents.map((document) => ({ document })) : [{}]);
+    }
+    if (url.pathname.endsWith(':commit')) return Response.json({});
     const [collection, id] = url.pathname.replace(`/v1/${DOCS}/`, '').split('/');
     if (init?.method === 'PATCH') {
       Object.assign(db[collection][id], body.fields);
@@ -64,18 +90,17 @@ before(() => {
       (db[collection] ??= {})[url.searchParams.get('documentId')!] = body.fields;
       return Response.json({});
     }
-    return Response.json({
-      documents: Object.entries(db[collection] || {}).map(([docId, fields]) => ({
-        name: `${DOCS}/${collection}/${docId}`,
-        updateTime: '2026-12-24T10:00:00.123456Z',
-        fields,
-      })),
-    });
+    if (id) {
+      const [doc] = found(collection, Object.entries(db[collection] || {}).filter(([k]) => k === id));
+      return doc ? Response.json(doc) : new Response(null, { status: 404 });
+    }
+    return Response.json({ documents: found(collection, Object.entries(db[collection] || {})) });
   }) as typeof fetch;
 });
 
 beforeEach(() => {
   sent = [];
+  reads = {};
   gone = new Set();
   const person = (uid: string, displayName: string, instrument: string, groupIds = ['g1']) =>
     encFields({ uid, displayName, instrument, role: 'musician', status: 'approved', groupIds });
@@ -211,4 +236,27 @@ test('a silenced device gets no reminders', async () => {
   Object.assign(db.pushTokens.a, encFields({ muteReminders: true }));
   await run();
   assert.deepEqual(sent.map((m) => m.token), ['device-token-belonging-to-mateo']);
+});
+
+test('with nothing to send, only the nearby services are read', async () => {
+  for (let i = 0; i < 250; i++) db.songs[`x${i}`] = encFields({ id: `x${i}`, title: 'Otra' });
+  for (const date of ['2026-12-06', '2026-12-13', '2027-01-10']) {
+    db.services[date] = encFields({ id: date, groupId: 'g1', date, time: '10:00' });
+  }
+  await run(NOW - 5 * 60 * 60_000); // Sunday, 04:00
+  assert.deepEqual(sent, []);
+  assert.deepEqual(reads, { services: 1, rehearsalConfigs: 0, notificationPrefs: 0 });
+
+  await run();
+  assert.equal(reminders().length, 2);
+  assert.equal(reads.songs, 1); // The one in the setlist
+});
+
+test('an event of several days is found when it ends, however long ago it started', async () => {
+  db.services = {
+    camp: encFields({ id: 'camp', groupId: 'g1', date: '2026-12-10', endDate: '2026-12-27', time: '05:00' }),
+  };
+  await run();
+  assert.equal(reads.services, 1);
+  assert.equal(reads.liveSessions, 0); // It was due, so the live sessions were looked up
 });

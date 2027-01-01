@@ -7,13 +7,7 @@ import {
 } from '../../src/lib/closing.ts';
 import { LIVE_GUIDES, liveSessionId } from '../../src/lib/live.ts';
 import type { LiveSession, ServicePlan } from '../../src/types.ts';
-import { readCollection, toPlainObject, type Fields } from './firestore.mts';
-
-interface ServiceDoc {
-  name: string;
-  updateTime?: string;
-  fields?: Fields;
-}
+import { readCollection, readDocument, toPlainObject, type RawDocument } from './firestore.mts';
 
 /**
  * Closes the services that no leader closed: they go to the history, their songs are counted
@@ -22,7 +16,7 @@ interface ServiceDoc {
 export async function closeForgottenServices(
   projectId: string,
   token: string,
-  docs: ServiceDoc[],
+  docs: RawDocument[],
   startOf: (date: string, time: string) => number | null,
   nowMs: number
 ): Promise<void> {
@@ -38,11 +32,7 @@ export async function closeForgottenServices(
   });
   if (due.length === 0) return;
 
-  const [live, songs] = await Promise.all([
-    readCollection(projectId, token, 'liveSessions'),
-    readCollection(projectId, token, 'songs'),
-  ]);
-  const known = new Set(songs.map((s) => s.id));
+  const live = await readCollection(projectId, token, 'liveSessions');
   const root = `projects/${projectId}/databases/(default)/documents`;
   const now = new Date(nowMs).toISOString();
   const str = (value: string) => ({ stringValue: value });
@@ -54,6 +44,10 @@ export async function closeForgottenServices(
     if (nowMs <= closesAt(service, startMs, sessions)) continue;
 
     const { played, added } = countChange(service.items || [], service.countedSongIds);
+    const songs = await Promise.all(
+      added.map((id) => readDocument(projectId, token, `songs/${encodeURIComponent(id)}`))
+    );
+    const known = added.filter((_, i) => songs[i]); // The rest were deleted
     const writes: object[] = [
       {
         update: {
@@ -68,17 +62,15 @@ export async function closeForgottenServices(
         // A leader may be closing it, or changing its songs, right now
         ...(updateTime && { currentDocument: { updateTime } }),
       },
-      ...added
-        .filter((id) => known.has(id))
-        .map((id) => ({
-          update: {
-            name: `${root}/songs/${id}`,
-            fields: { lastPlayedAt: str(service.date), updatedAt: str(now) },
-          },
-          updateMask: { fieldPaths: ['lastPlayedAt', 'updatedAt'] },
-          updateTransforms: [{ fieldPath: 'timesPlayed', increment: { integerValue: '1' } }],
-          currentDocument: { exists: true },
-        })),
+      ...known.map((id) => ({
+        update: {
+          name: `${root}/songs/${id}`,
+          fields: { lastPlayedAt: str(service.date), updatedAt: str(now) },
+        },
+        updateMask: { fieldPaths: ['lastPlayedAt', 'updatedAt'] },
+        updateTransforms: [{ fieldPath: 'timesPlayed', increment: { integerValue: '1' } }],
+        currentDocument: { exists: true },
+      })),
     ];
     if (sessionsOf(service, sessions).length > 0) {
       for (const guide of LIVE_GUIDES) {
