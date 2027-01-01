@@ -16,6 +16,7 @@ import {
   Minus,
   Music,
   Pause,
+  PenLine,
   Play,
   Plus,
   Radio,
@@ -54,6 +55,7 @@ import { useBackLayer } from '../lib/useBackLayer';
 import { useScreenOn } from '../lib/useScreenOn';
 import { useLiveLyrics } from '../lib/useLiveLyrics';
 import { useSheetSize } from '../lib/useSheetSize';
+import { useDrawing } from '../lib/useDrawing';
 import { useVoiceFollow } from '../lib/useVoiceFollow';
 import { guidesOf, isDirecting, LIVE_GUIDES } from '../lib/live';
 import { keepSharedClock, msToNextBeat, sharedNow } from '../lib/sharedClock';
@@ -68,6 +70,7 @@ import {
   type Song,
 } from '../types';
 import { ChordSheet, renderChordToken } from './ChordSheet';
+import { DrawingBar, FIRST_PEN, SheetDrawing, type Pen } from './SheetDrawing';
 import { FollowSheet, GUIDE_NAMES, LiveSections, type LyricsMode } from './LiveControls';
 import { LiveSetlistSheet } from './LiveSetlistSheet';
 import { FinalSongSheet, FinishServiceSheet } from './ServiceClosing';
@@ -138,6 +141,7 @@ export function SongDetail({
     saveSongOrder,
     personalNotes,
     savePersonalNotes,
+    saveStrokes,
     deleteSong,
     liveSessions,
     broadcastLiveStage,
@@ -183,6 +187,14 @@ export function SongDetail({
     note?: SongNote;
     personal?: PersonalNote;
   } | null>(null);
+  // Set while drawing over the lyrics, and then the sheet only moves by hand
+  const [pen, setPen] = useState<Pen | null>(null);
+  const lastPen = useRef(FIRST_PEN);
+  const changePen = (next: Pen) => {
+    lastPen.current = { ...next, tool: 'draw' };
+    setPen(next);
+  };
+  useBackLayer(pen !== null, () => setPen(null));
   const [showOrderSheet, setShowOrderSheet] = useState(false);
   const [showAudioSheet, setShowAudioSheet] = useState(false);
   const [showLabelsSheet, setShowLabelsSheet] = useState(false);
@@ -193,6 +205,7 @@ export function SongDetail({
     setNoteSongId(song.id);
     setPickingNote(null);
     setNoteDraft(null);
+    setPen(null);
     setShowOrderSheet(false);
     setShowAudioSheet(false);
     setShowLabelsSheet(false);
@@ -260,10 +273,18 @@ export function SongDetail({
   const order = serviceItem?.songId === song.id ? serviceItem.order : undefined;
   const usesOrder = Boolean(order?.length) && !showWholeSong;
 
-  const myNotes = useMemo(
-    () => personalNotes.find((entry) => entry.songId === song.id)?.notes || [],
-    [personalNotes, song.id]
-  );
+  const myMarks = useMemo(() => {
+    const entry = personalNotes.find((e) => e.songId === song.id);
+    return { notes: entry?.notes || [], strokes: entry?.strokes || [] };
+  }, [personalNotes, song.id]);
+  const myNotes = myMarks.notes;
+  const drawing = useDrawing({
+    songId: song.id,
+    saved: myMarks.strokes,
+    drawing: pen !== null,
+    save: saveStrokes,
+    onError: (message) => showToast(message, 'err'),
+  });
 
   const sheetLines = useMemo(() => {
     const lines =
@@ -278,6 +299,7 @@ export function SongDetail({
     lines: sheetLines,
     defaultSize: () => (isTablet() ? 19 : 16),
     paused: Boolean(pickingNote),
+    noPinch: pen !== null,
   });
 
   const voice = useVoiceFollow({
@@ -300,13 +322,13 @@ export function SongDetail({
     opening: songKeySignature,
     lines: sheetLines,
     scrollRef: scrollContainerRef,
-    followed: moveByHand && !isDirector ? null : inLiveSong(followed),
+    followed: pen || (moveByHand && !isDirector) ? null : inLiveSong(followed),
     voiceOn: voice.state !== 'off',
     voiceLine: voice.currentLine,
     onVoiceMove: voice.moveTo,
     sliding: autoScroll,
     send:
-      myGuide && isRepertoireSong && inLiveSong(mySession)
+      myGuide && !pen && isRepertoireSong && inLiveSong(mySession)
         ? (place, via) => void broadcastLiveStage(myGuide, { ...liveSong, place, via })
         : undefined,
   });
@@ -615,6 +637,19 @@ export function SongDetail({
       },
     });
   }
+  if (isRepertoireSong && song.lyricsChords?.trim()) {
+    menu.push({
+      icon: PenLine,
+      title: 'Dibujar sobre la letra',
+      detail: 'Marcar entradas y cortes con el dedo. Solo lo ves tú',
+      run: () => {
+        setAutoScroll(false);
+        voice.stop();
+        setPickingNote(null);
+        setPen(lastPen.current);
+      },
+    });
+  }
   if (isAdmin && savedItem?.songId === song.id) {
     menu.push({
       icon: ListOrdered,
@@ -708,7 +743,7 @@ export function SongDetail({
         className={`atril-scroll ${sheetSize.fitting ? 'whole-song' : ''}`}
         onTouchStart={(e) => {
           // Two fingers change the size of the letters
-          if (e.touches.length > 1) {
+          if (e.touches.length > 1 || pen) {
             touchStartRef.current = null;
             return;
           }
@@ -912,14 +947,26 @@ export function SongDetail({
 
           {/* Full-Bleed Chord Sheet */}
           {song.lyricsChords?.trim() ? (
-            <ChordSheet
-              lines={sheetLines}
-              fontSize={sheetSize.size}
-              twoColumns={twoColumns}
-              columns={sheetSize.columns}
-              onPickLine={pickingNote ? pickNoteLine : undefined}
-              currentLine={voice.currentLine ?? live.markedLine}
-            />
+            <div className="sheet-layer">
+              <ChordSheet
+                lines={sheetLines}
+                fontSize={sheetSize.size}
+                twoColumns={twoColumns}
+                columns={sheetSize.columns}
+                onPickLine={pickingNote ? pickNoteLine : undefined}
+                currentLine={voice.currentLine ?? live.markedLine}
+              />
+              <SheetDrawing
+                songLines={parsedLines}
+                lines={sheetLines}
+                fontSize={sheetSize.size}
+                strokes={drawing.strokes}
+                scrollRef={scrollContainerRef}
+                pen={pen}
+                onDraw={drawing.add}
+                onErase={drawing.erase}
+              />
+            </div>
           ) : (
             <div className="surface-tinted" style={{ textAlign: 'center', padding: 28 }}>
               <p className="muted" style={{ margin: 0 }}>
@@ -948,7 +995,19 @@ export function SongDetail({
 
       {/* Within thumb reach: key, live, settings, and the songs before and after */}
       <footer className="atril-dock no-print">
-        <div className="atril-dock-inner">
+        {pen && (
+          <DrawingBar
+            pen={pen}
+            onPen={changePen}
+            canUndo={drawing.canUndo}
+            onUndo={drawing.undo}
+            onEraseAll={
+              drawing.strokes.length ? () => drawing.erase(drawing.strokes) : undefined
+            }
+            onDone={() => setPen(null)}
+          />
+        )}
+        <div className="atril-dock-inner" hidden={pen !== null}>
           <VoiceUnclear voice={voice} />
           {isDirector && !offline && (
             <LiveSections

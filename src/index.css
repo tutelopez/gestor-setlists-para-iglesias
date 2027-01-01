@@ -44,6 +44,12 @@
   --my-note: light-dark(#7a3d00, #ffd3a1);
   --my-note-bg: light-dark(#fff1de, #40290f);
 
+  /* What each person draws over the lyrics */
+  --pen-red: light-dark(#d01f3c, #ff6b81);
+  --pen-blue: light-dark(#1668d6, #6bb0ff);
+  --pen-green: light-dark(#1d8a43, #5fdc8f);
+  --pen-violet: light-dark(#8a32c9, #cf94ff);
+
   --ok: light-dark(#0e6536, #7be0a4);
   --ok-soft: light-dark(#ddf3e5, #153524);
   --warn: light-dark(#7a5200, #ffd479);
@@ -1784,6 +1790,126 @@ dialog[open]:where(:not([data-closing]))::backdrop {
   border: none;
 }
 
+.sheet-layer {
+  position: relative;
+}
+
+.sheet-drawing {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.sheet-drawing path {
+  fill: none;
+  stroke: var(--pen);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The words are read through it */
+.sheet-drawing .marker,
+.pen-width.marker {
+  opacity: 0.35;
+}
+
+.stroke-red {
+  --pen: var(--pen-red);
+}
+
+.stroke-blue {
+  --pen: var(--pen-blue);
+}
+
+.stroke-green {
+  --pen: var(--pen-green);
+}
+
+.stroke-violet {
+  --pen: var(--pen-violet);
+}
+
+/* Takes the finger, a little beyond the letters, so that the sheet doesn't slide under it */
+.drawing-surface {
+  position: absolute;
+  inset: -12px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  cursor: crosshair;
+}
+
+.atril-dock-inner[hidden] {
+  display: none;
+}
+
+.drawing-bar {
+  max-width: 820px;
+  margin-inline: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.drawing-options,
+.drawing-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 48px;
+}
+
+.drawing-options {
+  flex: 1 0 300px;
+}
+
+.drawing-tools {
+  flex: 1 0 auto;
+}
+
+.drawing-hint {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.pen-option {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid transparent;
+  border-radius: 14px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.pen-option[aria-pressed='true'] {
+  border-color: var(--text);
+  background: var(--surface-2);
+}
+
+.pen-color {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--pen);
+}
+
+.pen-width {
+  width: 26px;
+  border-radius: 99px;
+  background: var(--pen);
+}
+
 .chord-sheet.two-col {
   column-count: 2;
   column-gap: 32px;
@@ -2381,6 +2507,7 @@ html:active-view-transition-type(backward)::view-transition-new(root) {
   .fab,
   .atril-topbar,
   .atril-dock,
+  .sheet-drawing,
   .toast {
     display: none !important;
   }

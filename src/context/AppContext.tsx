@@ -106,6 +106,7 @@ import {
   type NotificationCategory,
   type PersonalNote,
   type PersonalSongNotes,
+  type Stroke,
   type PushTokenRecord,
   type RehearsalAttendanceStatus,
   type RehearsalAttendee,
@@ -493,6 +494,8 @@ export interface AppContextValue {
   /** The current user's own notes; nobody else can read them. */
   personalNotes: PersonalSongNotes[];
   savePersonalNotes: (songId: string, notes: PersonalNote[]) => Promise<void>;
+  /** `change` gets what is saved now, which may have come from another device. */
+  saveStrokes: (songId: string, change: (saved: Stroke[]) => Stroke[]) => Promise<void>;
 
   // Song Arrangement / Chord / Lyric Edits Proposed by Musicians
   songEdits: SongEditProposal[];
@@ -2078,25 +2081,41 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const savePersonalNotes: AppContextValue['savePersonalNotes'] = async (songId, notes) => {
+  /** Notes and drawings share a document: one read for both, and each leaves the other as it is. */
+  const saveOwnMarks = async (
+    songId: string,
+    patch: Partial<Pick<PersonalSongNotes, 'notes' | 'strokes'>>
+  ) => {
     if (!currentUser) return;
-    const entry: PersonalSongNotes = {
-      id: `${currentUser.uid}_${songId}`,
+    const id = `${currentUser.uid}_${songId}`;
+    const saved = personalNotes.find((e) => e.id === id);
+    const changed = {
+      ...(saved ? patch : { notes: [], ...patch }),
+      id,
       uid: currentUser.uid,
       songId,
-      notes,
       updatedAt: new Date().toISOString(),
     };
+    const entry: PersonalSongNotes = { notes: [], ...saved, ...changed };
+    const isEmpty = !entry.notes.length && !entry.strokes?.length;
     if (mode === 'firebase' && db) {
-      const ref = doc(db, 'personalNotes', entry.id);
-      await (notes.length ? setDoc(ref, entry) : deleteDoc(ref));
+      const ref = doc(db, 'personalNotes', id);
+      await (isEmpty ? deleteDoc(ref) : setDoc(ref, changed, { merge: true }));
     } else {
       setStore((prev) => {
-        const others = (prev.personalNotes || []).filter((e) => e.id !== entry.id);
-        return { ...prev, personalNotes: notes.length ? [...others, entry] : others };
+        const others = (prev.personalNotes || []).filter((e) => e.id !== id);
+        return { ...prev, personalNotes: isEmpty ? others : [...others, entry] };
       });
     }
   };
+
+  const savePersonalNotes: AppContextValue['savePersonalNotes'] = (songId, notes) =>
+    saveOwnMarks(songId, { notes });
+
+  const saveStrokes: AppContextValue['saveStrokes'] = (songId, change) =>
+    saveOwnMarks(songId, {
+      strokes: change(personalNotes.find((e) => e.songId === songId)?.strokes || []),
+    });
 
   const importSongsBatch: AppContextValue['importSongsBatch'] = async (items) => {
     const now = new Date().toISOString();
@@ -4124,6 +4143,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         songEdits,
         personalNotes,
         savePersonalNotes,
+        saveStrokes,
         proposeSongEdit,
         acceptSongEdit,
         rejectSongEdit,
