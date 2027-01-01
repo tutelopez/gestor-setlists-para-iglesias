@@ -233,8 +233,8 @@ export function toRuns(
   return stretches.flatMap(({ row, points }): StrokeRun[] => {
     const mark = marks.get(row.index);
     if (!mark) return [];
-    const margin =
-      stretches.length > 1 && points.every((p) => p.x < row.textLeft + fontSize * 0.3);
+    // Over several lines its shape matters more than the words: every row starts at the left
+    const margin = stretches.length > 1;
     const zero = margin ? row.textLeft : row.start;
     const relative = points.map((p) => ({
       x: (p.x - zero) / fontSize,

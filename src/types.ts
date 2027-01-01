@@ -113,7 +113,7 @@ export interface StrokeRun {
   anchor: string; // Words of that line, to find it again if the lyrics change
   at: number; // Place along the line that it marks, in letter sizes
   points: string; // "x,y x,y", in hundredths of a letter size from the start and middle of the line
-  margin?: boolean; // Beside the line, at its left: `points` start wherever the row starts
+  margin?: boolean; // Part of a stroke over several lines: `points` start wherever the row starts
 }
 
 /** Something drawn over the lyrics, that only the person who drew it can see. */

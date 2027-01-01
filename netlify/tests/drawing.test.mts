@@ -106,6 +106,19 @@ test('a bracket beside several lines stretches with them', () => {
   near(box(placed[0]).right, -4);
 });
 
+test('a bar over the first letters of several lines stays straight when they are cut', () => {
+  const lines = parse();
+  const rows = screen(lines, 20, 11);
+  const [first, last] = [rowOf(rows, lines, 'Santo'), rowOf(rows, lines, 'Cantaré', 2)];
+  const stroke = draw([{ x: 24, y: first.lyricY }, { x: 24, y: last.lyricY }], lines, rows);
+  for (const perRow of [8, 11, 100]) {
+    const placed = place(stroke, lines, screen(lines, 20, perRow));
+    assert.equal(placed.length, 1);
+    near(box(placed[0]).left, 24);
+    near(box(placed[0]).right, 24);
+  }
+});
+
 test('a bracket drawn beside cut lines is where it was', () => {
   const lines = parse();
   const rows = screen(lines, 20, 8);
