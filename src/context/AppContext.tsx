@@ -41,6 +41,8 @@ import {
 import { countChange, sessionsOf, withFinalSong, withSkipped } from '../lib/closing';
 import { recoveredService, recoveredSong, type BackupCopy } from '../lib/backups';
 import { guidesOf, isDirecting, liveSessionId, thisDevice, TOP, type LivePlace, type LiveSessions } from '../lib/live';
+import { pagesForComingServices, type NewSheetPage } from '../lib/sheetPages';
+import { deletePage, forgetPages, keepPages, savePage } from '../lib/sheetStore';
 import { useLiveSession } from '../lib/useLiveSession';
 import { auth, db, googleProvider, isFirebaseConfigured } from '../lib/firebase';
 import { buildSeedData, SUPERADMIN_EMAIL } from '../lib/seed';
@@ -349,6 +351,10 @@ export interface AppContextValue {
   updateSongLyrics: (songId: string, change: (lyricsChords: string) => string) => Promise<void>;
   /** Link to the version the team learns; an empty one removes it. */
   saveSongAudio: (songId: string, link: string) => Promise<void>;
+  /** The original paper of a song (see lib/sheetStore.ts). */
+  addSheetPages: (songId: string, pages: NewSheetPage[]) => Promise<void>;
+  /** Without `replacement` it is only removed. */
+  removeSheetPage: (songId: string, pageId: string, replacement?: NewSheetPage) => Promise<void>;
   importSongsBatch: (items: Array<{ title: string; artist: string; originalKey: string; tempo: SongTempo; lyricsChords: string }>) => Promise<number>;
 
   // Services / Setlists & Special Events
@@ -1203,6 +1209,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [store.rehearsalSongs]
   );
 
+  // The original sheets of the coming services are kept on the device, to open them offline
+  const comingPages = pagesForComingServices(
+    store.services,
+    store.songs,
+    currentUser?.groupIds || [],
+    toISODate(new Date())
+  ).join();
+  useEffect(() => {
+    if (mode !== 'firebase' || !dataReady || offline || !comingPages) return;
+    let stopped = false;
+    // After what the person came to see
+    const timer = setTimeout(() => {
+      keepPages(comingPages.split(','), () => stopped).catch((err) =>
+        console.warn('Hojas de los próximos servicios:', err)
+      );
+    }, 5000);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [mode, dataReady, offline, comingPages]);
+
   const songProposals = useMemo<RehearsalSong[]>(
     () => [
       ...rehearsalSongs.filter((rs) => rs.status === 'proposed' || rs.status === 'rejected'),
@@ -1656,6 +1684,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const forgetSavedData = async () => {
     if (!db) return;
     try {
+      await forgetPages();
       await terminate(db);
       await clearIndexedDbPersistence(db);
     } catch (err) {
@@ -1988,6 +2017,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       vocalists: data.vocalists ? cleanVocalists(data.vocalists) : existing?.vocalists,
       tags: data.tags ? uniqueNames(data.tags).slice(0, MAX_TAGS) : existing?.tags,
       lyricsChords: data.lyricsChords,
+      sheetPages: existing?.sheetPages,
       timesPlayed: existing ? existing.timesPlayed : 0,
       lastPlayedAt: existing?.lastPlayedAt,
       createdBy: existing ? existing.createdBy : currentUser?.uid || 'system',
@@ -2079,6 +2109,48 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         songs: prev.songs.map((s) => (s.id === songId ? { ...s, ...patch } : s)),
       }));
     }
+  };
+
+  const addSheetPages: AppContextValue['addSheetPages'] = async (songId, pages) => {
+    if (!currentUser || pages.length === 0) return;
+    const ids = pages.map((page) => page.id);
+    // First the pages: a song never points to one that was not saved
+    for (const page of pages) await savePage(page, songId, currentUser.uid);
+    const updatedAt = new Date().toISOString();
+    if (mode === 'firebase' && db) {
+      await updateDoc(doc(db, 'songs', songId), { sheetPages: arrayUnion(...ids), updatedAt });
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        songs: prev.songs.map((s) =>
+          s.id === songId ? { ...s, sheetPages: [...(s.sheetPages || []), ...ids], updatedAt } : s
+        ),
+      }));
+    }
+  };
+
+  const removeSheetPage: AppContextValue['removeSheetPage'] = async (songId, pageId, replacement) => {
+    if (!currentUser) return;
+    if (replacement) await savePage(replacement, songId, currentUser.uid);
+    const change = (pages: string[] = []) =>
+      pages.flatMap((id) => (id !== pageId ? id : replacement ? replacement.id : []));
+    const updatedAt = new Date().toISOString();
+    if (mode === 'firebase' && db) {
+      await updateDoc(doc(db, 'songs', songId), {
+        sheetPages: replacement
+          ? change(store.songs.find((s) => s.id === songId)?.sheetPages)
+          : arrayRemove(pageId),
+        updatedAt,
+      });
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        songs: prev.songs.map((s) =>
+          s.id === songId ? { ...s, sheetPages: change(s.sheetPages), updatedAt } : s
+        ),
+      }));
+    }
+    await deletePage(pageId);
   };
 
   /** Notes and drawings share a document: one read for both, and each leaves the other as it is. */
@@ -4011,9 +4083,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       await Promise.all(
         parsed.songs.map((s) => {
           // firestore.rules: whoever creates a document is its author, and that never changes
-          const createdBy =
-            store.songs.find((x) => x.id === s.id)?.createdBy ?? currentUser?.uid ?? s.createdBy;
-          return setDoc(doc(db!, 'songs', s.id), stripUndefined({ ...s, createdBy }));
+          const current = store.songs.find((x) => x.id === s.id);
+          const createdBy = current?.createdBy ?? currentUser?.uid ?? s.createdBy;
+          const sheetPages = current ? current.sheetPages : s.sheetPages;
+          return setDoc(doc(db!, 'songs', s.id), stripUndefined({ ...s, createdBy, sheetPages }));
         })
       );
       if (Array.isArray(parsed.services)) {
@@ -4088,6 +4161,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updateSongKey,
         updateSongLyrics,
         saveSongAudio,
+        addSheetPages,
+        removeSheetPage,
         importSongsBatch,
         saveServicePlan,
         saveSongOrder,

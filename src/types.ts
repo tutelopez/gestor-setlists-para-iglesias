@@ -79,6 +79,7 @@ export interface Song {
   vocalists?: SongVocalist[]; // Who sings it and in which key; the first one is the usual lead
   tags?: string[]; // Themes, e.g. "Agradecimiento"
   lyricsChords: string;
+  sheetPages?: string[]; // The original paper: ids of `songSheets`, in order
   timesPlayed: number;
   lastPlayedAt?: string;
   createdBy: string;

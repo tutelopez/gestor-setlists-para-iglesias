@@ -6,6 +6,7 @@ import {
   Edit3,
   Ellipsis,
   ExternalLink,
+  FileImage,
   Flag,
   GitPullRequest,
   Guitar,
@@ -89,6 +90,7 @@ import { VoiceDownloadSheet } from './VoiceDownloadSheet';
 import { SongLabelsSheet } from './SongLabels';
 import { LeadPill } from './SongRow';
 import { SongAudioSheet } from './SongAudioSheet';
+import { SongSheetViewer } from './SongSheet';
 import { SongOrderSheet } from './SongOrderSheet';
 
 interface SongDetailProps {
@@ -205,6 +207,7 @@ export function SongDetail({
   const [showOrderSheet, setShowOrderSheet] = useState(false);
   const [showAudioSheet, setShowAudioSheet] = useState(false);
   const [showLabelsSheet, setShowLabelsSheet] = useState(false);
+  const [showOriginal, setShowOriginal] = useState(false);
   const [closing, setClosing] = useState<'final' | 'finish' | null>(null);
   const [showWholeSong, setShowWholeSong] = useState(false);
   const [helpChord, setHelpChord] = useState<string | null>(null);
@@ -218,6 +221,7 @@ export function SongDetail({
     setShowOrderSheet(false);
     setShowAudioSheet(false);
     setShowLabelsSheet(false);
+    setShowOriginal(false);
     setShowWholeSong(false);
     setHelpChord(null);
     setBarBeats(barBeatsOf(song.id));
@@ -652,6 +656,15 @@ export function SongDetail({
   if (audio) {
     menu.push({ icon: ExternalLink, title: audioLabel(audio), href: audio.href });
   }
+  const hasOriginal = Boolean(song.sheetPages?.length);
+  if (isRepertoireSong && (hasOriginal || isAdmin)) {
+    menu.push({
+      icon: FileImage,
+      title: hasOriginal ? 'Hoja original' : 'Agregar la hoja original',
+      detail: hasOriginal ? 'La foto o el PDF de donde salió' : 'Foto o PDF, para verla en la canción',
+      run: () => setShowOriginal(true),
+    });
+  }
   if (isRepertoireSong && song.lyricsChords?.trim()) {
     menu.push({
       icon: UserRound,
@@ -1008,6 +1021,16 @@ export function SongDetail({
               <p className="muted" style={{ margin: 0 }}>
                 Esta canción aún no tiene letra cargada.
               </p>
+              {hasOriginal && (
+                <button
+                  type="button"
+                  className="btn btn-soft"
+                  style={{ marginTop: 14 }}
+                  onClick={() => setShowOriginal(true)}
+                >
+                  <FileImage size={18} /> Ver la hoja original
+                </button>
+              )}
             </div>
           )}
           {pickingNote && !usesOrder && (
@@ -1403,6 +1426,9 @@ export function SongDetail({
       )}
       {showLabelsSheet && (
         <SongLabelsSheet song={song} onClose={() => setShowLabelsSheet(false)} />
+      )}
+      {showOriginal && (
+        <SongSheetViewer song={song} canEdit={isAdmin} onClose={() => setShowOriginal(false)} />
       )}
       {showAudioSheet && (
         <SongAudioSheet

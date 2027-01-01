@@ -65,6 +65,7 @@ service cloud.firestore {
     //   - rehearsalNotes: string | null (optional, <= 2000 chars)
     //   - vocalists: list<{name, key}> | null (optional, <= 20 items, first = usual lead)
     //   - tags: list<string> | null (optional, <= 12 items)
+    //   - sheetPages: list<string> | null (optional, <= 20 items, ids of songSheets, in order)
     //   - timesPlayed: number (required, 0..100000)
     //   - lastPlayedAt: string | null (optional, ISO 8601 / YYYY-MM-DD or empty, <= 64 chars)
     //   - createdBy: string (required, immutable, 1..128 chars)
@@ -270,6 +271,15 @@ service cloud.firestore {
     //   - notes: list<{id, text, fixed, key, line, anchor}> (required, <= 200 items)
     //   - strokes: list<{id, color, width, runs}> (optional, drawings, <= 300 items)
     //   - updatedAt: string (required, ISO 8601 / YYYY-MM-DD, <= 64 chars)
+    //
+    // Collection: songSheets (a page of the original paper of a song; it never changes)
+    // Document ID: {pageId}
+    // Fields:
+    //   - id: string (required, matches doc ID, 1..128 chars)
+    //   - songId: string (required, 1..128 chars)
+    //   - image: bytes (required, a JPEG of up to 900000 bytes)
+    //   - createdBy: string (required, the leader who added it)
+    //   - createdAt: string (required, ISO 8601, <= 64 chars)
     //
     // ===============================================================
 
@@ -583,7 +593,7 @@ service cloud.firestore {
       return hasOnlyAllowedFields(data, [
                'id', 'groupId', 'title', 'artist', 'originalKey', 'preferredKey',
                'tempo', 'bpm', 'youtubeUrl', 'lyricsChords', 'rehearsalNotes',
-               'vocalists', 'tags',
+               'vocalists', 'tags', 'sheetPages',
                'timesPlayed', 'lastPlayedAt', 'createdBy', 'updatedAt'
              ]) &&
              hasRequiredFields(data, [
@@ -605,12 +615,25 @@ service cloud.firestore {
              isValidOptionalString(data, 'rehearsalNotes', 2000) &&
              isValidOptionalList(data, 'vocalists', 20) &&
              isValidOptionalList(data, 'tags', 12) &&
+             isValidOptionalList(data, 'sheetPages', 20) &&
              data.timesPlayed is number &&
              data.timesPlayed >= 0 &&
              data.timesPlayed <= 100000 &&
              isValidOptionalDateString(data, 'lastPlayedAt') &&
              isNonEmptyString(data.createdBy, 128) &&
              isValidDateOrIsoString(data.updatedAt);
+    }
+
+    function isValidSheetPage(data, docId) {
+      return hasOnlyAllowedFields(data, ['id', 'songId', 'image', 'createdBy', 'createdAt']) &&
+             hasRequiredFields(data, ['id', 'songId', 'image', 'createdBy', 'createdAt']) &&
+             isNonEmptyString(data.id, 128) &&
+             data.id == docId &&
+             isNonEmptyString(data.songId, 128) &&
+             data.image is bytes &&
+             data.image.size() > 0 &&
+             data.image.size() <= 900000 &&
+             isValidDateOrIsoString(data.createdAt);
     }
 
     function isValidService(data, docId) {
@@ -1337,6 +1360,17 @@ service cloud.firestore {
       allow create, update: if isApprovedUser() &&
                                request.resource.data.uid == request.auth.uid &&
                                isValidPersonalNotes(request.resource.data, noteId);
+    }
+
+    // 14b. Original sheets: one by one. Listing them would download hundreds of photos.
+    match /songSheets/{pageId} {
+      allow get: if isApprovedUser();
+
+      allow create: if isApprovedAdmin() &&
+                       request.resource.data.createdBy == request.auth.uid &&
+                       isValidSheetPage(request.resource.data, pageId);
+
+      allow delete: if isApprovedAdmin();
     }
 
     // 15. Invites: a leader adds musicians by email; only the superadmin adds leaders.
