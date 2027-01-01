@@ -2,6 +2,7 @@ import type { Config } from '@netlify/functions';
 import { rehearsalAfter } from '../../src/lib/dates.ts';
 import { hearsGroup, receivesLeaderNotices } from '../../src/lib/members.ts';
 import { closeForgottenServices } from '../lib/close-services.mts';
+import { queryRange, readDocument, type RawDocument } from '../lib/firestore.mts';
 import { readDevices, sendToDevices, type Device } from '../lib/push-devices.mts';
 import { warmupRecipients } from '../../src/lib/vocals.ts';
 import { noticeUrl } from '../../src/lib/whatsapp.ts';
@@ -16,6 +17,9 @@ import type { UserRole } from '../../src/types';
  *  3) 24h-before Pre-Service & Pre-Rehearsal confirmation summary (Leaders only)
  *  4) 48h-before Pending confirmation nudge (Only assigned musicians who haven't confirmed yet)
  * It also closes the services that no leader closed, without any push.
+ *
+ * Each document read counts toward the free daily quota of Firestore, 96 runs a day: a run reads
+ * only the nearby services, and the people, devices and songs once there is something to send.
  */
 
 interface ServiceAccount {
@@ -160,40 +164,30 @@ export default async () => {
   const baseFs = `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/(default)/documents`;
   const authHeader = { Authorization: `Bearer ${accessToken}` };
 
-  const [svcRes, songsRes, devices, rehCfgRes, rehSongsRes, usersRes, prefsRes] =
-    await Promise.all([
-      fetch(`${baseFs}/services?pageSize=200`, { headers: authHeader }),
-      fetch(`${baseFs}/songs?pageSize=300`, { headers: authHeader }),
-      readDevices(baseFs, authHeader).catch((err) => {
-        console.error(err);
-        return null;
-      }),
+  const nowMs = Date.now();
+  const localNow = new Date(nowMs + tzOffsetHours * 3600_000);
+  const dayFromNow = (days: number) =>
+    new Date(localNow.getTime() + days * 86400_000).toISOString().slice(0, 10);
+
+  let svcDocs: RawDocument[];
+  let rehCfgRes: Response;
+  let prefsRes: Response;
+  try {
+    // The earliest notice goes out 50 hours before, and closing looks back 24. An event of
+    // several days closes after its last one, however long ago it started.
+    const [near, ending, ...rest] = await Promise.all([
+      queryRange(sa.project_id, accessToken, 'services', 'date', dayFromNow(-2), dayFromNow(4)),
+      queryRange(sa.project_id, accessToken, 'services', 'endDate', dayFromNow(-2), dayFromNow(4)),
       fetch(`${baseFs}/rehearsalConfigs?pageSize=50`, { headers: authHeader }),
-      fetch(`${baseFs}/rehearsalSongs?pageSize=200`, { headers: authHeader }),
-      fetch(`${baseFs}/users?pageSize=300`, { headers: authHeader }),
       fetch(`${baseFs}/notificationPrefs?pageSize=50`, { headers: authHeader }),
     ]);
-
-  // Without the people or their devices, reminders would be marked as sent and reach no one.
-  // The next run tries again.
-  if (!svcRes.ok || !usersRes.ok || !devices) {
-    console.error('Failed to read data:', svcRes.status, usersRes.status);
+    svcDocs = [...new Map([...near, ...ending].map((doc) => [doc.name, doc])).values()];
+    [rehCfgRes, prefsRes] = rest;
+  } catch (err) {
+    console.error('Failed to read data:', err);
     return;
   }
 
-  const svcDocs =
-    ((await svcRes.json()) as {
-      documents?: Array<{ name: string; updateTime?: string; fields?: Record<string, any> }>;
-    })
-      .documents || [];
-  const songDocs = songsRes.ok
-    ? ((await songsRes.json()) as { documents?: Array<{ fields?: Record<string, any> }> })
-        .documents || []
-    : [];
-  const userDocs = usersRes.ok
-    ? ((await usersRes.json()) as { documents?: Array<{ fields?: Record<string, any> }> })
-        .documents || []
-    : [];
   const prefDocs = prefsRes.ok
     ? ((await prefsRes.json()) as { documents?: Array<{ fields?: Record<string, any> }> })
         .documents || []
@@ -205,47 +199,71 @@ export default async () => {
     if (gid && pd.fields) prefsByGroup.set(gid, pd.fields);
   }
 
-  const songTitles = new Map<string, string>();
-  for (const doc of songDocs) {
-    const id = strVal(doc.fields, 'id');
-    const title = strVal(doc.fields, 'title');
-    if (id && title) songTitles.set(id, title);
-  }
+  const readAudience = async () => {
+    const [usersRes, devices] = await Promise.all([
+      fetch(`${baseFs}/users?pageSize=300`, { headers: authHeader }),
+      readDevices(baseFs, authHeader),
+    ]);
+    if (!usersRes.ok) throw new Error(`Users error: ${usersRes.status}`);
+    const userDocs =
+      ((await usersRes.json()) as { documents?: Array<{ fields?: Record<string, any> }> })
+        .documents || [];
+    const approvedUsers = userDocs
+      .map((u) => ({
+        uid: strVal(u.fields, 'uid'),
+        displayName: strVal(u.fields, 'displayName'),
+        role: (strVal(u.fields, 'role') || 'musician') as UserRole,
+        status: strVal(u.fields, 'status'),
+        instrument: strVal(u.fields, 'instrument'),
+        groupIds: strListVal(u.fields, 'groupIds'),
+      }))
+      .filter((u) => u.uid && u.status === 'approved');
 
-  const approvedUsers = userDocs
-    .map((u) => ({
-      uid: strVal(u.fields, 'uid'),
-      displayName: strVal(u.fields, 'displayName'),
-      role: (strVal(u.fields, 'role') || 'musician') as UserRole,
-      status: strVal(u.fields, 'status'),
-      instrument: strVal(u.fields, 'instrument'),
-      groupIds: strListVal(u.fields, 'groupIds'),
-    }))
-    .filter((u) => u.uid && u.status === 'approved');
-
-  const devicesOf = (uids: string[]): Device[] => {
-    const set = new Set(uids);
-    // Everything sent from here is a reminder, which a silenced device does not want
-    return devices.filter((d) => set.has(d.uid) && !d.muted);
+    const devicesOf = (uids: string[]): Device[] => {
+      const set = new Set(uids);
+      // Everything sent from here is a reminder, which a silenced device does not want
+      return devices.filter((d) => set.has(d.uid) && !d.muted);
+    };
+    return {
+      approvedUsers,
+      devicesOf,
+      leaderDevices: (groupId: string): Device[] =>
+        devicesOf(
+          approvedUsers.filter((u) => receivesLeaderNotices(u, groupId || 'all')).map((u) => u.uid)
+        ),
+      // Who is in a group is in the profiles. The group saved with a device is only the one that
+      // was open when its notifications were turned on.
+      groupDevices: (groupId: string): Device[] =>
+        devicesOf(
+          approvedUsers.filter((u) => hearsGroup(u, groupId || 'all')).map((u) => u.uid)
+        ),
+    };
   };
+  let audienceRead: Promise<Awaited<ReturnType<typeof readAudience>> | null> | undefined;
+  /** The people and their devices, read once per run and only if something is due. */
+  const audience = () =>
+    (audienceRead ??= readAudience().catch((err) => {
+      console.error('Failed to read the people or their devices:', err);
+      return null;
+    }));
 
-  const leaderDevices = (groupId: string): Device[] =>
-    devicesOf(
-      approvedUsers.filter((u) => receivesLeaderNotices(u, groupId || 'all')).map((u) => u.uid)
+  const songTitles = new Map<string, string>();
+  const readTitles = async (ids: string[]) => {
+    const missing = [...new Set(ids)].filter((id) => id && !songTitles.has(id));
+    await Promise.all(
+      missing.map(async (id) => {
+        const song = await readDocument(
+          sa.project_id,
+          accessToken,
+          `songs/${encodeURIComponent(id)}`
+        ).catch((err) => console.error(err)); // The reminder goes out without that title
+        if (song?.title) songTitles.set(id, String(song.title));
+      })
     );
-
-  // Who is in a group is in the profiles. The group saved with a device is only the one that
-  // was open when its notifications were turned on.
-  const groupDevices = (groupId: string): Device[] =>
-    devicesOf(
-      approvedUsers.filter((u) => hearsGroup(u, groupId || 'all')).map((u) => u.uid)
-    );
+  };
 
   const notify = (to: Device[], title: string, body: string, serviceId?: string) =>
     sendToDevices(sa.project_id, authHeader, to, { title, body, link: noticeUrl(serviceId) });
-
-  const nowMs = Date.now();
-  const localNow = new Date(nowMs + tzOffsetHours * 3600_000);
 
   await closeForgottenServices(
     sa.project_id,
@@ -284,6 +302,9 @@ export default async () => {
       const itemsArr =
         (f.items?.arrayValue?.values as Array<{ mapValue?: { fields?: Record<string, any> } }>) ||
         [];
+      const people = await audience();
+      if (!people) return; // Marked as sent, it would reach no one: the next run tries again
+      await readTitles(itemsArr.map((item) => strVal(item.mapValue?.fields, 'songId')));
       const setlistPreview = itemsArr
         .map((item) => {
           const sid = strVal(item.mapValue?.fields, 'songId');
@@ -300,7 +321,7 @@ export default async () => {
         ? `Setlist: ${setlistPreview}`
         : 'Prepárate para el servicio. Abre la app para ver los acordes y servidores.';
 
-      await notify(groupDevices(groupId), notifTitle, notifBody, serviceId);
+      await notify(people.groupDevices(groupId), notifTitle, notifBody, serviceId);
 
       const nowIso = new Date().toISOString();
       const notifId = `auto-${Date.now().toString(36)}`;
@@ -341,6 +362,8 @@ export default async () => {
         key: strVal(item.mapValue?.fields, 'key'),
         leadVocal: strVal(item.mapValue?.fields, 'leadVocal'),
       }));
+      const people = await audience();
+      if (!people) return;
       const singers = warmupRecipients(
         {
           crew: Object.fromEntries(
@@ -351,10 +374,13 @@ export default async () => {
           ),
           leadVocals: items.map((i) => i.leadVocal).filter(Boolean),
         },
-        approvedUsers.filter((u) => u.groupIds.length === 0 || u.groupIds.includes(groupId))
+        people.approvedUsers.filter(
+          (u) => u.groupIds.length === 0 || u.groupIds.includes(groupId)
+        )
       ).map((u) => u.uid);
 
       if (singers.length > 0) {
+        await readTitles(items.filter((i) => i.leadVocal).map((i) => i.songId));
         const leads = items
           .filter((i) => i.leadVocal && songTitles.has(i.songId))
           .map((i) => `${i.leadVocal}: ${songTitles.get(i.songId)} (${i.key})`)
@@ -365,7 +391,7 @@ export default async () => {
           leads ? ` ${leads}` : ''
         }`.slice(0, 600);
 
-        await notify(devicesOf(singers), notifTitle, notifBody, serviceId);
+        await notify(people.devicesOf(singers), notifTitle, notifBody, serviceId);
 
         const nowIso = new Date().toISOString();
         const notifId = `voz-${Date.now().toString(36)}`;
@@ -409,6 +435,8 @@ export default async () => {
         .filter((x) => x.person && x.person !== '—');
 
       if (assignedRoles.length > 0) {
+        const people = await audience();
+        if (!people) return;
         let confirmed = 0;
         let declined = 0;
         let pending = 0;
@@ -422,7 +450,7 @@ export default async () => {
         const notifTitle = `Resumen de equipo para mañana (${title})`;
         const notifBody = `Estado de servidores: ${confirmed} confirmados, ${declined} no pueden y ${pending} sin responder.`;
 
-        await notify(leaderDevices(groupId), notifTitle, notifBody, serviceId);
+        await notify(people.leaderDevices(groupId), notifTitle, notifBody, serviceId);
 
         const nowIso = new Date().toISOString();
         const notifId = `lsum-${Date.now().toString(36)}`;
@@ -467,10 +495,12 @@ export default async () => {
         }))
         .filter((x) => x.person && x.person !== '—' && x.status === 'pending');
 
+      const people = await audience();
+      if (!people) return;
       const matchedUids = new Set<string>();
       for (const ur of unconfirmedRoles) {
         const lowerPerson = ur.person.toLowerCase();
-        for (const u of approvedUsers) {
+        for (const u of people.approvedUsers) {
           const firstName = u.displayName.toLowerCase().split(' ')[0];
           if (
             (firstName && lowerPerson.includes(firstName)) ||
@@ -491,7 +521,7 @@ export default async () => {
         const notifBody =
           'Estás asignado para servir este fin de semana y aún no confirmaste. Abre la app y toca Sí, voy o No puedo.';
 
-        await notify(devicesOf(targetUidList), notifTitle, notifBody, serviceId);
+        await notify(people.devicesOf(targetUidList), notifTitle, notifBody, serviceId);
 
         const notifId = `nudg-${Date.now().toString(36)}`;
         await fetch(`${baseFs}/notifications?documentId=${notifId}`, {
@@ -528,10 +558,6 @@ export default async () => {
     ? ((await rehCfgRes.json()) as {
         documents?: Array<{ name: string; fields?: Record<string, any> }>;
       }).documents || []
-    : [];
-  const rehSongDocs = rehSongsRes.ok
-    ? ((await rehSongsRes.json()) as { documents?: Array<{ fields?: Record<string, any> }> })
-        .documents || []
     : [];
 
   const localY = localNow.getUTCFullYear();
@@ -582,6 +608,16 @@ export default async () => {
         if (startMs) {
           const minsUntil = (startMs - nowMs) / 60000;
           if (minsUntil >= 0 && minsUntil <= 135) {
+            const people = await audience();
+            if (!people) return;
+            const rehSongsRes = await fetch(`${baseFs}/rehearsalSongs?pageSize=200`, {
+              headers: authHeader,
+            });
+            const rehSongDocs = rehSongsRes.ok
+              ? ((await rehSongsRes.json()) as {
+                  documents?: Array<{ fields?: Record<string, any> }>;
+                }).documents || []
+              : [];
             // Songs left for a later rehearsal are not for today
             const following = rehearsalAfter(
               (effectiveDate === overrideNewDate && overrideOrigDate) || effectiveDate,
@@ -604,7 +640,7 @@ export default async () => {
                 ? `Recuerda no faltar hoy. Canción nueva para estudiar en casa y traer aprendida: ${newSongsToStudy.join(', ')}.`
                 : `Hoy tenemos ensayo de alabanza a las ${effectiveTime} hs. ¡No faltes, te esperamos puntual!`;
 
-            await notify(groupDevices(groupId), notifTitle, notifBody);
+            await notify(people.groupDevices(groupId), notifTitle, notifBody);
 
             const nowIso = new Date().toISOString();
             const notifId = `reh-${Date.now().toString(36)}`;
@@ -650,6 +686,8 @@ export default async () => {
         if (startMs) {
           const minsUntil = (startMs - nowMs) / 60000;
           if (minsUntil >= 960 && minsUntil <= 1560) {
+            const people = await audience();
+            if (!people) return;
             const attDate = strVal(f, 'attendanceDate');
             const attMap = attDate === tomorrowRehDate ? mapFields(f, 'attendance') : {};
             let going = 0;
@@ -665,7 +703,7 @@ export default async () => {
             const notifTitle = `Resumen de ensayo para mañana (${tomorrowRehTime} hs)`;
             const notifBody = `Asistencia confirmada hasta ahora: ${going} van, ${late} llegan tarde y ${cant} no pueden.`;
 
-            await notify(leaderDevices(groupId), notifTitle, notifBody);
+            await notify(people.leaderDevices(groupId), notifTitle, notifBody);
 
             const nowIso = new Date().toISOString();
             const notifId = `rsum-${Date.now().toString(36)}`;

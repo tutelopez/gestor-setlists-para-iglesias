@@ -102,3 +102,38 @@ export async function readDocument(
   if (!res.ok) throw new Error(`Reading ${path.split('/')[0]}: ${res.status}`);
   return toPlainObject(((await res.json()) as { fields?: Fields }).fields);
 }
+
+export interface RawDocument {
+  name: string;
+  updateTime?: string;
+  fields?: Fields;
+}
+
+/** The documents whose text field is between two values. Only those count as reads. */
+export async function queryRange(
+  projectId: string,
+  token: string,
+  collection: string,
+  field: string,
+  from: string,
+  to?: string
+): Promise<RawDocument[]> {
+  const limit = (op: string, value: string) => ({
+    fieldFilter: { field: { fieldPath: field }, op, value: { stringValue: value } },
+  });
+  const filters = [limit('GREATER_THAN_OR_EQUAL', from)];
+  if (to) filters.push(limit('LESS_THAN_OR_EQUAL', to));
+  const res = await fetch(`${documentsUrl(projectId)}:runQuery`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId: collection }],
+        where: { compositeFilter: { op: 'AND', filters } },
+      },
+    }),
+  });
+  if (!res.ok) throw new Error(`Querying ${collection}: ${res.status}`);
+  const rows = (await res.json()) as { document?: RawDocument }[];
+  return rows.flatMap((row) => row.document || []);
+}

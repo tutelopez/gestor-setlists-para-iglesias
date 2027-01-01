@@ -92,8 +92,9 @@ async function runScheduler(plan: any, now: Date, sessions: any[] = []) {
       commits.push(JSON.parse(String(init?.body)).writes);
       return Response.json({});
     }
-    const docs = url.includes('/songs?') ? [{ id: 'a' }] : sessions;
-    return Response.json({ documents: docs.map((d) => ({ fields: fields(d) })) });
+    if (url.endsWith('/songs/a')) return Response.json({ fields: fields({ id: 'a' }) });
+    if (url.includes('/songs')) return new Response(null, { status: 404 });
+    return Response.json({ documents: sessions.map((d) => ({ fields: fields(d) })) });
   }) as typeof fetch;
   await closeForgottenServices(
     'p',
