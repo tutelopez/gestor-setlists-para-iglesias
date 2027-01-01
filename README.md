@@ -54,6 +54,9 @@ Desarrollada inicialmente para **Iglesia Puerta del Cielo (IPC)** y estructurada
 - **Resaltado de acordes con bajo invertido (slash chords)**: en acordes tipo `A/C#` o `D/F#`, la nota del bajo (`/C#`, `/F#`) se destaca en **verde esmeralda** (`--bass`) para lectura rápida del bajista.
 - **Calculadora de Capo local** para guitarra sin alterar la tonalidad de la banda.
 - **Notas dentro de la letra**: el líder las agrega desde el Atril (`⋯` → *Notas en la letra*) tocando la línea donde van. Se guardan en `lyricsChords` como una línea `{nota: Hacer arreglo A-B-C}`, así que viajan con la canción (vivo, sin conexión, propuestas, impresión y respaldo) sin cambios en las reglas. Sus acordes cambian con el tono, salvo en `{nota fija: ...}`. Los músicos las proponen con **Proponer un arreglo** → *Insertar nota*.
+- **Hoja original** (`SongSheet.tsx`, `lib/sheetStore.ts`): la foto o el PDF del papel, dentro de la canción. Se abre desde `⋯`, con zoom; el líder la agrega, gira o quita, y al editar la canción la ve al lado de la letra. Cada página se achica en el dispositivo a un JPEG de 1600 px (unos 170 KB). `pdfjs-dist` pasa los PDF a imagen y solo se descarga al agregar uno.
+  - Están en Firestore porque Cloud Storage exige el plan Blaze. Cada dispositivo lee cada página una sola vez y la guarda en IndexedDB (`ipc-hojas`); las de los servicios de los próximos 10 días se descargan solas, para tenerlas sin conexión.
+  - Las copias automáticas no incluyen las imágenes. Al eliminar una canción sus páginas quedan, para que vuelvan si se la recupera.
 - **Metrónomo visual + Tap Tempo + clic de audio opcional (Web Audio API)**.
 - **Contar entrada** (`useCountIn.ts`): un compás contado en voz alta y en pantalla antes de empezar. Cae en los pulsos del reloj compartido (`sharedClock.ts`), así que sigue a tiempo con la luz de los demás dispositivos. La cuenta es de cada dispositivo; los tiempos del compás se guardan en el dispositivo por canción.
 - **Dar el tono**: tocar la nota del tono en el Atril hace sonar la tónica del tono elegido (`sound.ts`), sin contar el capo.
@@ -189,7 +192,7 @@ Combina **notificaciones en la campana en tiempo real** (`notifications/{notifId
 
 ## Modelo de Datos en Cloud Firestore
 
-Existen **15 colecciones** protegidas por `firestore.rules` (todas con default-deny en `/{document=**}`):
+Existen **16 colecciones** protegidas por `firestore.rules` (todas con default-deny en `/{document=**}`):
 
 1. `users/{uid}` — Perfil, `role` (`superadmin | admin | musician`), `status` (`approved | pending | rejected`), `instrument`, `groupIds`, `requestedGroupId`.
 2. `groups/{groupId}` — Grupos de alabanza (`adminId`, `memberIds`, límite de 3 por admin).
@@ -206,6 +209,7 @@ Existen **15 colecciones** protegidas por `firestore.rules` (todas con default-d
 13. `notificationPrefs/{groupId}` — Preferencias del grupo para los 12 avisos automáticos + `quietHoursEnabled`, `quietStart`, `quietEnd`.
 14. `unavailability/{entryId}` — Fechas en que un integrante no puede servir (`uid`, `startDate`, `endDate`, `reason`). Solo las leen esa persona y los líderes: un músico debe consultar con `where('uid', '==', suUid)`.
 15. `personalNotes/{uid}_{songId}` — Notas personales sobre una canción (`uid`, `songId`, `notes: [{ id, text, fixed, key, line, anchor }]`). Solo las lee y escribe su autor, ni siquiera los líderes; por eso no entran en el respaldo JSON. `anchor` son las palabras de la línea, para volver a encontrarla si cambia la letra (`src/lib/personalNotes.ts`).
+16. `songSheets/{pageId}` — Una página de la hoja original de una canción (`songId`, `image` en bytes JPEG, `createdBy`, `createdAt`). No cambia nunca: girarla crea otra. El orden está en `songs.sheetPages`. Solo se leen de a una.
 
 ---
 

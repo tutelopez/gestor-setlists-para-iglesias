@@ -9,7 +9,7 @@ export interface BackupCopy {
 }
 
 /** They change on their own, so a difference in them is not something to recover. */
-const SONG_OWN = ['timesPlayed', 'lastPlayedAt', 'createdBy', 'updatedAt'];
+const SONG_OWN = ['timesPlayed', 'lastPlayedAt', 'sheetPages', 'createdBy', 'updatedAt'];
 const SERVICE_OWN = [
   'crewConfirmations',
   'reminderSentAt',
@@ -116,6 +116,9 @@ export function recoveredSong(saved: Song, current: Song | undefined, uid: strin
     ...saved,
     timesPlayed: current?.timesPlayed ?? saved.timesPlayed,
     lastPlayedAt: current ? current.lastPlayedAt : saved.lastPlayedAt,
+    // The copies don't have the pages. A deleted song keeps its own; one that is still here may have
+    // lost some since, so what counts is what it has today
+    sheetPages: current ? current.sheetPages : saved.sheetPages,
     // firestore.rules: a new document belongs to who creates it, and that never changes
     createdBy: current?.createdBy ?? uid,
     updatedAt: new Date().toISOString(),

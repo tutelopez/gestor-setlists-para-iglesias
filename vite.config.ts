@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
@@ -53,8 +53,41 @@ function voiceWorker(): Plugin {
   };
 }
 
+/**
+ * What the PDF reader looks for by name while it reads: the letters of a PDF that doesn't carry its
+ * own, and the decoders of some scanners. The page's headers don't allow WebAssembly, so only the
+ * JavaScript version of those is included.
+ */
+function pdfFiles(): Plugin {
+  const fonts = 'node_modules/pdfjs-dist/standard_fonts/';
+  const decoders = 'node_modules/pdfjs-dist/wasm/';
+  const files = new Map([
+    ...readdirSync(fonts).map((name) => [`/pdf/${name}`, fonts + name] as const),
+    ...readdirSync(decoders)
+      .filter((name) => name.endsWith('_nowasm_fallback.js') || name.startsWith('LICENSE'))
+      .map((name) => [`/pdf/${name}`, decoders + name] as const),
+  ]);
+  return {
+    name: 'pdf-files',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const file = files.get(req.url?.split('?')[0] || '');
+        if (!file) return next();
+        if (file.endsWith('.js')) res.setHeader('Content-Type', 'text/javascript');
+        res.end(readFileSync(file));
+      });
+    },
+    generateBundle() {
+      for (const [path, file] of files) {
+        this.emitFile({ type: 'asset', fileName: path.slice(1), source: readFileSync(file) });
+      }
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), voiceWorker()],
+  plugins: [react(), voiceWorker(), pdfFiles()],
+  worker: { format: 'es' },
   build: {
     target: 'esnext',
   },

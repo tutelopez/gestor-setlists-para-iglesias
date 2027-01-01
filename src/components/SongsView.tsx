@@ -27,6 +27,8 @@ import { findVocalist, joinTags, normalizeText } from '../lib/vocals';
 import { ProposalsView } from './ProposalsView';
 import { Sheet } from './Sheet';
 import { SongSearch } from './SongSearch';
+import { AddSheetPages, SheetPages, useSongSheet } from './SongSheet';
+import type { NewSheetPage } from '../lib/sheetPages';
 import { SongLabelFields, useLabelOptions } from './SongLabels';
 import { LeadPill, SongRow, type OpenSong } from './SongRow';
 import { MUSICAL_KEYS, type Song, type SongTempo, type SongVocalist } from '../types';
@@ -60,6 +62,7 @@ export function SongsView({
     songProposals,
     songEdits,
     saveSong,
+    addSheetPages,
     showToast,
   } = useApp();
   const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'superadmin';
@@ -81,9 +84,22 @@ export function SongsView({
   const [vocalists, setVocalists] = useState<SongVocalist[]>([]);
   const [tags, setTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState('');
+  // A new song has no place to save its pages until it is saved
+  const [newPages, setNewPages] = useState<NewSheetPage[]>([]);
+  const saved = useSongSheet(editId);
+  const original = editId
+    ? saved
+    : {
+        pages: newPages.map((page) => page.id),
+        add: (added: NewSheetPage[]) => setNewPages((prev) => [...prev, ...added]),
+        turn: (id: string, turned: NewSheetPage) =>
+          setNewPages((prev) => prev.map((page) => (page.id === id ? turned : page))),
+        remove: (id: string) => setNewPages((prev) => prev.filter((page) => page.id !== id)),
+      };
 
   // Each opening starts the search again
   const [formOpen, setFormOpen] = useState(0);
+  const [sheetShown, setSheetShown] = useState(false);
   const [saving, runSave] = useBusy();
 
   const openModal = (song?: Song) => {
@@ -113,7 +129,9 @@ export function SongsView({
       setTags([]);
     }
     setTagInput('');
+    setNewPages([]);
     setFormOpen((n) => n + 1);
+    setSheetShown(true);
     dialogRef.current?.showModal();
   };
 
@@ -198,19 +216,26 @@ export function SongsView({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
-    await runSave(() => saveSong({
-      id: editId,
-      title,
-      artist: artist || 'Desconocido',
-      originalKey,
-      tempo,
-      bpm: bpm ? Number(bpm) : undefined,
-      youtubeUrl,
-      rehearsalNotes,
-      lyricsChords,
-      vocalists,
-      tags: joinTags(tags, tagInput),
-    }));
+    await runSave(async () => {
+      const song = await saveSong({
+        id: editId,
+        title,
+        artist: artist || 'Desconocido',
+        originalKey,
+        tempo,
+        bpm: bpm ? Number(bpm) : undefined,
+        youtubeUrl,
+        rehearsalNotes,
+        lyricsChords,
+        vocalists,
+        tags: joinTags(tags, tagInput),
+      });
+      try {
+        await addSheetPages(song.id, newPages);
+      } catch {
+        showToast('La canción se guardó, pero la hoja no. Agrégala de nuevo.', 'err');
+      }
+    });
     closeModal();
   };
 
@@ -444,7 +469,12 @@ export function SongsView({
       )}
 
       {/* Bottom Sheet: Create / Edit Song */}
-      <dialog ref={dialogRef} aria-labelledby="song-modal-title">
+      <dialog
+        ref={dialogRef}
+        aria-labelledby="song-modal-title"
+        className={original.pages.length > 0 ? 'with-original' : undefined}
+        onClose={() => setSheetShown(false)}
+      >
         <div className="sheet-handle" />
         <div className="stack">
           <div className="row-between">
@@ -612,15 +642,39 @@ export function SongsView({
                   </button>
                 </div>
               </div>
-              <textarea
-                id="s-lyrics"
-                className="mono-input"
-                rows={8}
-                placeholder={`[Coro]\nA              E/G#\nAl que está sentado en el trono`}
-                value={lyricsChords}
-                onChange={(e) => setLyricsChords(e.target.value)}
-              />
+              <div className="beside-original">
+                {sheetShown && original.pages.length > 0 && (
+                  <SheetPages
+                    key={formOpen}
+                    pages={original.pages}
+                    fresh={newPages}
+                    tools={<AddSheetPages count={original.pages.length} onAdd={original.add} />}
+                    onTurn={original.turn}
+                    onRemove={original.remove}
+                  />
+                )}
+                <textarea
+                  id="s-lyrics"
+                  className="mono-input"
+                  rows={8}
+                  placeholder={`[Coro]\nA              E/G#\nAl que está sentado en el trono`}
+                  value={lyricsChords}
+                  onChange={(e) => setLyricsChords(e.target.value)}
+                />
+              </div>
             </div>
+
+            {original.pages.length === 0 && (
+              <div className="field" role="group" aria-label="Hoja original">
+                <strong>Hoja original (opcional)</strong>
+                <span className="muted" style={{ fontSize: '0.9375rem' }}>
+                  Agrega la foto o el PDF para copiar la letra con la hoja a la vista.
+                </span>
+                <div className="row-wrap">
+                  <AddSheetPages key={formOpen} count={0} onAdd={original.add} />
+                </div>
+              </div>
+            )}
 
             {lyricsChords.trim() && (
               <div
