@@ -1779,6 +1779,21 @@ dialog[open]:where(:not([data-closing]))::backdrop {
   font-weight: 800;
 }
 
+/* The key is also the button that gives the tone */
+.stepper .tone-btn {
+  width: auto;
+  flex-direction: column;
+  gap: 1px;
+  padding: 0 4px;
+  background: none;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.tone-btn svg {
+  color: var(--accent-text);
+}
+
 .chord-sheet {
   font-family: var(--font-mono);
   line-height: 1.6;
@@ -2357,6 +2372,145 @@ dialog[open]:where(:not([data-closing]))::backdrop {
   height: 18px;
   margin: 0 6px;
   flex-shrink: 0;
+}
+
+/* The count before a song, seen from a music stand */
+.count-in {
+  position: fixed;
+  top: 42%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: min(300px, calc(100vw - 48px));
+  padding: 20px;
+  border: none;
+  border-radius: var(--radius-lg);
+  background: var(--accent);
+  color: var(--accent-on);
+  font: inherit;
+  font-weight: 600;
+  text-align: center;
+  box-shadow: var(--shadow-md);
+  cursor: pointer;
+}
+
+.count-in strong {
+  font-size: 8.5rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.count-in small {
+  font-size: 0.9rem;
+}
+
+/* How each chord is played */
+.chord-choices {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.chord-choices .chip {
+  flex-shrink: 0;
+}
+
+.chord-help {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 20px;
+}
+
+.chord-help h3,
+.chord-help p {
+  margin: 0 0 6px;
+}
+
+.chord-name {
+  color: var(--chord);
+}
+
+.guitar-diagram,
+.piano-diagram {
+  display: block;
+  width: 100%;
+}
+
+.guitar-diagram {
+  max-width: 190px;
+}
+
+.piano-diagram {
+  max-width: 380px;
+  margin-bottom: 6px;
+}
+
+.guitar-diagram .wire,
+.guitar-diagram .nut {
+  stroke: var(--border-strong);
+  stroke-width: 1.5;
+}
+
+.guitar-diagram .nut {
+  stroke: var(--text);
+  stroke-width: 5;
+}
+
+.guitar-diagram .finger {
+  fill: var(--accent);
+}
+
+.guitar-diagram .barre {
+  stroke: var(--accent);
+  stroke-width: 19;
+  stroke-linecap: round;
+}
+
+.guitar-diagram .open-string,
+.guitar-diagram .silent-string {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 2;
+}
+
+.guitar-diagram .fret-number,
+.piano-diagram .key-name {
+  fill: var(--text);
+  font-size: 15px;
+  font-weight: 700;
+  text-anchor: middle;
+}
+
+.guitar-diagram .fret-number {
+  dominant-baseline: central;
+}
+
+/* A piano is black and white in both themes */
+.piano-diagram .key {
+  stroke: #15161a;
+  fill: #ffffff;
+}
+
+.piano-diagram .key.black {
+  fill: #15161a;
+}
+
+.piano-diagram .key.on {
+  fill: var(--accent);
+}
+
+.piano-diagram .key.bass {
+  fill: #7be0a4;
+}
+
+.piano-diagram .key-name {
+  fill: #15161a;
+  font-size: 11px;
 }
 
 /* Auth Onboarding Screen */

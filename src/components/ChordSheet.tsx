@@ -1,7 +1,7 @@
 import { StickyNote, UserRound } from 'lucide-react';
-import type { KeyboardEvent } from 'react';
+import type { KeyboardEvent, MouseEvent } from 'react';
 import { splitPair } from '../lib/chordPairs';
-import { isChordToken, splitNoteChords, type ParsedLine, type SongNote } from '../lib/chords';
+import { chordsIn, cleanChord, isChordToken, splitNoteChords, type ParsedLine, type SongNote } from '../lib/chords';
 
 export function renderChordToken(token: string, keyPrefix: string) {
   if (!isChordToken(token)) return token;
@@ -24,7 +24,37 @@ export function renderChordToken(token: string, keyPrefix: string) {
 function renderChords(text: string, keyPrefix: string) {
   return text
     .split(/(\s+)/)
-    .map((part, idx) => (part.trim() ? renderChordToken(part, `${keyPrefix}-${idx}`) : part));
+    // "C-G-Am" are three chords
+    .flatMap((part) =>
+      isChordToken(part) || !chordsIn(part).length ? part : part.split(/([-–—|,>]+)/)
+    )
+    .map((part, idx) =>
+      isChordToken(part) ? (
+        <span key={`${keyPrefix}-${idx}`} data-chord={cleanChord(part)}>
+          {renderChordToken(part, `${keyPrefix}-${idx}`)}
+        </span>
+      ) : (
+        part
+      )
+    );
+}
+
+/** How far from a chord a finger still means that chord, and not the lyric under it. */
+const NEAR_X = 16;
+const NEAR_Y = 7;
+
+function chordNear(sheet: HTMLElement, x: number, y: number): string | undefined {
+  let found: string | undefined;
+  let nearest = Infinity;
+  for (const el of sheet.querySelectorAll<HTMLElement>('[data-chord]')) {
+    const box = el.getBoundingClientRect();
+    const dx = Math.max(box.left - x, 0, x - box.right);
+    const dy = Math.max(box.top - y, 0, y - box.bottom);
+    if (dx > NEAR_X || dy > NEAR_Y || dx + dy >= nearest) continue;
+    nearest = dx + dy;
+    found = el.dataset.chord;
+  }
+  return found;
 }
 
 function NoteLine({ note, personal }: { note: SongNote; personal: boolean }) {
@@ -69,11 +99,13 @@ interface ChordSheetProps {
   columns?: number;
   /** Makes every line a button, to choose where a note goes or which one to change. */
   onPickLine?: (line: ParsedLine) => void;
+  /** Tells which chord was tapped. The same can be done from a button, for who uses a keyboard. */
+  onPickChord?: (chord: string) => void;
   /** The line being sung, when the sheet follows the voice. */
   currentLine?: number | null;
 }
 
-export function ChordSheet({ lines, fontSize = 15, twoColumns = false, columns, onPickLine, currentLine }: ChordSheetProps) {
+export function ChordSheet({ lines, fontSize = 15, twoColumns = false, columns, onPickLine, onPickChord, currentLine }: ChordSheetProps) {
   const pickProps = (idx: number) => {
     const line = lines[idx];
     if (!onPickLine || line.type === 'blank' || line.source < 0) return {};
@@ -91,8 +123,13 @@ export function ChordSheet({ lines, fontSize = 15, twoColumns = false, columns, 
       },
     };
   };
+  const pickChord = (e: MouseEvent<HTMLElement>) => {
+    const chord = chordNear(e.currentTarget, e.clientX, e.clientY);
+    if (chord) onPickChord?.(chord);
+  };
   return (
     <pre
+      onClick={onPickChord && !onPickLine ? pickChord : undefined}
       className={`chord-sheet ${columns ? 'fitted' : twoColumns ? 'two-col' : ''} ${onPickLine ? 'picking' : ''}`}
       style={{ fontSize, columnCount: columns }}
     >

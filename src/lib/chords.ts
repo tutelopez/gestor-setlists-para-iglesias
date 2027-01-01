@@ -41,6 +41,12 @@ function cleanCharacters(text: string): string {
     .replace(/♭/g, 'b');
 }
 
+/** The chord without what surrounds it in the sheet: "(Am)" is "Am", and "Bm7(b5)" stays whole. */
+export function cleanChord(token: string): string {
+  const clean = token.trim().replace(/^[\[(|]+|[\])|,.;:]+$/g, '');
+  return clean.includes('(') && !clean.includes(')') ? `${clean})` : clean;
+}
+
 export function isChordToken(token: string): boolean {
   const clean = token.trim().replace(/^[\[(|]+|[\])|,.;:]+$/g, '');
   if (!clean || clean.length > 14) return false;
@@ -48,7 +54,7 @@ export function isChordToken(token: string): boolean {
 }
 
 /** The chords in one word of a chord line: "C-G-Am" has three; empty when it is not only chords. */
-function chordsIn(token: string): string[] {
+export function chordsIn(token: string): string[] {
   if (isChordToken(token)) return [token];
   const parts = token.split(/[-–—|,>]+/).filter(Boolean);
   return parts.length > 0 && parts.every(isChordToken) ? parts : [];
@@ -262,6 +268,14 @@ export function parseAndTransposeLyrics(rawText: string, semitones: number, targ
       .split('\n')
       .map((line) => ({ ...parseLine(line), source }))
   );
+}
+
+/** Every chord of the sheet once, in the order in which they appear. */
+export function chordsOf(lines: ParsedLine[]): string[] {
+  const names = lines
+    .filter((line) => line.type === 'chord')
+    .flatMap((line) => line.text.trim().split(/\s+/).flatMap(chordsIn).map(cleanChord));
+  return [...new Set(names)];
 }
 
 // Diatonic chord sets for key estimation

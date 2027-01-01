@@ -8,6 +8,7 @@ import {
   ExternalLink,
   Flag,
   GitPullRequest,
+  Guitar,
   Headphones,
   ListMusic,
   ListOrdered,
@@ -26,6 +27,7 @@ import {
   Sparkles,
   StickyNote,
   Tag,
+  Timer,
   Trash2,
   UserRound,
   Volume2,
@@ -38,6 +40,7 @@ import { useApp } from '../context/AppContext';
 import { BusyButton, Spinner } from './Busy';
 import {
   analyzeSong,
+  chordsOf,
   cleanPastedChordSheet,
   getSemitoneDiff,
   insertNote,
@@ -51,6 +54,9 @@ import {
 } from '../lib/chords';
 import { isUnderway } from '../lib/service';
 import { audioLabel, hasVersion, parseReferenceAudio } from '../lib/audio';
+import { BAR_BEATS, barBeatsOf, saveBarBeats } from '../lib/countIn';
+import { giveTone, playClick, soundReady } from '../lib/sound';
+import { useCountIn } from '../lib/useCountIn';
 import { useBackLayer } from '../lib/useBackLayer';
 import { useScreenOn } from '../lib/useScreenOn';
 import { useLiveLyrics } from '../lib/useLiveLyrics';
@@ -69,6 +75,7 @@ import {
   type PersonalNote,
   type Song,
 } from '../types';
+import { ChordHelpSheet } from './ChordHelpSheet';
 import { ChordSheet, renderChordToken } from './ChordSheet';
 import { DrawingBar, FIRST_PEN, SheetDrawing, type Pen } from './SheetDrawing';
 import { FollowSheet, GUIDE_NAMES, LiveSections, type LyricsMode } from './LiveControls';
@@ -200,6 +207,8 @@ export function SongDetail({
   const [showLabelsSheet, setShowLabelsSheet] = useState(false);
   const [closing, setClosing] = useState<'final' | 'finish' | null>(null);
   const [showWholeSong, setShowWholeSong] = useState(false);
+  const [helpChord, setHelpChord] = useState<string | null>(null);
+  const [barBeats, setBarBeats] = useState(() => barBeatsOf(song.id));
   const [noteSongId, setNoteSongId] = useState(song.id);
   if (noteSongId !== song.id) {
     setNoteSongId(song.id);
@@ -210,6 +219,8 @@ export function SongDetail({
     setShowAudioSheet(false);
     setShowLabelsSheet(false);
     setShowWholeSong(false);
+    setHelpChord(null);
+    setBarBeats(barBeatsOf(song.id));
   }
 
   // Visual Metronome + Tap Tempo
@@ -223,8 +234,15 @@ export function SongDetail({
   const [metroSound, setMetroSound] = useState(false);
   const shellRef = useRef<HTMLDivElement>(null);
   const tapTimesRef = useRef<number[]>([]);
-  const audioCtxRef = useRef<AudioContext | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+
+  const { beat: countBeat, start: startCount, cancel: stopCount, isCounting } = useCountIn({
+    songId: song.id,
+    bpm: Math.max(40, Math.min(220, metroBpm)),
+    onError: () => showToast('Este dispositivo no pudo reproducir el sonido', 'err'),
+  });
+  // What the metronome was doing, to leave it the same if the count is cancelled
+  const beforeCountRef = useRef<boolean | null>(null);
 
   // Touch swipe gesture tracking for prev/next setlist song
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
@@ -373,22 +391,11 @@ export function SongDetail({
       schedule(true);
       flash(true);
       flashTimeout = window.setTimeout(() => flash(false), 100);
-      if (metroSound) {
-        try {
-          if (!audioCtxRef.current) audioCtxRef.current = new AudioContext();
-          const ctx = audioCtxRef.current;
-          const osc = ctx.createOscillator();
-          const gain = ctx.createGain();
-          osc.frequency.value = 940;
-          gain.gain.setValueAtTime(0.08, ctx.currentTime);
-          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.05);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start();
-          osc.stop(ctx.currentTime + 0.05);
-        } catch {
-          // ignore WebAudio restrictions
-        }
+      // The count already sounds
+      if (metroSound && !isCounting()) {
+        void soundReady().then(playClick, () => {
+          // Without sound the lamp goes on
+        });
       }
     };
     schedule(false);
@@ -397,7 +404,7 @@ export function SongDetail({
       if (flashTimeout) window.clearTimeout(flashTimeout);
       flash(false);
     };
-  }, [metroOn, metroBpm, metroSound]);
+  }, [metroOn, metroBpm, metroSound, isCounting]);
 
   // Auto-scroll inside atril scroll container
   useEffect(() => {
@@ -419,6 +426,25 @@ export function SongDetail({
       const computed = Math.round(60000 / (sum / (recent.length - 1)));
       if (computed >= 40 && computed <= 220) setMetroBpm(computed);
     }
+  };
+
+  const handleGiveTone = () => {
+    giveTone(concertKey).catch(() =>
+      showToast('Este dispositivo no pudo reproducir el sonido', 'err')
+    );
+  };
+
+  const handleCountIn = () => {
+    beforeCountRef.current = metroChoice;
+    setMetroChoice(true);
+    // On a phone the settings cover the first lines of the song
+    setShowSettings(false);
+    void startCount(barBeats);
+  };
+
+  const cancelCountIn = () => {
+    stopCount();
+    setMetroChoice(beforeCountRef.current);
   };
 
   const startDirecting = async (guide: LiveGuide) => {
@@ -567,6 +593,7 @@ export function SongDetail({
     }
   };
 
+  const songChords = useMemo(() => chordsOf(parsedLines), [parsedLines]);
   const songMap = useMemo(() => new Map(songs.map((s) => [s.id, s])), [songs]);
   const leadVocal = queue?.items[queue.index]?.leadVocal;
   const hasPrev = Boolean(queue && queue.index > 0);
@@ -676,6 +703,14 @@ export function SongDetail({
       title: 'Proponer un arreglo',
       detail: 'Cambio de tono, acordes o letra para el líder',
       run: openProposeEditSheet,
+    });
+  }
+  if (songChords.length > 0) {
+    menu.push({
+      icon: Guitar,
+      title: 'Cómo se toca cada acorde',
+      detail: 'En guitarra y piano. También tocando un acorde en la letra',
+      run: () => setHelpChord(songChords[0]),
     });
   }
   menu.push({
@@ -954,6 +989,7 @@ export function SongDetail({
                 twoColumns={twoColumns}
                 columns={sheetSize.columns}
                 onPickLine={pickingNote ? pickNoteLine : undefined}
+                onPickChord={pen ? undefined : setHelpChord}
                 currentLine={voice.currentLine ?? live.markedLine}
               />
               <SheetDrawing
@@ -1025,9 +1061,15 @@ export function SongDetail({
               >
                 <Minus size={20} />
               </button>
-              <span className="stepper-val" aria-live="polite">
-                {concertKey}
-              </span>
+              <button
+                type="button"
+                className="stepper-val tone-btn"
+                aria-label={`Tono ${concertKey}. Hacer sonar la nota`}
+                onClick={handleGiveTone}
+              >
+                <span aria-live="polite">{concertKey}</span>
+                <Volume2 size={16} aria-hidden="true" />
+              </button>
               <button
                 type="button"
                 aria-label="Subir medio tono"
@@ -1188,6 +1230,32 @@ export function SongDetail({
                 {metroSound ? <Volume2 size={18} /> : <VolumeX size={18} />}
               </button>
             </div>
+            <div className="row-wrap" role="group" aria-label="Entrada">
+              <button
+                type="button"
+                className="btn btn-sm btn-tinted"
+                aria-label={`Contar la entrada, ${barBeats} tiempos`}
+                onClick={countBeat === null ? handleCountIn : cancelCountIn}
+              >
+                <Timer size={18} /> Contar entrada
+              </button>
+              <select
+                aria-label="Tiempos de la entrada"
+                value={barBeats}
+                onChange={(e) => {
+                  const beats = Number(e.target.value);
+                  setBarBeats(beats);
+                  saveBarBeats(song.id, beats);
+                }}
+                style={{ width: 'auto', minHeight: 44, padding: '6px 10px', fontWeight: 700 }}
+              >
+                {BAR_BEATS.map((beats) => (
+                  <option key={beats} value={beats}>
+                    {beats} tiempos
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           {queue && onNavigateQueue && (
@@ -1231,6 +1299,31 @@ export function SongDetail({
           )}
         </div>
       </footer>
+
+      {countBeat !== null && (
+        <button
+          type="button"
+          className="count-in no-print"
+          aria-label="Cancelar la entrada"
+          onClick={cancelCountIn}
+        >
+          <strong key={countBeat}>{countBeat || '·'}</strong>
+          <span>
+            {metroBpm} BPM{!song.bpm && '. La canción no tiene uno guardado'}
+          </span>
+          <small>Toca para cancelar</small>
+        </button>
+      )}
+
+      {helpChord && (
+        <ChordHelpSheet
+          chord={helpChord}
+          chords={songChords}
+          capo={capo}
+          concertKey={concertKey}
+          onClose={() => setHelpChord(null)}
+        />
+      )}
 
       {showMenu && (
         <ActionSheet title={song.title} actions={menu} onClose={() => setShowMenu(false)} />
